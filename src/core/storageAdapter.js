@@ -1,123 +1,343 @@
-// Saves and loads all episodes in localStorage (debounced 500ms), with JSON backup export/import.
-// Also builds the clean recording script text. Swap this one file for a REST API in V2.
+// VScript V3 (Batch 1A) - localStorage helpers.
+//   vscript_episodes_v2    -> array of episodes (5-phase schema; upgraded automatically on read)
+//   vscript_settings_v2    -> { geminiApiKey, geminiModel, geminiModelLabel, geminiModelOverride, googleClientId, ... }
+//   vscript_lore_v2        -> array of Character & Lore rules
+//   vscript_yt_cache_v2    -> { version, savedAt, data } YouTube sync snapshot
+//   vscript_continuity_v2  -> array of Series Continuity & Universe presets
+//   vscript_livestream_v2  -> array of Live Stream decks
+// Reads never throw: corrupt or missing data returns defaults. Writes throw an Error with a readable
+// message when storage is full or blocked, so callers should wrap saves in try/catch.
+// Unknown settings keys are preserved.
 
-import { ACTS, createEpisode, createSampleEpisode } from './schema.js';
+import {
+  STORAGE_KEYS,
+  SCHEMA_VERSION,
+  DEFAULT_SETTINGS,
+  DEFAULT_LORE_RULES,
+  createLoreRule,
+  defaultLoreRules,
+  migrateScriptSchema,
+  normalizeContinuityPreset,
+  normalizeEpisode,
+  normalizeLiveStreamDeck,
+  normalizeLoreRules,
+  normalizeSettings,
+} from './schema.js';
 
-const KEY = 'vscript_episodes_v1';
-const DEBOUNCE_MS = 500;
-const CUE = /\[[^\]]+\]/g;
-
-let cache = null;
-let timer = null;
-const listeners = new Set();
-
-const emit = (status) => listeners.forEach((fn) => fn(status));
-
-// fn receives 'saving' | 'saved' | 'error'. Returns an unsubscribe function.
-export const onSaveStatus = (fn) => {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-};
-
-const flush = () => {
-  clearTimeout(timer);
-  timer = null;
-  if (!cache) return;
+function read(key, fallback) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(cache));
-    emit('saved');
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
   } catch {
-    emit('error'); // quota full or storage blocked; data stays in memory
+    return fallback;
   }
-};
+}
 
-const schedule = () => {
-  emit('saving');
-  clearTimeout(timer);
-  timer = setTimeout(flush, DEBOUNCE_MS);
-};
-
-const load = () => {
-  if (cache) return cache;
-  let raw = null;
+function write(key, value) {
   try {
-    raw = localStorage.getItem(KEY);
-    if (raw !== null) {
-      const list = JSON.parse(raw);
-      if (Array.isArray(list)) return (cache = list);
-    }
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    throw new Error(`Could not save to localStorage (${e?.name || 'error'}). Storage may be full or blocked.`);
+  }
+}
+
+const newestFirst = (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt));
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+/** Saved settings merged over defaults. Always returns every known key. */
+export function loadSettings() {
+  return normalizeSettings({ ...DEFAULT_SETTINGS, ...read(STORAGE_KEYS.settings, {}) });
+}
+
+/** Merges a partial update into saved settings and returns the result. */
+export function saveSettings(patch) {
+  const next = normalizeSettings({ ...loadSettings(), ...patch });
+  write(STORAGE_KEYS.settings, next);
+  return next;
+}
+
+/** Saves the model picked from the dropdown (or auto-detected): its API name and its display label. */
+export function saveSelectedModel({ name, displayName } = {}) {
+  return saveSettings({ geminiModel: name || '', geminiModelLabel: displayName || name || '' });
+}
+
+export function resetSettings() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.settings);
   } catch {
-    // corrupt data: keep a copy before it gets overwritten
+    // Storage blocked: nothing to reset.
+  }
+  return loadSettings();
+}
+
+// ---------------------------------------------------------------------------
+// Character & Lore profile
+// ---------------------------------------------------------------------------
+// Rules are plain sentences ({ id, text, isDefault }) that the AI must treat as canon.
+// Nothing is stored until the user changes something. Before that, and after a reset,
+// the factory rules are returned. Once stored, the stored list is the truth, even when empty,
+// so deleting every rule stays deleted.
+
+/** Current rules: stored list if one exists, else the factory defaults. */
+export function loadLoreRules() {
+  const raw = read(STORAGE_KEYS.lore, null);
+  return Array.isArray(raw) ? normalizeLoreRules(raw) : defaultLoreRules();
+}
+
+export function saveLoreRules(rules) {
+  const clean = normalizeLoreRules(rules);
+  write(STORAGE_KEYS.lore, clean);
+  return clean;
+}
+
+/** Appends a new rule. Throws on empty text. Returns the updated list. */
+export function addLoreRule(text) {
+  const rule = createLoreRule(text);
+  if (!rule.text) throw new Error('Rule text is empty.');
+  return saveLoreRules([...loadLoreRules(), rule]);
+}
+
+/** Edits one rule's text. Throws on empty text. Returns the updated list. */
+export function updateLoreRule(id, text) {
+  const next = String(text ?? '').trim();
+  if (!next) throw new Error('Rule text is empty. Delete the rule instead.');
+  return saveLoreRules(loadLoreRules().map((r) => (r.id === id ? { ...r, text: next } : r)));
+}
+
+export function deleteLoreRule(id) {
+  return saveLoreRules(loadLoreRules().filter((r) => r.id !== id));
+}
+
+/**
+ * Puts one factory rule back to its original text. If it was deleted, it is added again at its
+ * original position among the other factory rules. Returns the updated list. Unknown ids do nothing.
+ */
+export function restoreDefaultLoreRule(id) {
+  const original = DEFAULT_LORE_RULES.find((r) => r.id === id);
+  if (!original) return loadLoreRules();
+  const current = loadLoreRules();
+  if (current.some((r) => r.id === id)) {
+    return saveLoreRules(current.map((r) => (r.id === id ? { ...r, text: original.text } : r)));
+  }
+  const defaultOrder = DEFAULT_LORE_RULES.map((r) => r.id);
+  const restored = { id, text: original.text, isDefault: true };
+  // Insert before the first rule that belongs later in the default order; custom rules stay where they are.
+  const at = current.findIndex((r) => defaultOrder.indexOf(r.id) > defaultOrder.indexOf(id));
+  const next = [...current];
+  if (at === -1) next.push(restored);
+  else next.splice(at, 0, restored);
+  return saveLoreRules(next);
+}
+
+/** Discards every edit, addition and deletion: back to the factory rules. */
+export function resetLoreRules() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.lore);
+  } catch {
+    // Storage blocked: defaults are returned anyway.
+  }
+  return defaultLoreRules();
+}
+
+// ---------------------------------------------------------------------------
+// Episodes
+// ---------------------------------------------------------------------------
+
+/**
+ * All episodes, normalized, newest edit first. Every episode goes through migrateScriptSchema, so V2.1
+ * episodes get their 5-phase `phases` and `releasePackage` on read. If anything was upgraded, the upgraded
+ * list is written back once (settings and lore are never touched). A failed write-back is ignored:
+ * reads never throw, and the upgrade simply runs again next time.
+ */
+export function loadEpisodes() {
+  const raw = read(STORAGE_KEYS.episodes, []);
+  const list = Array.isArray(raw) ? raw : [];
+  const episodes = list.map(migrateScriptSchema).sort(newestFirst);
+
+  const needsPersist = list.some((e) => !(Number(e?.schemaVersion) >= SCHEMA_VERSION));
+  if (needsPersist) {
     try {
-      localStorage.setItem(`${KEY}_corrupt_backup`, raw);
+      write(STORAGE_KEYS.episodes, episodes);
     } catch {
-      /* nothing more we can do */
+      // Storage full or blocked: keep the in-memory result.
     }
   }
-  cache = [createSampleEpisode()]; // first launch (or unreadable data)
-  flush();
-  return cache;
-};
+  return episodes;
+}
 
-// Don't lose the last edit if the tab closes inside the debounce window.
-if (typeof window !== 'undefined') window.addEventListener('pagehide', flush);
+export function saveEpisodes(episodes) {
+  write(STORAGE_KEYS.episodes, episodes.map(normalizeEpisode));
+}
 
-export const getAllEpisodes = async () => structuredClone(load());
+export function getEpisode(id) {
+  return loadEpisodes().find((e) => e.id === id) || null;
+}
 
-export const saveEpisode = async (episode) => {
-  const list = load();
-  const saved = { ...episode, updatedAt: Date.now() };
-  const i = list.findIndex((e) => e.id === saved.id);
-  if (i < 0) list.push(saved);
-  else list[i] = saved;
-  schedule();
-  return structuredClone(saved);
-};
+/** Inserts or replaces by id, stamps updatedAt, and returns the saved episode. */
+export function upsertEpisode(episode) {
+  const saved = normalizeEpisode({ ...episode, updatedAt: new Date().toISOString() });
+  const others = loadEpisodes().filter((e) => e.id !== saved.id);
+  saveEpisodes([saved, ...others]);
+  return saved;
+}
 
-export const deleteEpisode = async (id) => {
-  cache = load().filter((e) => e.id !== id);
-  schedule();
-};
+export function deleteEpisode(id) {
+  saveEpisodes(loadEpisodes().filter((e) => e.id !== id));
+}
 
-export const exportAll = async () =>
-  JSON.stringify(
-    { app: 'vscript', version: 1, exportedAt: new Date().toISOString(), episodes: load() },
+// ---------------------------------------------------------------------------
+// YouTube sync snapshot cache
+// ---------------------------------------------------------------------------
+// Stores the last YouTube sync result so the app can show it instantly after a reload.
+// Stored as { version, savedAt, data }.
+
+/** { savedAt, data } or null when nothing is cached. */
+export function loadYouTubeCache() {
+  const raw = read(STORAGE_KEYS.ytCache, null);
+  if (!raw || typeof raw !== 'object' || !('data' in raw) || raw.data == null) return null;
+  return { savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : '', data: raw.data };
+}
+
+/** Replaces the cached snapshot. Saving null or undefined clears the cache. Returns { savedAt, data } or null. */
+export function saveYouTubeCache(data) {
+  if (data === null || data === undefined) {
+    clearYouTubeCache();
+    return null;
+  }
+  const entry = { version: 1, savedAt: new Date().toISOString(), data };
+  write(STORAGE_KEYS.ytCache, entry);
+  return { savedAt: entry.savedAt, data };
+}
+
+export function clearYouTubeCache() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ytCache);
+  } catch {
+    // Storage blocked: nothing to clear.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Series Continuity & Universe presets, Live Stream decks
+// ---------------------------------------------------------------------------
+
+function loadList(key, normalize) {
+  const raw = read(key, []);
+  return (Array.isArray(raw) ? raw : []).map(normalize).sort(newestFirst);
+}
+
+function upsertInList(key, normalize, item) {
+  const saved = normalize({ ...(item && typeof item === 'object' ? item : {}), updatedAt: new Date().toISOString() });
+  const others = loadList(key, normalize).filter((i) => i.id !== saved.id);
+  write(key, [saved, ...others]);
+  return saved;
+}
+
+function removeFromList(key, normalize, id) {
+  const next = loadList(key, normalize).filter((i) => i.id !== id);
+  write(key, next);
+  return next;
+}
+
+/** All continuity presets, newest edit first. */
+export function loadContinuityPresets() {
+  return loadList(STORAGE_KEYS.continuity, normalizeContinuityPreset);
+}
+
+/** Inserts or replaces by id, stamps updatedAt, returns the saved preset. */
+export function saveContinuityPreset(preset) {
+  return upsertInList(STORAGE_KEYS.continuity, normalizeContinuityPreset, preset);
+}
+
+/** Returns the remaining presets. Unknown ids do nothing. */
+export function deleteContinuityPreset(id) {
+  return removeFromList(STORAGE_KEYS.continuity, normalizeContinuityPreset, id);
+}
+
+/** All live stream decks, newest edit first. */
+export function loadLiveStreamDecks() {
+  return loadList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck);
+}
+
+/** Inserts or replaces by id, stamps updatedAt, returns the saved deck. */
+export function upsertLiveStreamDeck(deck) {
+  return upsertInList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, deck);
+}
+
+/** Returns the remaining decks. Unknown ids do nothing. */
+export function deleteLiveStreamDeck(id) {
+  return removeFromList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, id);
+}
+
+// ---------------------------------------------------------------------------
+// Backup
+// ---------------------------------------------------------------------------
+
+/**
+ * JSON string with all episodes, Character & Lore rules, continuity presets, live stream decks and
+ * non-secret settings. The Gemini API key is never included. The YouTube cache is not included
+ * (it is re-created by syncing).
+ */
+export function exportBackup() {
+  const { geminiApiKey, ...safeSettings } = loadSettings();
+  return JSON.stringify(
+    {
+      app: 'VScript',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      episodes: loadEpisodes(),
+      loreRules: loadLoreRules(),
+      continuityPresets: loadContinuityPresets(),
+      liveStreamDecks: loadLiveStreamDecks(),
+      settings: safeSettings,
+    },
     null,
-    2,
+    2
   );
+}
 
-// Accepts a JSON string, a bare episode array, or an exportAll() object.
-// Merges by id (same id = overwrite) so an import never wipes other episodes. Returns count imported.
-export const importAll = async (input) => {
-  const data = typeof input === 'string' ? JSON.parse(input) : input;
-  const list = Array.isArray(data) ? data : data?.episodes;
-  if (!Array.isArray(list)) throw new Error('Invalid backup: expected an array of episodes.');
-  if (list.some((e) => !e || typeof e.id !== 'string' || !Array.isArray(e.blocks))) {
-    throw new Error('Invalid backup: every episode needs a string "id" and a "blocks" array.');
+/**
+ * Imports a backup made by exportBackup (any version). mode 'merge' (default) keeps existing episodes,
+ * presets and decks and lets the imported one win on the same id; 'replace' discards the existing ones first.
+ * Older episodes are upgraded on the way in. Lore rules in the file replace the current rules.
+ * Presets and decks are only touched if the file contains them. Backup settings never overwrite the saved API key.
+ * Returns { imported, total, continuityPresets, liveStreamDecks }.
+ */
+export function importBackup(json, { mode = 'merge' } = {}) {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error('Backup file is not valid JSON.');
   }
-  const merged = new Map(load().map((e) => [e.id, e]));
-  list.forEach((e) => merged.set(e.id, { ...createEpisode(), ...e })); // fills fields missing in old backups
-  cache = [...merged.values()];
-  flush();
-  return list.length;
-};
+  if (!data || data.app !== 'VScript' || !Array.isArray(data.episodes)) {
+    throw new Error('This file is not a VScript backup.');
+  }
 
-// Plain-text script for recording: grouped by act, each block headed by its vocal register and cue list.
-export const formatRecordingScript = (episode) => {
-  const registers = new Map(episode.registers.map((r) => [r.id, r]));
-  const out = [episode.title, ''];
-  for (const act of ACTS) {
-    const blocks = episode.blocks.filter((b) => b.actId === act.id && b.text.trim());
-    if (!blocks.length) continue;
-    out.push(`=== ${act.title} ===`, '');
-    for (const b of blocks) {
-      const r = registers.get(b.registerId);
-      const cues = b.text.match(CUE) ?? [];
-      const tags = [b.zone === 'expansion' && 'EXPANSION', b.label].filter(Boolean);
-      out.push(`>> VOICE: ${r ? `${r.name} (${r.wpm} WPM)` : 'Unknown register'}${tags.map((t) => ` | ${t}`).join('')}`);
-      if (cues.length) out.push(`   CUES: ${cues.join(' ')}`);
-      out.push(b.text.trim(), '');
-    }
+  const incoming = data.episodes.map(migrateScriptSchema);
+  const ids = new Set(incoming.map((e) => e.id));
+  const kept = mode === 'replace' ? [] : loadEpisodes().filter((e) => !ids.has(e.id));
+  saveEpisodes([...incoming, ...kept]);
+
+  if (Array.isArray(data.loreRules)) saveLoreRules(data.loreRules);
+  if (data.settings && typeof data.settings === 'object') {
+    const { geminiApiKey, ...rest } = data.settings;
+    saveSettings(rest);
   }
-  return out.join('\n').trimEnd();
-};
+
+  const importList = (key, normalize, list) => {
+    if (!Array.isArray(list)) return 0;
+    const items = list.map(normalize);
+    const itemIds = new Set(items.map((i) => i.id));
+    const existing = mode === 'replace' ? [] : loadList(key, normalize).filter((i) => !itemIds.has(i.id));
+    write(key, [...items, ...existing].sort(newestFirst));
+    return items.length;
+  };
+  const continuityPresets = importList(STORAGE_KEYS.continuity, normalizeContinuityPreset, data.continuityPresets);
+  const liveStreamDecks = importList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, data.liveStreamDecks);
+
+  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks };
+}

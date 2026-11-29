@@ -1,179 +1,234 @@
-// Works out how long a script runs (speech by register WPM plus pause/cue buffers), splits core from expansion time, and picks the target zone.
-// Also flags long static stretches with no variety, and scores how well the title/thumbnail promise matches the opening hook.
+// VScript V2 - duration math, Core vs Expansion cut simulation, chapters, retention analysis.
+// Pure functions over normalized blocks and episodes from schema.js. No side effects.
+// Every function that "changes" blocks returns a new array.
 
-import { ACTS, ZONES } from './schema.js';
+import { SHORT_RUNTIME_SECONDS, LONG_RUNTIME_SECONDS } from './schema.js';
 
-export const CUE_BUFFER_SECONDS = { SFX: 3, PROXIMITY: 4, 'RE-HOOK': 2 };
-export const MONOTONY_LIMIT_SECONDS = 150; // 2.5 minutes
-export const HOOK_WINDOW_SECONDS = 20;
-const FALLBACK_WPM = 105; // used when a block points at a deleted register
-const COMPACT_SECONDS = 480; // 8 min
-const SWEET_SPOT_SECONDS = 600; // 10 min
+// ---------------------------------------------------------------------------
+// Formatting
+// ---------------------------------------------------------------------------
 
-// ---------- parsing ----------
+/** 125 -> "02:05", 3725 -> "1:02:05". */
+export function formatDuration(totalSeconds) {
+  const s = Math.max(0, Math.round(totalSeconds || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${String(m).padStart(2, '0')}:${sec}`;
+}
 
-const PAUSE = /^\[PAUSE\s+(\d+(?:\.\d+)?)\s*s?\]$/i;
-const CUE = /^\[(SFX|PROXIMITY|RE-HOOK)\b/i;
+/** Badge text for an expansion's runtime impact: "+01:30". */
+export const formatImpact = (seconds) => `+${formatDuration(seconds)}`;
 
-const wpmOf = (ep, registerId) => {
-  const wpm = ep.registers.find((r) => r.id === registerId)?.wpm;
-  return wpm > 0 ? wpm : FALLBACK_WPM;
-};
+// ---------------------------------------------------------------------------
+// Duration math
+// ---------------------------------------------------------------------------
 
-// Splits block text into timed pieces: speech, pause, cue. Unknown [tags] are ignored (zero time, not counted as words).
-export const scanBlock = (text = '', wpm = FALLBACK_WPM) =>
-  text.split(/(\[[^\]]*\])/).flatMap((part, i) => {
-    if (i % 2) {
-      const pause = part.match(PAUSE);
-      if (pause) return [{ type: 'pause', seconds: Number(pause[1]) }];
-      const cue = part.match(CUE);
-      if (cue) {
-        const name = cue[1].toUpperCase();
-        return [{ type: 'cue', cue: name, seconds: CUE_BUFFER_SECONDS[name] }];
-      }
-      return [];
-    }
-    const words = part.split(/\s+/).filter(Boolean);
-    return words.length ? [{ type: 'speech', words, seconds: (words.length * 60) / wpm }] : [];
-  });
+/** Core is always in the cut. Expansions are in the cut only when isEnabled. */
+export const isInCut = (block) => block.kind === 'core' || block.isEnabled !== false;
 
-const sumSeconds = (pieces) => pieces.reduce((a, p) => a + p.seconds, 0);
+/** 'short' under 10 min, 'target' from 10 to 15 min, 'long' above 15 min. */
+export function runtimeStatus(totalSeconds) {
+  if (totalSeconds < SHORT_RUNTIME_SECONDS) return 'short';
+  if (totalSeconds <= LONG_RUNTIME_SECONDS) return 'target';
+  return 'long';
+}
 
-// Blocks in act order (array order inside an act).
-export const orderedBlocks = (ep) => ACTS.flatMap((a) => ep.blocks.filter((b) => b.actId === a.id));
-
-export const formatTime = (sec) => {
-  const s = Math.round(sec);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
-// ---------- duration ----------
-
-export const calcDuration = (ep) => {
-  const perBlock = {};
-  const perAct = {};
-  const timeline = [];
-  let t = 0;
+/**
+ * Runtime summary for the current cut, plus both extremes:
+ *   shortSeconds = Core only, longSeconds = Core + every expansion.
+ * Lets the UI show "~8m vs 12m" next to the Include-in-Cut switches.
+ */
+export function calcRuntime(blocks) {
   let core = 0;
-  let expansion = 0;
-  for (const b of orderedBlocks(ep)) {
-    const s = sumSeconds(scanBlock(b.text, wpmOf(ep, b.registerId)));
-    perBlock[b.id] = s;
-    perAct[b.actId] = (perAct[b.actId] ?? 0) + s;
-    timeline.push({ blockId: b.id, actId: b.actId, label: b.label, start: t, end: t + s });
-    t += s;
-    if (b.zone === ZONES.EXPANSION) expansion += s;
-    else core += s;
-  }
-  return { totalSeconds: t, coreSeconds: core, expansionSeconds: expansion, perBlock, perAct, timeline };
-};
+  let enabledExpansion = 0;
+  let allExpansion = 0;
+  let expansionCount = 0;
+  let enabledExpansionCount = 0;
 
-export const evaluateZone = (totalSeconds) => {
-  if (totalSeconds < COMPACT_SECONDS) return { id: 'under', label: 'Under-Target (Needs Core Beats)' };
-  if (totalSeconds < SWEET_SPOT_SECONDS) {
-    const more = Math.ceil((SWEET_SPOT_SECONDS - totalSeconds) / 60);
-    return { id: 'compact', label: `Compact / Ready to Record (+${more}m to hit Sweet Spot)` };
-  }
-  return { id: 'sweet', label: 'Algorithm Sweet Spot (Optimal Watch Time)' };
-};
-
-// ---------- static-visual monotony guard ----------
-
-// A stretch = consecutive speech/pause time in one register with no [SFX], [PROXIMITY] or [RE-HOOK] cue.
-// A register change or a cue ends the stretch. Stretches over the limit are flagged once each.
-export const findMonotony = (ep, limit = MONOTONY_LIMIT_SECONDS) => {
-  const warnings = [];
-  let streak = 0;
-  let first = null;
-  let last = null;
-  const close = () => {
-    if (streak > limit) {
-      warnings.push({ startBlockId: first.id, endBlockId: last.id, seconds: Math.round(streak) });
-    }
-    streak = 0;
-    first = null;
-  };
-  for (const b of orderedBlocks(ep)) {
-    if (last && b.registerId !== last.registerId) close(); // ends at the previous block
-    last = b;
-    for (const p of scanBlock(b.text, wpmOf(ep, b.registerId))) {
-      if (p.type === 'cue') {
-        close();
-        continue;
+  for (const b of blocks) {
+    if (b.kind === 'core') {
+      core += b.seconds;
+    } else {
+      expansionCount += 1;
+      allExpansion += b.seconds;
+      if (b.isEnabled !== false) {
+        enabledExpansion += b.seconds;
+        enabledExpansionCount += 1;
       }
-      first ??= b;
-      streak += p.seconds;
     }
   }
-  if (last) close();
-  return warnings;
-};
 
-// ---------- packaging-to-hook alignment ----------
-
-const STOP = new Set(
-  ('the and for with you your youre youd youll youve are was were this that have has had not but from they them their ' +
-    'his her she him its our out all can will just into what when who how why where ill dont cant wont ' +
-    'asmr roleplay m4f f4m part episode').split(' '),
-);
-
-const stem = (w) => (w.length > 4 ? w.slice(0, 4) : w);
-
-const keywords = (s = '') =>
-  (
-    s
-      .toLowerCase()
-      .replace(/\[[^\]]*\]/g, ' ') // drop [M4F] style tags
-      .replace(/['’]/g, '')
-      .match(/[a-z0-9]+/g) ?? []
-  ).filter((w) => w.length >= 3 && !STOP.has(w));
-
-// Spoken words of Act 1 that fall inside the first `windowSec` seconds.
-export const openingHook = (ep, windowSec = HOOK_WINDOW_SECONDS) => {
-  let t = 0;
-  const words = [];
-  for (const b of ep.blocks.filter((x) => x.actId === ACTS[0].id)) {
-    for (const p of scanBlock(b.text, wpmOf(ep, b.registerId))) {
-      if (t >= windowSec) return words.join(' ');
-      if (p.type === 'speech') {
-        const perWord = p.seconds / p.words.length;
-        words.push(...p.words.slice(0, Math.ceil((windowSec - t) / perWord)));
-      }
-      t += p.seconds;
-    }
-  }
-  return words.join(' ');
-};
-
-// Score 0-100: share of title + thumbnail keywords (thumbnail counts double) that the first 20s of Act 1 also says.
-export const scoreAlignment = (ep) => {
-  const weights = new Map();
-  for (const w of keywords(ep.title)) weights.set(w, 1);
-  for (const w of keywords(ep.thumbnailText)) weights.set(w, 2);
-  const hook = openingHook(ep);
-  const hookStems = new Set(keywords(hook).map(stem));
-  let total = 0;
-  let hit = 0;
-  const matched = [];
-  const missing = [];
-  for (const [w, weight] of weights) {
-    total += weight;
-    if (hookStems.has(stem(w))) {
-      hit += weight;
-      matched.push(w);
-    } else missing.push(w);
-  }
-  return { score: total ? Math.round((hit / total) * 100) : 0, matched, missing, hook };
-};
-
-// ---------- one call for the UI ----------
-
-export const analyzeEpisode = (ep) => {
-  const duration = calcDuration(ep);
+  const total = core + enabledExpansion;
   return {
-    duration,
-    zone: evaluateZone(duration.totalSeconds),
-    monotony: findMonotony(ep),
-    alignment: scoreAlignment(ep),
+    coreSeconds: core,
+    enabledExpansionSeconds: enabledExpansion,
+    totalSeconds: total,
+    shortSeconds: core,
+    longSeconds: core + allExpansion,
+    expansionCount,
+    enabledExpansionCount,
+    status: runtimeStatus(total),
+    isUnderTen: total < SHORT_RUNTIME_SECONDS,
+    missingSeconds: Math.max(0, SHORT_RUNTIME_SECONDS - total),
   };
-};
+}
+
+/** Flip one expansion on or off. Core blocks and unknown ids are left alone. */
+export function setBlockEnabled(blocks, id, isEnabled) {
+  return blocks.map((b) => (b.id === id && b.kind === 'expansion' ? { ...b, isEnabled: Boolean(isEnabled) } : b));
+}
+
+/** Applies a set of enabled expansion ids: those on, all other expansions off. */
+export function applyCut(blocks, enabledIds) {
+  const on = new Set(enabledIds);
+  return blocks.map((b) => (b.kind === 'expansion' ? { ...b, isEnabled: on.has(b.id) } : b));
+}
+
+/**
+ * Picks expansions, in story order, to land as close to targetSeconds as possible without going over.
+ * Core always counts. If Core alone is over the target, no expansion is picked.
+ * Greedy, not optimal: it can skip a long expansion and take a later short one.
+ */
+export function planCut(blocks, targetSeconds) {
+  let total = blocks.filter((b) => b.kind === 'core').reduce((s, b) => s + b.seconds, 0);
+  const enabledIds = [];
+  for (const b of blocks) {
+    if (b.kind !== 'expansion') continue;
+    if (total + b.seconds <= targetSeconds) {
+      enabledIds.push(b.id);
+      total += b.seconds;
+    }
+  }
+  return { enabledIds, totalSeconds: total };
+}
+
+/** Time per vocal register in the current cut, biggest first. avgWpm is words over speaking time. */
+export function registerBreakdown(blocks) {
+  const groups = new Map();
+  let total = 0;
+  for (const b of blocks.filter(isInCut)) {
+    const g = groups.get(b.register) || { register: b.register, color: b.color, hex: b.hex, seconds: 0, words: 0 };
+    g.seconds += b.seconds;
+    g.words += b.words;
+    groups.set(b.register, g);
+    total += b.seconds;
+  }
+  return [...groups.values()]
+    .map((g) => ({
+      ...g,
+      share: total ? g.seconds / total : 0,
+      avgWpm: g.seconds ? Math.round((g.words / g.seconds) * 60) : 0,
+    }))
+    .sort((a, b) => b.seconds - a.seconds);
+}
+
+// ---------------------------------------------------------------------------
+// Timeline + chapters
+// ---------------------------------------------------------------------------
+
+/** In-cut blocks with start/end in seconds and as a 0-1 ratio of the cut. */
+export function blockTimeline(blocks) {
+  const inCut = blocks.filter(isInCut);
+  const total = inCut.reduce((s, b) => s + b.seconds, 0);
+  let t = 0;
+  return inCut.map((b) => {
+    const startSec = t;
+    t += b.seconds;
+    return {
+      id: b.id,
+      startSec,
+      endSec: t,
+      startRatio: total ? startSec / total : 0,
+      endRatio: total ? t / total : 0,
+    };
+  });
+}
+
+/** One chapter per Act, timed from the current cut. The first chapter is always 00:00. */
+export function buildChapters(blocks) {
+  const chapters = [];
+  const seen = new Set();
+  let elapsed = 0;
+  for (const b of blocks.filter(isInCut)) {
+    if (!seen.has(b.act)) {
+      seen.add(b.act);
+      chapters.push({ seconds: Math.round(elapsed), time: formatDuration(elapsed), title: b.actTitle || `Act ${b.act}` });
+    }
+    elapsed += b.seconds;
+  }
+  return chapters;
+}
+
+// ---------------------------------------------------------------------------
+// Retention analysis
+// ---------------------------------------------------------------------------
+
+// Linear interpolation on [{ratio, watch}] sorted by ratio. Everyone is present at ratio 0.
+function interpolateWatch(curve, ratio) {
+  if (!curve.length) return null;
+  const pts = [{ ratio: 0, watch: 1 }, ...curve];
+  for (let i = 1; i < pts.length; i++) {
+    if (ratio <= pts[i].ratio) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const t = b.ratio === a.ratio ? 0 : (ratio - a.ratio) / (b.ratio - a.ratio);
+      return a.watch + t * (b.watch - a.watch);
+    }
+  }
+  return pts[pts.length - 1].watch;
+}
+
+const grade = (value, weakBelow, okBelow) =>
+  value === null || value === undefined ? 'unknown' : value < weakBelow ? 'weak' : value < okBelow ? 'ok' : 'strong';
+
+/**
+ * Grades hook (watch ratio at ~30s), average view percentage and CTR, and maps the retention curve
+ * onto the blocks to find where viewers leave.
+ *
+ * Caveat: the YouTube curve is relative to the video as published. If you toggle expansions after
+ * uploading, the block mapping no longer lines up with the real video.
+ *
+ * Returns { hook, average, ctr, blocks, steepest }.
+ * blocks[i].dropPoints = percentage points of the audience lost during that block.
+ * steepest = block with the highest drop per minute (blocks under 10s are ignored).
+ */
+export function analyzeRetention(episode) {
+  const m = episode.metrics;
+  const curve = m.retentionCurve;
+  const timeline = blockTimeline(episode.blocks);
+  const byId = new Map(episode.blocks.map((b) => [b.id, b]));
+
+  const blocks = curve.length
+    ? timeline.map((t) => {
+        const startWatch = interpolateWatch(curve, t.startRatio);
+        const endWatch = interpolateWatch(curve, t.endRatio);
+        const dropPoints = (startWatch - endWatch) * 100;
+        const minutes = (t.endSec - t.startSec) / 60;
+        const b = byId.get(t.id);
+        return {
+          id: t.id,
+          title: b.title,
+          act: b.act,
+          kind: b.kind,
+          register: b.register,
+          startWatch,
+          endWatch,
+          dropPoints,
+          dropPerMinute: minutes > 0 ? dropPoints / minutes : 0,
+          seconds: t.endSec - t.startSec,
+        };
+      })
+    : [];
+
+  const steepest =
+    blocks.filter((b) => b.seconds >= 10).sort((a, b) => b.dropPerMinute - a.dropPerMinute)[0] || null;
+
+  return {
+    hook: { ratio: m.audienceWatchRatio30s, status: grade(m.audienceWatchRatio30s, 0.6, 0.8) },
+    average: { percent: m.averageViewPercentage, status: grade(m.averageViewPercentage, 30, 50) },
+    ctr: { percent: m.ctr, status: grade(m.ctr, 2, 5) },
+    blocks,
+    steepest,
+  };
+}

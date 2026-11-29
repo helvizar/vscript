@@ -1,153 +1,1118 @@
-// Defines the shape of an episode, the default vocal registers, the 5-act blueprint, and a sample episode.
-// Pure data and factories only: no storage, no UI.
+// VScript V3 (Batch 1A) - data shapes, vocal register library, Character & Lore defaults, normalizers.
+// Pure module: no localStorage, no network. Every normalize* function accepts messy or legacy
+// input and returns a complete, valid object, so it is safe to call on every load and save.
+//
+// Language rule: field names, enum values and UI-facing defaults are English.
+// Creator content stored in these fields (titles, scripts, notes, lore, templates) is Bahasa Indonesia,
+// except image prompt fields, which are English.
+//
+// Compatibility: every V2.1 export keeps its name, signature and behavior. New in V3:
+//   - episode.phases (5 mandatory phases, each with dialog lines) <-> episode.blocks (legacy flat array)
+//   - episode.releasePackage, pillar / pronounRegister / sceneSetting / continuityPresetId
+//   - V3 vocal registers, canonical Dio profile, live stream decks, continuity presets
 
-export const uid = () =>
-  globalThis.crypto?.randomUUID?.() ??
-  `id_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-
-export const ZONES = { CORE: 'core', EXPANSION: 'expansion' };
-
-export const TRAFFIC_SOURCES = ['Browse', 'Suggested', 'Search'];
-
-export const DEFAULT_REGISTERS = [
-  { id: 'bright', name: 'Bright / Cheerful', wpm: 135 },
-  { id: 'deep', name: 'Deep / Intense', wpm: 100 },
-  { id: 'calm', name: 'Calm / Storytelling', wpm: 105 },
-];
-
-export const ACTS = [
-  { id: 'act1', title: 'Act 1: Cold Open / Open Loop', timeHint: '0:00–0:45', rehook: false },
-  { id: 'act2', title: 'Act 2: Immersion & Setup', timeHint: '', rehook: false },
-  { id: 'act3', title: 'Act 3: Re-Hook 1 (Conflict / Shift)', timeHint: '', rehook: true },
-  { id: 'act4', title: 'Act 4: Re-Hook 2 (Climax & Resolution)', timeHint: '', rehook: true },
-  { id: 'act5', title: 'Act 5: Outro / Next-Episode Bridge', timeHint: '', rehook: false },
-];
-
-// null = not entered yet (post-upload data); keeps "0" distinct from "unknown".
-export const createAnalytics = () => ({
-  discovery: { impressions: null, ctr: null, trafficSource: '' },
-  retention: {
-    retention30s: null,
-    avdSeconds: null,
-    avgPercentViewed: null,
-    returningViewers: null,
-    dipSpikeTimestamps: '',
-  },
-  audience: { likes: null, comments: null, topRequests: '', moodNotes: '', trendTags: [] },
+export const STORAGE_KEYS = Object.freeze({
+  episodes: 'vscript_episodes_v2',
+  settings: 'vscript_settings_v2',
+  lore: 'vscript_lore_v2',
+  ytCache: 'vscript_yt_cache_v2',
+  continuity: 'vscript_continuity_v2',
+  liveStream: 'vscript_livestream_v2',
 });
 
-export const createBlock = ({
-  actId,
-  registerId = 'calm',
-  zone = ZONES.CORE,
-  label = '',
-  text = '',
-} = {}) => ({ id: uid(), actId, registerId, zone, label, text });
+/** Episodes below this version are upgraded by migrateScriptSchema(). */
+export const SCHEMA_VERSION = 3;
 
-// Blank episode: one empty core block per act. Registers are copied so they can be renamed per episode.
-export const createEpisode = (overrides = {}) => {
-  const now = Date.now();
-  return {
-    id: uid(),
-    title: '[M4F] ',
-    thumbnailText: '',
-    description: '',
-    tags: [],
-    chapters: '',
-    mood: '',
-    hookStyle: '',
-    registers: DEFAULT_REGISTERS.map((r) => ({ ...r })),
-    blocks: ACTS.map((a) => createBlock({ actId: a.id })),
-    analytics: createAnalytics(),
-    uploaded: false,
-    clips: [], // teleprompter "Good Take" timestamps: { id, seconds, note }
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
-  };
-};
+export const SHORT_RUNTIME_SECONDS = 600; // under 10 min -> needs expansions
+export const SHORT_CUT_TARGET_SECONDS = 480; // ~8 min "short cut"
+export const LONG_RUNTIME_SECONDS = 900; // above 15 min = "long"
 
-// Copy with new ids; analytics and clips reset because they belong to the original upload/session.
-export const duplicateEpisode = (ep) => {
-  const now = Date.now();
-  return {
-    ...structuredClone(ep),
-    id: uid(),
-    title: `${ep.title} (Copy)`,
-    blocks: ep.blocks.map((b) => ({ ...b, id: uid() })),
-    analytics: createAnalytics(),
-    uploaded: false,
-    clips: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-};
+export const EXPANSION_CATEGORIES = Object.freeze([
+  'Proximity ASMR',
+  'Inner Monologue',
+  'Extended Banter',
+  'Emotional Beat',
+]);
 
-export const createSampleEpisode = () =>
-  createEpisode({
-    title: "[M4F] You Said You'd Be Home By Nine... (Yandere Girlfriend Waits Up For You) [ASMR Roleplay]",
-    thumbnailText: "YOU'RE LATE.",
-    description:
-      "She waited up. Dinner's cold, the door is locked, and she has questions about where you've been.\n\nHeadphones on. Stay close.",
-    tags: ['m4f', 'asmr roleplay', 'yandere girlfriend', 'girlfriend asmr', 'whisper', 'sleep'],
-    chapters: '0:00 You\'re late\n1:10 Sit with me\n3:30 The phone call\n5:40 Closer\n7:30 Goodnight, for now',
-    mood: 'Yandere',
-    hookStyle: 'Accusation / open loop',
-    registers: [
-      ...DEFAULT_REGISTERS.map((r) => ({ ...r })),
-      { id: 'yandere', name: 'Yandere (Soft Whisper)', wpm: 95 },
-    ],
-    blocks: [
-      createBlock({
-        actId: 'act1',
-        registerId: 'yandere',
-        label: 'Cold open',
-        text:
-          "[SFX: front door lock clicking] You're late. [PAUSE 2s] You said nine o'clock. It's almost eleven. [PAUSE 2s] And I'm not angry. Really. I kept your dinner warm anyway. [PAUSE 3s] Do you want to know why I'm not angry? [PAUSE 3s] Sit down. I'll tell you what I did while I waited.",
-      }),
-      createBlock({
-        actId: 'act2',
-        registerId: 'calm',
-        label: 'Grounding',
-        text:
-          "[SFX: soft footsteps, wooden floor] Come on, shoes off. There. Isn't that better? [PAUSE 2s] The apartment is quiet tonight. Just the rain on the window. [SFX: rain] I lit the candle you like. I wanted everything perfect for when you got home. [PAUSE 3s] I counted the minutes, you know. Every single one.",
-      }),
-      createBlock({
-        actId: 'act2',
-        registerId: 'calm',
-        zone: ZONES.EXPANSION,
-        label: 'Inner monologue',
-        text:
-          "[PAUSE 2s] Maybe I'm being silly. People get stuck at work. Traffic happens. [PAUSE 2s] But your phone went straight to voicemail. Four times. [PAUSE 3s] I'm sure there's an explanation. [PAUSE 2s] There has to be.",
-      }),
-      createBlock({
-        actId: 'act3',
-        registerId: 'deep',
-        label: 'Conflict shift',
-        text:
-          "[RE-HOOK] Who is Claire? [PAUSE 3s] Her name lit up your screen while you were in the shower last week. I didn't read the message. I only saw the name. [PAUSE 2s] So tell me. Slowly. I have all night. [PAUSE 4s] Look at me while you answer.",
-      }),
-      createBlock({
-        actId: 'act3',
-        registerId: 'yandere',
-        zone: ZONES.EXPANSION,
-        label: 'Proximity trigger',
-        text:
-          "[PROXIMITY] Shh. Closer. I want to hear you breathe. [SFX: fabric rustle] [PAUSE 3s] Your heartbeat is so loud. Is that guilt, or is that me? [PAUSE 3s] Don't move. Just let me listen.",
-      }),
-      createBlock({
-        actId: 'act4',
-        registerId: 'calm',
-        label: 'Climax & resolution',
-        text:
-          "[RE-HOOK] Claire is your sister's coworker. Isn't she? [PAUSE 2s] I checked. Of course I checked. [PAUSE 3s] Oh. Oh, you were planning something. For me. [PAUSE 3s] I'm sorry. I got scared. When you're late, my head fills with the worst things. [PAUSE 3s] Say you forgive me. Please.",
-      }),
-      createBlock({
-        actId: 'act5',
-        registerId: 'bright',
-        label: 'Next-episode bridge',
-        text:
-          "There. All better. [PAUSE 2s] Go to sleep now. I'll be right here. [SFX: blanket rustle] [PAUSE 3s] Tomorrow, you'll finally meet my mother. She has so many stories about me. Next episode, if you're brave enough. Goodnight, love.",
-      }),
-    ],
+export const DEFAULT_ACT_TITLES = Object.freeze([
+  'Setup',
+  'Rising Tension',
+  'Turning Point',
+  'Climax',
+  'Resolution',
+]);
+
+// ---------------------------------------------------------------------------
+// Contextual presets. These are suggestions for dropdowns: custom values are always accepted.
+// ---------------------------------------------------------------------------
+
+export const PLAYLIST_PILLARS = Object.freeze([
+  'Boyfriend POV: Drama',
+  'Nemenin Kamu Tidur',
+  'Slice of Life / Romcom POV',
+  'Bedtime Story',
+]);
+
+export const PRONOUN_REGISTERS = Object.freeze(['aku - kamu', 'gue - lu', 'saya - kamu', 'anda - saya']);
+
+export const SCENE_SETTINGS = Object.freeze([
+  'Indonesian Domestic / Rumah / Kost',
+  'Highschool',
+  'Office',
+  'Tactical / Outdoor',
+]);
+
+export const DEFAULT_PRONOUN_REGISTER = PRONOUN_REGISTERS[0];
+
+// ---------------------------------------------------------------------------
+// Vocal register library: automatic WPM + fixed semantic color token.
+// `color` is a Tailwind color name. Tailwind v3 purges dynamic class names, so safelist them
+// or use `hex`.
+//
+// V2.1 registers (named moods) and V3 registers (WHISPER / SOFT / NORMAL / INTENSE) live together.
+// V3 keys are matched exactly (case and punctuation insensitive), so "soft" now resolves to V3 SOFT.
+// ---------------------------------------------------------------------------
+
+export const VOCAL_REGISTERS = Object.freeze({
+  // V2.1
+  'Soft Comfort': { wpm: 105, color: 'emerald', hex: '#10b981' },
+  'Playful / Teasing': { wpm: 132, color: 'amber', hex: '#f59e0b' },
+  'Whisper / Intimate': { wpm: 90, color: 'violet', hex: '#8b5cf6' },
+  'Deep / Stern': { wpm: 100, color: 'sky', hex: '#0ea5e9' },
+  'Tsundere / Flustered': { wpm: 128, color: 'rose', hex: '#f43f5e' },
+  'Kuudere / Stoic': { wpm: 98, color: 'cyan', hex: '#06b6d4' },
+  'Melancholic / Vulnerable': { wpm: 95, color: 'indigo', hex: '#6366f1' },
+  'Yandere / Possessive': { wpm: 96, color: 'red', hex: '#ef4444' },
+  'Energetic / Comedy': { wpm: 142, color: 'orange', hex: '#f97316' },
+  // V3
+  WHISPER: { wpm: 105, color: 'violet', hex: '#8b5cf6' },
+  SOFT: { wpm: 125, color: 'emerald', hex: '#10b981' },
+  NORMAL: { wpm: 145, color: 'slate', hex: '#64748b' },
+  INTENSE: { wpm: 160, color: 'red', hex: '#ef4444' },
+});
+
+export const V3_REGISTER_KEYS = Object.freeze(['WHISPER', 'SOFT', 'NORMAL', 'INTENSE']);
+
+export const DEFAULT_REGISTER = 'Soft Comfort';
+/** Register for new phase lines. */
+export const DEFAULT_LINE_REGISTER = 'SOFT';
+
+// Colors for custom moods. None overlap with the preset colors.
+const CUSTOM_PALETTE = [
+  { color: 'pink', hex: '#ec4899' },
+  { color: 'teal', hex: '#14b8a6' },
+  { color: 'lime', hex: '#84cc16' },
+  { color: 'fuchsia', hex: '#d946ef' },
+  { color: 'blue', hex: '#3b82f6' },
+  { color: 'yellow', hex: '#eab308' },
+  { color: 'purple', hex: '#a855f7' },
+  { color: 'green', hex: '#22c55e' },
+];
+
+const normKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Preset or custom mood name -> { name, wpm, color, hex }.
+ * Presets match by exact name or by a fragment ("tsundere"). Exact matches win over fragments.
+ * Custom names get a keyword-based default WPM and a hash-based color: same name, same color, always.
+ */
+export function resolveRegister(name) {
+  const raw = String(name || '').trim() || DEFAULT_REGISTER;
+  const n = normKey(raw);
+  const keys = Object.keys(VOCAL_REGISTERS);
+  const key =
+    keys.find((k) => normKey(k) === n) ||
+    (n.length >= 4 ? keys.find((k) => normKey(k).includes(n)) : undefined);
+  if (key) return { name: key, ...VOCAL_REGISTERS[key] };
+
+  let wpm = 110;
+  if (/whisper|sleep|soft|calm|gentle|tired|sad|sorrow|quiet/i.test(raw)) wpm = 98;
+  else if (/energ|hype|excit|comedy|fast|playful|chaos|loud/i.test(raw)) wpm = 135;
+  const hash = [...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return { name: raw, wpm, ...CUSTOM_PALETTE[hash % CUSTOM_PALETTE.length] };
+}
+
+// Keyword cues (Bahasa Indonesia + English) used to guess a register from script text.
+const REGISTER_CUES = [
+  ['Whisper / Intimate', /bisik|berbisik|whisper|hush|dekat telinga|close to your ear/gi],
+  ['Playful / Teasing', /goda|menggoda|tease|teasing|terkekeh|kekeh|jahil|smirk|grin/gi],
+  ['Tsundere / Flustered', /tsundere|salah tingkah|gugup|flustered|hmph|baka|bukan berarti/gi],
+  ['Deep / Stern', /tegas|stern|suara berat|memerintah|firmly/gi],
+  ['Melancholic / Vulnerable', /sedih|menangis|nangis|isak|lirih|tears|cry|kangen|rindu/gi],
+  ['Yandere / Possessive', /milikku|jangan pergi|posesif|possessive|hanya aku|never let you go/gi],
+  ['Energetic / Comedy', /tertawa|ketawa|haha|hehe|semangat|heboh|!{2,}/gi],
+  ['Kuudere / Stoic', /datar|dingin|expressionless|flatly|coldly/gi],
+];
+
+/** Picks the register whose cues appear most in the text. Falls back to Soft Comfort. */
+export function guessRegisterFromText(text) {
+  let best = DEFAULT_REGISTER;
+  let bestHits = 0;
+  for (const [name, re] of REGISTER_CUES) {
+    const hits = (String(text || '').match(re) || []).length;
+    if (hits > bestHits) {
+      best = name;
+      bestHits = hits;
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const str = (v, fallback = '') => (typeof v === 'string' ? v.trim() : fallback);
+const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const nowIso = () => new Date().toISOString();
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function deepFreeze(o) {
+  Object.values(o).forEach((v) => {
+    if (v && typeof v === 'object' && !Object.isFrozen(v)) deepFreeze(v);
   });
+  return Object.freeze(o);
+}
+
+export const countWords = (text) => (String(text || '').trim().match(/\S+/g) || []).length;
+
+/** Words actually spoken: [SFX / VOCAL] cues and (stage directions) are not counted toward timing. */
+export const countSpokenWords = (text) =>
+  countWords(String(text || '').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' '));
+
+export function makeId(prefix = 'id') {
+  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** "a, b\nc" or ["a", "b"] -> unique trimmed strings. */
+export function splitList(value, max = 100) {
+  const items = Array.isArray(value) ? value : String(value ?? '').split(/[,\n]/);
+  return [...new Set(items.map((t) => String(t).trim()).filter(Boolean))].slice(0, max);
+}
+
+/** Like splitList but splits on new lines only, so sentences containing commas stay whole. */
+function toLines(value, max = 50) {
+  const items = Array.isArray(value) ? value : String(value ?? '').split('\n');
+  return [...new Set(items.map((t) => String(t).trim()).filter(Boolean))].slice(0, max);
+}
+
+/** Multi-line text field: accepts a string or an array of lines. */
+const textBlock = (v) => (Array.isArray(v) ? v.map((s) => String(s).trim()).filter(Boolean).join('\n') : str(v));
+
+function formatClock(seconds) {
+  const t = Math.max(0, Math.round(Number(seconds) || 0));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
+  return h ? `${h}:${pad2(m)}:${pad2(s)}` : `${m}:${pad2(s)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  geminiApiKey: '',
+  geminiModel: '', // auto-detected or picked from the dropdown, e.g. "models/gemini-3-flash"
+  geminiModelLabel: '', // its displayName, for the dropdown
+  geminiModelOverride: '', // optional manual model name; wins over geminiModel
+  googleClientId: '',
+});
+
+/** Known keys become trimmed strings. Unknown keys pass through untouched. */
+export function normalizeSettings(s) {
+  const input = s && typeof s === 'object' ? s : {};
+  const out = { ...input };
+  for (const key of Object.keys(DEFAULT_SETTINGS)) out[key] = str(input[key], DEFAULT_SETTINGS[key]);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Canonical Dio V. profile + Character & Lore defaults
+// ---------------------------------------------------------------------------
+
+/**
+ * Single source of truth for Dio V.'s look and canon. Labels in Bahasa Indonesia are creator content;
+ * `imagePrompt` / `negativeImagePrompt` are English because image generators expect English.
+ */
+export const CANONICAL_DIO_PROFILE = deepFreeze({
+  name: 'Dio V.',
+  gender: 'male',
+  age: { min: 25, max: 29 },
+  artStyle: '2D anime-manhwa illustration',
+  hair: {
+    style: 'slicked-back',
+    color: 'dusty pink',
+    roots: 'dark grown-out roots',
+    bangs: 'two front bangs falling over the forehead',
+  },
+  face: {
+    eyebrow: 'subtle thin slit on the right eyebrow',
+    eyes: 'ice-blue',
+    skin: 'smooth skin with zero moles',
+  },
+  ears: { plain: true, earrings: false, piercings: false },
+  necklace: { description: 'thin silver chain necklace', label: 'kalung rantai perak tipis' },
+  birthday: { month: 12, day: 24, label: '24 Desember' },
+  tearAllergy: { label: 'alergi air mata' },
+  motorcycle: { label: 'motor' },
+  singingTaboo: { label: 'pantangan menyanyi' },
+  forbiddenVisuals: ['earrings', 'ear piercings', 'ear studs', 'moles', 'beauty marks'],
+  imagePrompt:
+    'Dio V., 25-29 year old man, 2D anime-manhwa illustration, slicked-back dusty pink hair with dark grown-out roots, ' +
+    'two front bangs falling over the forehead, subtle thin slit on the right eyebrow, ice-blue eyes, ' +
+    'smooth skin with zero moles, plain bare ears, thin silver chain necklace',
+  negativeImagePrompt:
+    'earrings, ear piercings, ear studs, ear cuffs, moles, beauty marks, freckles, 3d render, photorealistic, extra fingers',
+});
+
+/** Factory rules. Users can edit, delete, add and reset them. Ids of the original six rules are unchanged. */
+export const DEFAULT_LORE_RULES = Object.freeze([
+  Object.freeze({
+    id: 'lore_identity',
+    text: 'Dio V. adalah laki-laki berusia 25–29 tahun, digambarkan dalam gaya ilustrasi 2D anime-manhwa.',
+  }),
+  Object.freeze({
+    id: 'lore_hair',
+    text:
+      'Rambut Dio berwarna pink dusty, disisir slicked-back dengan akar gelap yang mulai tumbuh (grown-out roots), ' +
+      'dan dua helai poni depan jatuh di atas dahi.',
+  }),
+  Object.freeze({
+    id: 'lore_face',
+    text:
+      'Wajah Dio: ada sayatan tipis yang halus di alis kanan, mata biru es (ice-blue), ' +
+      'dan kulit mulus tanpa tahi lalat sama sekali.',
+  }),
+  Object.freeze({
+    id: 'lore_no_earrings',
+    text: 'Aturan visual mutlak: telinga Dio selalu polos. DILARANG ada anting atau tindik dalam kondisi apa pun.',
+  }),
+  Object.freeze({
+    id: 'lore_necklace',
+    text: 'Dio selalu memakai kalung rantai perak tipis yang punya nilai sentimental.',
+  }),
+  Object.freeze({ id: 'lore_birthday', text: 'Ulang tahun Dio jatuh pada 24 Desember.' }),
+  Object.freeze({
+    id: 'lore_tear_allergy',
+    text: 'Dio punya alergi air mata: matanya mudah memerah dan perih saat menangis atau terkena air mata.',
+  }),
+  Object.freeze({
+    id: 'lore_motorcycle',
+    text: 'Dio lekat dengan motor dan perlengkapan riding (helm, jaket, sarung tangan).',
+  }),
+  Object.freeze({
+    id: 'lore_no_singing',
+    text: 'Dio punya pantangan menyanyi: ia selalu menolak atau menghindar kalau diminta bernyanyi.',
+  }),
+]);
+
+const DEFAULT_LORE_IDS = new Set(DEFAULT_LORE_RULES.map((r) => r.id));
+
+/** Fresh mutable copy of the factory rules. */
+export const defaultLoreRules = () => DEFAULT_LORE_RULES.map((r) => ({ id: r.id, text: r.text, isDefault: true }));
+
+/** New user rule. */
+export const createLoreRule = (text) => ({ id: makeId('lore'), text: str(text), isDefault: false });
+
+/** Drops empty or duplicate-id rules. `isDefault` marks factory rule ids, even after editing. */
+export function normalizeLoreRules(list) {
+  if (!Array.isArray(list)) return defaultLoreRules();
+  const seen = new Set();
+  const out = [];
+  for (const r of list) {
+    const text = str(r?.text);
+    if (!text) continue;
+    let id = str(r?.id) || makeId('lore');
+    if (seen.has(id)) id = makeId('lore');
+    seen.add(id);
+    out.push({ id, text, isDefault: DEFAULT_LORE_IDS.has(id) });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Thumbnail (3 layers) and A/B packets  (V2.1, kept as is)
+// ---------------------------------------------------------------------------
+
+export function normalizeThumbnail(t, legacyText = '') {
+  const x = t && typeof t === 'object' ? t : {};
+  return {
+    topTag: str(x.topTag), // genre / POV eyebrow
+    mainHook: str(x.mainHook, str(legacyText)), // centered bold hook
+    bottomTag: str(x.bottomTag), // mood sub-tag
+  };
+}
+
+/**
+ * One A/B thumbnail package. positivePrompt and negativePrompt are English (image generators);
+ * everything else is Bahasa Indonesia creator content.
+ */
+export function normalizePacket(p, index = 0) {
+  const x = p && typeof p === 'object' ? p : {};
+  return {
+    optionName: str(x.optionName, `Option ${index + 1}`) || `Option ${index + 1}`,
+    youtubeTitle: str(x.youtubeTitle),
+    topTag: str(x.topTag),
+    mainHook: str(x.mainHook),
+    bottomTag: str(x.bottomTag),
+    fontStyle: str(x.fontStyle),
+    positivePrompt: str(x.positivePrompt),
+    negativePrompt: str(x.negativePrompt),
+  };
+}
+
+/** Up to 3 packets. Fewer are allowed (before generation or after a partial import). */
+export const normalizePackets = (list) => (Array.isArray(list) ? list.slice(0, 3).map(normalizePacket) : []);
+
+/**
+ * Makes packet `index` the active one: copies its title and thumbnail layers onto the episode.
+ * Returns a new episode. An out-of-range index returns the episode unchanged.
+ */
+export function selectPacket(episode, index) {
+  const p = episode.abPackets?.[index];
+  if (!p) return episode;
+  return {
+    ...episode,
+    activePacketIndex: index,
+    title: p.youtubeTitle || episode.title,
+    thumbnail: { topTag: p.topTag, mainHook: p.mainHook, bottomTag: p.bottomTag },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Notion, Shorts, SFX
+// ---------------------------------------------------------------------------
+
+export function normalizeNotionProps(n) {
+  const x = n && typeof n === 'object' ? n : {};
+  return {
+    video: str(x.video),
+    bRollIdeas: str(x.bRollIdeas),
+    cta: str(x.cta),
+    hook: str(x.hook),
+    mainPoints: str(x.mainPoints),
+    scriptStatus: str(x.scriptStatus),
+  };
+}
+
+/** 30-60s emotional dialogue snippet for TikTok/Shorts plus its on-screen promo text. */
+export function normalizeShortsCut(s) {
+  const x = s && typeof s === 'object' ? s : {};
+  return {
+    dialogue: str(x.dialogue),
+    promoText: str(x.promoText),
+    timing: str(x.timing), // optional source range, for example "12:30 - 13:15"
+  };
+}
+
+/** English Pixabay SFX search keywords. Accepts an array or a comma/newline separated string. */
+export const normalizeSfxKeywords = (v) => splitList(v, 50);
+
+// ---------------------------------------------------------------------------
+// Blocks (legacy flat script array: Core beats and Expansion modules)
+// ---------------------------------------------------------------------------
+
+/**
+ * Block shape:
+ *   id, act (1-5), actTitle, title, text, targetTime (optional "00:00 - 02:00" from an imported SOP)
+ *   register, wpm, color, hex        <- derived from register, never entered by hand
+ *   kind: 'core' | 'expansion'
+ *   isEnabled                        <- "Include in Cut". Core is always true.
+ *   expansionCategory                <- one of EXPANSION_CATEGORIES for expansions, else null
+ *   pauseSeconds, retakeFlag         <- V3 (optional, default 0 / false); filled when blocks come from phases
+ *   words, seconds                   <- derived: spoken words (cues excluded) over register WPM, plus pause
+ *
+ * Also reads Gemini output names: type -> kind, category -> expansionCategory, included -> isEnabled.
+ */
+export function normalizeBlock(b) {
+  const x = b && typeof b === 'object' ? b : {};
+  const reg = resolveRegister(x.register);
+  const kind = (x.kind ?? x.type) === 'expansion' ? 'expansion' : 'core';
+  const isExpansion = kind === 'expansion';
+  const wantedCategory = x.expansionCategory ?? x.category;
+  const text = typeof x.text === 'string' ? x.text : '';
+  const words = countSpokenWords(text);
+  const pauseSeconds = clamp(Math.round((Number(x.pauseSeconds) || 0) * 10) / 10, 0, 600);
+
+  return {
+    id: str(x.id) || makeId('blk'),
+    act: clamp(Math.round(Number(x.act)) || 1, 1, 5),
+    actTitle: str(x.actTitle),
+    title: str(x.title),
+    text,
+    targetTime: str(x.targetTime),
+    register: reg.name,
+    wpm: reg.wpm,
+    color: reg.color,
+    hex: reg.hex,
+    kind,
+    isEnabled: isExpansion ? (x.isEnabled ?? x.included) !== false : true,
+    expansionCategory: isExpansion
+      ? EXPANSION_CATEGORIES.includes(wantedCategory)
+        ? wantedCategory
+        : 'Extended Banter'
+      : null,
+    pauseSeconds,
+    retakeFlag: x.retakeFlag === true,
+    words,
+    seconds: Math.round((words / reg.wpm) * 60 + pauseSeconds),
+  };
+}
+
+export const createBlock = (partial = {}) => normalizeBlock(partial);
+
+// ---------------------------------------------------------------------------
+// 5-phase script structure
+// ---------------------------------------------------------------------------
+
+export const PHASE_STATUSES = Object.freeze(['pending', 'drafted', 'approved']);
+export const DEFAULT_TARGET_LINE_RANGE = Object.freeze([15, 20]);
+
+/** The 5 mandatory phases, in order. Phase N maps to legacy block `act` N. */
+export const PHASE_DEFINITIONS = Object.freeze([
+  Object.freeze({ id: 'phase_open_loop', key: 'open_loop', title: 'Open Loop', order: 1 }),
+  Object.freeze({ id: 'phase_immersion', key: 'immersion', title: 'Immersion', order: 2 }),
+  Object.freeze({ id: 'phase_re_hook', key: 're_hook', title: 'Re-Hook', order: 3 }),
+  Object.freeze({ id: 'phase_klimaks', key: 'klimaks', title: 'Klimaks', order: 4 }),
+  Object.freeze({ id: 'phase_outro', key: 'outro', title: 'Outro', order: 5 }),
+]);
+
+function normalizeLineRange(v) {
+  if (Array.isArray(v) && v.length === 2) {
+    const a = num(v[0]);
+    const b = num(v[1]);
+    if (a !== null && b !== null && a >= 0 && b >= 0) return [Math.round(Math.min(a, b)), Math.round(Math.max(a, b))];
+  }
+  return [...DEFAULT_TARGET_LINE_RANGE];
+}
+
+// A cue is stored without brackets ("bisik, dekat telinga"); in block text it is written as [cue].
+const formatCue = (cue) => {
+  const c = str(cue);
+  if (!c) return '';
+  return c.startsWith('[') ? c : `[${c}]`;
+};
+
+/** Line -> legacy block text: "[cue] dialog". Cue words are not counted toward timing. */
+export function composeLineText(line) {
+  const cue = formatCue(line?.cue);
+  const dialog = typeof line?.dialog === 'string' ? line.dialog : '';
+  if (cue && dialog.trim()) return `${cue} ${dialog}`;
+  return cue || dialog;
+}
+
+/** Legacy block text -> { cue, dialog }. Only leading [bracket] groups become the cue. */
+function splitLeadingCue(text) {
+  const t = typeof text === 'string' ? text : '';
+  const m = t.match(/^\s*((?:\[[^\]]*\]\s*)+)/);
+  if (!m) return { cue: '', dialog: t };
+  const groups = m[1].trim().match(/\[[^\]]*\]/g) || [];
+  const cue = groups.length === 1 ? groups[0].slice(1, -1).trim() : m[1].trim();
+  return { cue, dialog: t.slice(m[0].length) };
+}
+
+/**
+ * Line shape: { id, register, cue, pauseSeconds, dialog, retakeFlag } plus derived { wpm, color, hex, words, seconds }.
+ * Bridge fields { title, kind, isEnabled, expansionCategory, targetTime } carry legacy block metadata so the
+ * blocks <-> phases conversion never loses anything.
+ */
+export function normalizePhaseLine(l) {
+  const x = obj(l);
+  const reg = resolveRegister(str(x.register) || DEFAULT_LINE_REGISTER);
+  const dialog = typeof x.dialog === 'string' ? x.dialog : typeof x.text === 'string' ? x.text : '';
+  const pauseSeconds = clamp(Math.round((Number(x.pauseSeconds) || 0) * 10) / 10, 0, 600);
+  const words = countSpokenWords(dialog);
+  const kind = (x.kind ?? x.type) === 'expansion' ? 'expansion' : 'core';
+  const wantedCategory = x.expansionCategory ?? x.category;
+
+  return {
+    id: str(x.id) || makeId('line'),
+    register: reg.name,
+    cue: str(x.cue),
+    pauseSeconds,
+    dialog,
+    retakeFlag: x.retakeFlag === true,
+    wpm: reg.wpm,
+    color: reg.color,
+    hex: reg.hex,
+    words,
+    seconds: Math.round((words / reg.wpm) * 60 + pauseSeconds),
+    // bridge fields
+    title: str(x.title),
+    kind,
+    isEnabled: kind === 'expansion' ? (x.isEnabled ?? x.included) !== false : true,
+    expansionCategory:
+      kind === 'expansion'
+        ? EXPANSION_CATEGORIES.includes(wantedCategory)
+          ? wantedCategory
+          : 'Extended Banter'
+        : null,
+    targetTime: str(x.targetTime),
+  };
+}
+
+export const createPhaseLine = (partial = {}) => normalizePhaseLine(partial);
+
+function normalizePhase(p, def) {
+  const x = obj(p);
+  const lines = Array.isArray(x.lines) ? x.lines.map(normalizePhaseLine) : [];
+  let status = PHASE_STATUSES.includes(x.status) ? x.status : lines.length ? 'drafted' : 'pending';
+  if (!lines.length) status = 'pending'; // an empty phase cannot be drafted or approved
+  return {
+    id: def.id,
+    key: def.key,
+    title: str(x.title) || def.title,
+    beatSummary: str(x.beatSummary),
+    status,
+    targetLineRange: normalizeLineRange(x.targetLineRange),
+    lines,
+  };
+}
+
+/**
+ * Always returns exactly 5 phases in PHASE_DEFINITIONS order. Accepts an array, an object keyed by phase key,
+ * or nothing. Line ids are made unique across the whole script.
+ */
+export function normalizePhases(list) {
+  let arr = [];
+  if (Array.isArray(list)) arr = list;
+  else if (list && typeof list === 'object') arr = Object.entries(list).map(([k, v]) => ({ ...obj(v), key: obj(v).key ?? k }));
+
+  const seen = new Set();
+  return PHASE_DEFINITIONS.map((def, i) => {
+    const byKey = arr.find((p) => p && (p.key === def.key || p.id === def.id));
+    const byIndex = arr[i] && typeof arr[i] === 'object' && !arr[i].key && !arr[i].id ? arr[i] : undefined;
+    const phase = normalizePhase(byKey ?? byIndex, def);
+    phase.lines = phase.lines.map((line) => {
+      let id = line.id;
+      if (seen.has(id)) id = makeId('line');
+      seen.add(id);
+      return id === line.id ? line : { ...line, id };
+    });
+    return phase;
+  });
+}
+
+/** Line count, spoken words, runtime and target-range status for one phase. */
+export function getPhaseStats(phase) {
+  const lines = Array.isArray(phase?.lines) ? phase.lines : [];
+  const [min, max] = normalizeLineRange(phase?.targetLineRange);
+  const count = lines.length;
+  return {
+    lineCount: count,
+    words: lines.reduce((a, l) => a + (l.words || 0), 0),
+    seconds: lines.reduce((a, l) => a + (l.seconds || 0), 0),
+    minLines: min,
+    maxLines: max,
+    belowTarget: count > 0 && count < min,
+    aboveTarget: count > max,
+    withinTarget: count >= min && count <= max,
+    retakeCount: lines.filter((l) => l.retakeFlag).length,
+  };
+}
+
+// --- bridge: phases <-> blocks ------------------------------------------------
+
+/** phases -> flat legacy blocks (one block per line; phase N -> act N). */
+export function blocksFromPhases(phases) {
+  const out = [];
+  normalizePhases(phases).forEach((phase, i) => {
+    phase.lines.forEach((line, j) => {
+      out.push(
+        normalizeBlock({
+          id: line.id,
+          act: i + 1,
+          actTitle: phase.title,
+          title: line.title || `${phase.title} ${j + 1}`,
+          text: composeLineText(line),
+          targetTime: line.targetTime,
+          register: line.register,
+          kind: line.kind,
+          isEnabled: line.isEnabled,
+          expansionCategory: line.expansionCategory,
+          pauseSeconds: line.pauseSeconds,
+          retakeFlag: line.retakeFlag,
+        })
+      );
+    });
+  });
+  return out;
+}
+
+function blockToLine(b) {
+  const { cue, dialog } = splitLeadingCue(b.text);
+  return normalizePhaseLine({
+    id: b.id,
+    register: b.register,
+    cue,
+    pauseSeconds: b.pauseSeconds,
+    dialog,
+    retakeFlag: b.retakeFlag,
+    title: b.title,
+    kind: b.kind,
+    isEnabled: b.isEnabled,
+    expansionCategory: b.expansionCategory,
+    targetTime: b.targetTime,
+  });
+}
+
+const linesSignature = (lines) =>
+  lines.map((l) => `${l.id}|${l.register}|${l.pauseSeconds}|${composeLineText(l)}`).join('\n');
+
+/**
+ * Flat legacy blocks -> 5 phases (act N -> phase N). `previous` phases supply beatSummary, targetLineRange and
+ * status. A phase stays 'approved' only if its lines did not change.
+ */
+export function phasesFromBlocks(blocks, previous = []) {
+  const list = Array.isArray(blocks) ? blocks.map(normalizeBlock) : [];
+  const prevByKey = new Map(normalizePhases(previous).map((p) => [p.key, p]));
+  return normalizePhases(
+    PHASE_DEFINITIONS.map((def, i) => {
+      const mine = list.filter((b) => b.act === i + 1);
+      const old = prevByKey.get(def.key);
+      const lines = mine.map(blockToLine);
+
+      let beatSummary = old?.beatSummary || '';
+      if (!beatSummary) {
+        const custom = mine.find((b) => b.actTitle)?.actTitle;
+        // A custom act title from an imported SOP is kept as the beat summary.
+        if (custom && custom !== def.title && !DEFAULT_ACT_TITLES.includes(custom)) beatSummary = custom;
+      }
+
+      let status = lines.length ? 'drafted' : 'pending';
+      if (old?.status === 'approved' && lines.length && linesSignature(old.lines) === linesSignature(lines)) {
+        status = 'approved';
+      }
+      return { key: def.key, title: old?.title, beatSummary, status, targetLineRange: old?.targetLineRange, lines };
+    })
+  );
+}
+
+// Fingerprint of the blocks as last synced. If blocks change without matching phases (a legacy component
+// edited them), the fingerprint no longer matches and the blocks win.
+function hashBlocks(blocks) {
+  const s = JSON.stringify(
+    blocks.map((b) => [
+      b.id, b.act, b.actTitle, b.title, b.text, b.targetTime, b.register,
+      b.kind, b.isEnabled, b.expansionCategory, b.pauseSeconds, b.retakeFlag,
+    ])
+  );
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length.toString(36)}-${h.toString(36)}`;
+}
+
+// Same idea for the phase side: only line content matters, because only lines produce blocks.
+function hashPhases(phases) {
+  const s = JSON.stringify(
+    phases.map((p) =>
+      p.lines.map((l) => [
+        l.id, l.register, l.cue, l.pauseSeconds, l.dialog, l.retakeFlag,
+        l.title, l.kind, l.isEnabled, l.expansionCategory, l.targetTime,
+      ])
+    )
+  );
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length.toString(36)}-${h.toString(36)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Release package (steps 2A, 2B, 3, 4, 5)
+// ---------------------------------------------------------------------------
+
+export const THUMBNAIL_VARIANTS = Object.freeze(['A', 'B', 'C']);
+export const DEFAULT_HEADPHONE_NOTE = 'Pakai headphone atau earphone untuk pengalaman terbaik.';
+export const DEFAULT_CONTENT_TYPE = 'Roleplay ASMR (fiksi audio)';
+export const DEFAULT_DISCLAIMER =
+  'Seluruh suara di video ini adalah 100% human voice acting (akting suara manusia asli, bukan AI). ' +
+  'Cerita, karakter, dan kejadian bersifat fiktif.';
+
+/** "YYYYMMDD_DIO_JudulSingkat_v1": date in local time, title as PascalCase (max 5 words), version >= 1. */
+export function buildStandardFileName(title, date = new Date(), version = 1) {
+  const d = date == null ? new Date() : date instanceof Date ? date : new Date(date);
+  const day = Number.isNaN(d.getTime()) ? new Date() : d;
+  const ymd = `${day.getFullYear()}${pad2(day.getMonth() + 1)}${pad2(day.getDate())}`;
+  const v = Math.max(1, Math.round(Number(version)) || 1);
+  const short =
+    String(title ?? '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]+/g, ' ')
+      .trim()
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 5)
+      .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
+      .join('')
+      .slice(0, 32) || 'TanpaJudul';
+  return `${ymd}_DIO_${short}_v${v}`;
+}
+
+/** Step 2A: file name + up to 10 title candidates, one selected, optionally locked. */
+export function normalizeStep2A(s) {
+  const x = obj(s);
+  const titles = (Array.isArray(x.titles) ? x.titles : [])
+    .map((t) => (typeof t === 'string' ? t : str(t?.title) || str(t?.youtubeTitle) || str(t?.text)))
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  return {
+    fileName: str(x.fileName),
+    titles,
+    selectedTitleIndex: clamp(Math.round(Number(x.selectedTitleIndex)) || 0, 0, Math.max(0, titles.length - 1)),
+    isTitleLocked: x.isTitleLocked === true,
+  };
+}
+
+/** One thumbnail variant. `variant` is always A, B or C by position. animeVisualPrompt is English. */
+export function normalizeReleaseThumbnail(t, index = 0) {
+  const x = obj(t);
+  return {
+    variant: THUMBNAIL_VARIANTS[clamp(Math.round(Number(index)) || 0, 0, 2)],
+    topLayer: str(x.topLayer),
+    middleHook: str(x.middleHook),
+    hotPinkWords: splitList(x.hotPinkWords, 10),
+    bottomLayer: str(x.bottomLayer),
+    animeVisualPrompt: str(x.animeVisualPrompt),
+  };
+}
+
+/** Step 2B: up to 3 variants. */
+export function normalizeStep2B(s) {
+  const x = obj(s);
+  return { thumbnails: (Array.isArray(x.thumbnails) ? x.thumbnails : []).slice(0, 3).map(normalizeReleaseThumbnail) };
+}
+
+/** Step 3: same fields as the legacy notionProps. */
+export const normalizeStep3Notion = (n) => normalizeNotionProps(n);
+
+/**
+ * Step 4: YouTube description parts. All text fields. `timestamps` and `socialLinks` are multi-line text,
+ * `hashtags` is "#a #b". A missing headphoneNote / contentType / disclaimer gets the Bahasa default;
+ * one the user emptied stays empty.
+ */
+export function normalizeStep4Description(s) {
+  const x = obj(s);
+  return {
+    openingQuote: str(x.openingQuote),
+    synopsis: str(x.synopsis),
+    headphoneNote: str(x.headphoneNote, DEFAULT_HEADPHONE_NOTE),
+    timestamps: textBlock(x.timestamps),
+    socialLinks: textBlock(x.socialLinks),
+    contentType: str(x.contentType, DEFAULT_CONTENT_TYPE),
+    disclaimer: str(x.disclaimer, DEFAULT_DISCLAIMER),
+    hashtags: str(x.hashtags),
+  };
+}
+
+/** Step 5: premiere post + saved replies ({ id, label, text }; plain strings are accepted). */
+export function normalizeStep5Community(s) {
+  const x = obj(s);
+  const savedReplies = (Array.isArray(x.savedReplies) ? x.savedReplies : [])
+    .map((r) => (typeof r === 'string' ? { text: r } : obj(r)))
+    .filter((r) => str(r.text))
+    .slice(0, 30)
+    .map((r) => ({ id: str(r.id) || makeId('reply'), label: str(r.label), text: str(r.text) }));
+  return { premierePost: str(x.premierePost), savedReplies };
+}
+
+export function normalizeReleasePackage(rp) {
+  const x = obj(rp);
+  return {
+    step2A: normalizeStep2A(x.step2A),
+    step2B: normalizeStep2B(x.step2B),
+    step3Notion: normalizeStep3Notion(x.step3Notion),
+    step4Description: normalizeStep4Description(x.step4Description),
+    step5Community: normalizeStep5Community(x.step5Community),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Live Stream Deck + Series Continuity preset
+// ---------------------------------------------------------------------------
+
+/** Starter content for a new deck (Bahasa Indonesia). Nothing here is injected by normalizeLiveStreamDeck. */
+export const DEFAULT_LIVE_STREAM_TEMPLATE = Object.freeze({
+  sessionTitle: 'Live Ngobrol Santai bareng Dio',
+  casualTopics: Object.freeze([
+    'Cerita singkat soal hari ini',
+    'Hal kecil yang bikin senyum hari ini',
+    'Cerita soal motor dan perjalanan malam',
+    'Tanya-jawab santai dari chat',
+  ]),
+  chatPrompts: Object.freeze([
+    'Halo semuanya, malam ini kalian lagi ngapain?',
+    'Ada yang mau request cerita buat episode berikutnya?',
+    'Kalau ada yang lagi capek, ketik "aku di sini" biar aku temenin.',
+  ]),
+  safeLoreBoundaries: Object.freeze([
+    'Jangan menyanyi walau diminta chat: Dio punya pantangan menyanyi. Tolak dengan santai.',
+    'Jangan menyebut atau menunjukkan anting atau tindik: telinga Dio selalu polos.',
+    'Jaga konsistensi: ulang tahun 24 Desember, alergi air mata, kalung rantai perak tipis.',
+    'Jangan membocorkan alur episode yang belum rilis.',
+  ]),
+});
+
+export function normalizeLiveStreamDeck(deck) {
+  const x = obj(deck);
+  return {
+    id: str(x.id) || makeId('live'),
+    sessionTitle: str(x.sessionTitle),
+    casualTopics: toLines(x.casualTopics),
+    chatPrompts: toLines(x.chatPrompts),
+    safeLoreBoundaries: toLines(x.safeLoreBoundaries),
+    updatedAt: str(x.updatedAt) || nowIso(),
+  };
+}
+
+/** New deck pre-filled with the Bahasa starter template. `partial` overrides any field. */
+export const createLiveStreamDeck = (partial = {}) =>
+  normalizeLiveStreamDeck({
+    sessionTitle: DEFAULT_LIVE_STREAM_TEMPLATE.sessionTitle,
+    casualTopics: [...DEFAULT_LIVE_STREAM_TEMPLATE.casualTopics],
+    chatPrompts: [...DEFAULT_LIVE_STREAM_TEMPLATE.chatPrompts],
+    safeLoreBoundaries: [...DEFAULT_LIVE_STREAM_TEMPLATE.safeLoreBoundaries],
+    ...obj(partial),
+  });
+
+export function normalizeContinuityPreset(preset) {
+  const x = obj(preset);
+  return {
+    id: str(x.id) || makeId('cont'),
+    seriesName: str(x.seriesName),
+    universeSetting: str(x.universeSetting),
+    pillar: str(x.pillar),
+    pronounRegister: str(x.pronounRegister) || DEFAULT_PRONOUN_REGISTER,
+    previousEvents: toLines(x.previousEvents, 100),
+    activeNotes: str(x.activeNotes),
+    updatedAt: str(x.updatedAt) || nowIso(),
+  };
+}
+
+export const createContinuityPreset = (partial = {}) => normalizeContinuityPreset(partial);
+
+// ---------------------------------------------------------------------------
+// Episodes
+// ---------------------------------------------------------------------------
+
+function normalizeChapters(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((c) => ({
+      seconds: Math.max(0, Math.round(Number(c?.seconds)) || 0),
+      time: str(c?.time),
+      title: str(c?.title),
+    }))
+    .filter((c) => c.title);
+}
+
+function normalizeComments(list) {
+  if (!Array.isArray(list)) return [];
+  // Cap what goes into localStorage: 30 comments, 300 chars each.
+  return list
+    .filter((c) => c && typeof c.text === 'string' && c.text.trim())
+    .slice(0, 30)
+    .map((c) => ({ text: c.text.trim().slice(0, 300), likes: Number(c.likes) || 0 }));
+}
+
+function normalizeCurve(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((p) => ({ ratio: Number(p?.ratio), watch: Number(p?.watch) }))
+    .filter((p) => Number.isFinite(p.ratio) && Number.isFinite(p.watch))
+    .sort((a, b) => a.ratio - b.ratio);
+}
+
+/**
+ * Episode shape. Titles are free-form: no required tags or format.
+ *
+ * `tags` (array) and `seoTags` (comma-separated string for YouTube Studio) describe the same data.
+ * If only one is filled, the other is derived from it. If both are filled they are kept as given,
+ * so edit through one of them and let the other be derived.
+ *
+ * `impressions` and `ctr` (percent) stay manual because the YouTube API does not expose them.
+ *
+ * Script bridge: `phases` (5 phases of lines) and `blocks` (legacy flat array) always describe the same script.
+ * Whichever side changed since the last sync wins, and the other is rebuilt from it:
+ *   - phases changed (new components) -> blocks are rebuilt from phases
+ *   - blocks changed (old components) -> phases are rebuilt from blocks
+ *   - neither changed                 -> both are kept exactly as stored
+ * `blocksSyncHash` and `phasesSyncHash` are the fingerprints that tell these cases apart. Never edit them by hand.
+ * Without fingerprints (first migration), phases win if they contain lines, otherwise blocks win.
+ */
+export function normalizeEpisode(e) {
+  const x = e && typeof e === 'object' ? e : {};
+  const metrics = x.metrics && typeof x.metrics === 'object' ? x.metrics : {};
+  const yt = x.youtube && typeof x.youtube === 'object' ? x.youtube : {};
+  const created = str(x.createdAt) || nowIso();
+
+  let tags = splitList(x.tags);
+  let seoTags = str(x.seoTags);
+  if (!tags.length && seoTags) tags = splitList(seoTags);
+  if (!seoTags && tags.length) seoTags = tags.join(', ');
+
+  const abPackets = normalizePackets(x.abPackets);
+  const maxIndex = Math.max(0, abPackets.length - 1);
+
+  // --- phases <-> blocks bridge ---
+  const phasesIn = normalizePhases(x.phases);
+  const blocksIn = Array.isArray(x.blocks) ? x.blocks.map(normalizeBlock) : [];
+  const phasesHaveLines = phasesIn.some((p) => p.lines.length > 0);
+  const storedBlocksHash = str(x.blocksSyncHash);
+  const storedPhasesHash = str(x.phasesSyncHash);
+  const hasHashes = Boolean(storedBlocksHash && storedPhasesHash);
+  const phasesChanged = hasHashes && storedPhasesHash !== hashPhases(phasesIn);
+  const blocksChanged = hasHashes && storedBlocksHash !== hashBlocks(blocksIn);
+
+  let phases = phasesIn;
+  let blocks = blocksIn;
+  if (hasHashes ? phasesChanged : phasesHaveLines) {
+    blocks = blocksFromPhases(phasesIn); // new components edited the phases
+  } else if (hasHashes ? blocksChanged : true) {
+    phases = phasesFromBlocks(blocksIn, phasesIn); // old components edited the blocks (or first migration)
+  }
+  // Neither side changed since the last sync: both are kept exactly as stored.
+
+  return {
+    id: str(x.id) || makeId('ep'),
+    schemaVersion: Math.round(num(x.schemaVersion) ?? 2),
+    title: str(x.title),
+    fileName: str(x.fileName), // for example ASMR_Dio_...
+    description: str(x.description),
+    hashtags: str(x.hashtags), // "#asmr #roleplay"
+    tags,
+    seoTags,
+    pillar: str(x.pillar), // PLAYLIST_PILLARS or custom
+    pronounRegister: str(x.pronounRegister) || DEFAULT_PRONOUN_REGISTER, // PRONOUN_REGISTERS or custom
+    sceneSetting: str(x.sceneSetting), // SCENE_SETTINGS or custom
+    continuityPresetId: str(x.continuityPresetId),
+    thumbnail: normalizeThumbnail(x.thumbnail, x.thumbnailText),
+    abPackets,
+    activePacketIndex: clamp(Math.round(Number(x.activePacketIndex)) || 0, 0, Math.min(2, maxIndex)),
+    notionProps: normalizeNotionProps(x.notionProps),
+    shortsCut: normalizeShortsCut(x.shortsCut),
+    sfxKeywords: normalizeSfxKeywords(x.sfxKeywords),
+    rawScript: typeof x.rawScript === 'string' ? x.rawScript : '',
+    phases,
+    blocks,
+    blocksSyncHash: hashBlocks(blocks),
+    phasesSyncHash: hashPhases(phases),
+    releasePackage: normalizeReleasePackage(x.releasePackage),
+    chapters: normalizeChapters(x.chapters),
+    metrics: {
+      impressions: num(metrics.impressions), // manual
+      ctr: num(metrics.ctr), // manual, percent
+      views: num(metrics.views),
+      likes: num(metrics.likes),
+      commentCount: num(metrics.commentCount),
+      averageViewDuration: num(metrics.averageViewDuration), // seconds
+      averageViewPercentage: num(metrics.averageViewPercentage), // 0-100
+      audienceWatchRatio30s: num(metrics.audienceWatchRatio30s), // 0-1
+      retentionCurve: normalizeCurve(metrics.retentionCurve),
+    },
+    youtube: {
+      videoId: str(yt.videoId),
+      syncedAt: str(yt.syncedAt),
+      durationSec: num(yt.durationSec),
+      topComments: normalizeComments(yt.topComments),
+    },
+    createdAt: created,
+    updatedAt: str(x.updatedAt) || created,
+  };
+}
+
+/** New episode, stamped with the current schema version. */
+export const createEpisode = (partial = {}) => normalizeEpisode({ schemaVersion: SCHEMA_VERSION, ...obj(partial) });
+
+// Fills EMPTY release package sections from the legacy V2.1 fields. Never overwrites anything the user entered.
+function seedReleasePackage(raw) {
+  const rp = normalizeReleasePackage(raw.releasePackage);
+  const title = str(raw.title);
+  const packets = normalizePackets(raw.abPackets);
+  const thumb = normalizeThumbnail(raw.thumbnail, raw.thumbnailText);
+
+  // 2A
+  if (!rp.step2A.fileName) rp.step2A.fileName = str(raw.fileName);
+  if (!rp.step2A.titles.length) {
+    const titles = [...new Set([title, ...packets.map((p) => p.youtubeTitle)].filter(Boolean))];
+    rp.step2A = normalizeStep2A({ ...rp.step2A, titles, selectedTitleIndex: 0 });
+  }
+
+  // 2B
+  if (!rp.step2B.thumbnails.length) {
+    if (packets.length) {
+      rp.step2B = normalizeStep2B({
+        thumbnails: packets.map((p) => ({
+          topLayer: p.topTag,
+          middleHook: p.mainHook,
+          bottomLayer: p.bottomTag,
+          animeVisualPrompt: p.positivePrompt,
+        })),
+      });
+    } else if (thumb.topTag || thumb.mainHook || thumb.bottomTag) {
+      rp.step2B = normalizeStep2B({
+        thumbnails: [{ topLayer: thumb.topTag, middleHook: thumb.mainHook, bottomLayer: thumb.bottomTag }],
+      });
+    }
+  }
+
+  // 3
+  if (Object.values(rp.step3Notion).every((v) => !v)) rp.step3Notion = normalizeNotionProps(raw.notionProps);
+
+  // 4
+  const d = rp.step4Description;
+  if (!d.synopsis) d.synopsis = str(raw.description);
+  if (!d.hashtags) d.hashtags = str(raw.hashtags);
+  if (!d.timestamps) {
+    d.timestamps = normalizeChapters(raw.chapters)
+      .map((c) => `${c.time || formatClock(c.seconds)} ${c.title}`)
+      .join('\n');
+  }
+  return rp;
+}
+
+/**
+ * Upgrades any episode (V2.1, partial, or already V3) to the current schema. Idempotent.
+ *   - phases are built from legacy blocks, keeping every block's text, register, cue, title, expansion data
+ *   - releasePackage is seeded from title, fileName, abPackets, thumbnail, notionProps, description,
+ *     hashtags and chapters (empty sections only)
+ *   - all legacy fields stay in place, so old components keep working
+ * Episodes already at SCHEMA_VERSION are only normalized.
+ */
+export function migrateScriptSchema(rawEpisode) {
+  const x = obj(rawEpisode);
+  const version = num(x.schemaVersion);
+  if (version !== null && version >= SCHEMA_VERSION) return normalizeEpisode(x);
+  return normalizeEpisode({ ...x, releasePackage: seedReleasePackage(x), schemaVersion: SCHEMA_VERSION });
+}
+
+/**
+ * Soft validation. Only a missing title or a title over YouTube's 100-char limit blocks saving.
+ * Everything else is a warning.
+ */
+export function validateEpisode(ep) {
+  const errors = [];
+  const warnings = [];
+  if (!ep.title) errors.push('Title is required.');
+  if (ep.title.length > 100) errors.push('Title is over the 100-character YouTube limit.');
+  if (!ep.blocks.length) warnings.push('No script blocks yet.');
+  const { topTag, mainHook, bottomTag } = ep.thumbnail;
+  if (!topTag || !mainHook || !bottomTag) warnings.push('Thumbnail text has an empty layer.');
+  ep.abPackets.forEach((p, i) => {
+    if (p.youtubeTitle.length > 100) warnings.push(`Option ${i + 1} title is over the 100-character YouTube limit.`);
+  });
+  (ep.phases || []).forEach((p) => {
+    const s = getPhaseStats(p);
+    if (s.lineCount && (s.belowTarget || s.aboveTarget)) {
+      warnings.push(`${p.title} has ${s.lineCount} lines (target ${s.minLines}-${s.maxLines}).`);
+    }
+  });
+  if (ep.releasePackage && !ep.releasePackage.step4Description.disclaimer) {
+    warnings.push('Description disclaimer is empty (human voice acting statement).');
+  }
+  return { valid: errors.length === 0, errors, warnings };
+}

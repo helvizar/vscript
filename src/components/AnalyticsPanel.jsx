@@ -1,334 +1,484 @@
-// Form for entering YouTube Studio numbers after upload (Discovery, Retention, Audience & Trends) for one episode.
-// Shows pattern insights across all saved episodes and copies a ready-made diagnosis prompt.
+import { useEffect, useState } from 'react';
+import { normalizeEpisode } from '../core/schema.js';
+import { analyzeRetention, formatDuration } from '../core/retentionEngine.js';
+import { runAiCoach } from '../core/aiCoachEngine.js';
+import { signOut, syncFromYouTube } from '../core/youtubeService.js';
+import { clearYouTubeCache, loadSettings, loadYouTubeCache, saveYouTubeCache } from '../core/storageAdapter.js';
 
-import { useMemo, useState } from 'react';
-import { TRAFFIC_SOURCES } from '../core/schema.js';
-import { buildDiagnosisPrompt, findPatterns } from '../core/aiCoachEngine.js';
+// Dark Audio Workstation tokens: canvas #09090b, cards #121215, borders #27272a, amber + emerald accents.
 
-const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-const r1 = (n) => Math.round(n * 10) / 10;
+const CARD = 'rounded-xl border border-[#27272a] bg-[#121215]';
+const BUTTON_GHOST =
+  'rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+const INPUT =
+  'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
+  'focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40';
 
-// Compares one metric with the channel average. Needs 2+ uploaded episodes with data to have a baseline.
-// Within 10% of the average counts as on par; the badge always says it in words, not only in color.
-const compare = (value, avg, sampleSize, unit) => {
-  if (!isNum(value)) return { cls: 'stat-none', text: 'No data yet', delta: '' };
-  if (!isNum(avg) || sampleSize < 2) return { cls: 'stat-none', text: 'No baseline yet', delta: '' };
-  const diff = value - avg;
-  const rel = avg > 0 ? diff / avg : 0;
-  const delta = `${diff >= 0 ? '+' : ''}${r1(diff)}${unit} vs channel average`;
-  if (rel >= 0.1) return { cls: 'stat-good', text: 'Strong', delta };
-  if (rel <= -0.1) return { cls: 'stat-low', text: 'Below average', delta };
-  return { cls: 'stat-mid', text: 'On par', delta };
+const GRADE_TONES = {
+  strong: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
+  ok: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
+  weak: 'border-rose-500/30 bg-rose-500/10 text-rose-400',
+  unknown: 'border-zinc-700 bg-zinc-800/50 text-zinc-400',
+};
+const GRADE_LABELS = { strong: 'Strong', ok: 'Fair', weak: 'Weak', unknown: 'No data' };
+const SEVERITY_DOTS = { high: 'bg-rose-400', medium: 'bg-amber-400', low: 'bg-zinc-500', good: 'bg-emerald-400' };
+
+const fmtInt = (n) => (n === null || n === undefined ? '—' : Number(n).toLocaleString());
+const fmtDateTime = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
 };
 
-const mmss = (sec) => (isNum(sec) ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : '—');
+// A cached snapshot is only used when it has the shape the panel reads, so an old or damaged cache cannot crash it.
+const isUsableSync = (d) => Boolean(d) && typeof d === 'object' && Boolean(d.channel) && typeof d.channel === 'object' && Array.isArray(d.videos);
 
-function Field({ label, hint, children }) {
+// Reads the saved YouTube sync once, when the panel first mounts. Returns { savedAt, data } or null.
+function readCachedSync() {
+  const cached = loadYouTubeCache();
+  return cached && isUsableSync(cached.data) ? cached : null;
+}
+
+const fmtPct = (n, digits = 0) => (n === null || n === undefined ? '—' : `${Number(n).toFixed(digits)}%`);
+
+function GradeBadge({ grade }) {
   return (
-    <label className="field">
-      <span className="field-label">
-        {label}
-        {hint && <span className="field-hint"> {hint}</span>}
-      </span>
-      {children}
-    </label>
+    <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${GRADE_TONES[grade]}`}>{GRADE_LABELS[grade]}</span>
   );
 }
 
-// Empty box = null (not entered), so "0" and "unknown" stay different.
-function NumberField({ label, hint, value, onChange, max, step = 1 }) {
+function Stat({ label, value, grade }) {
   return (
-    <Field label={label} hint={hint}>
-      <input
-        type="number"
-        min="0"
-        max={max}
-        step={step}
-        className="input num"
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
-      />
-    </Field>
-  );
-}
-
-function TextAreaField({ label, hint, value, onChange, placeholder }) {
-  return (
-    <Field label={label} hint={hint}>
-      <textarea
-        rows={3}
-        className="input"
-        value={value ?? ''}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </Field>
-  );
-}
-
-// Keeps its own text while typing; commits the parsed array on blur so commas aren't eaten mid-typing.
-function TagsField({ label, value, onCommit }) {
-  const [text, setText] = useState((value ?? []).join(', '));
-  const commit = () => {
-    const tags = text.split(',').map((t) => t.trim()).filter(Boolean);
-    setText(tags.join(', '));
-    onCommit(tags);
-  };
-  return (
-    <Field label={label} hint="(comma-separated)">
-      <input className="input" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />
-    </Field>
-  );
-}
-
-// Headline number for a bucket, with an optional status badge and small secondary readouts.
-function Kpi({ label, value, unit, badge, stats = [] }) {
-  return (
-    <div className="kpi">
-      <div className="kpi-top">
-        <span className="kpi-label">{label}</span>
-        {badge && <span className={`stat-badge ${badge.cls}`}>{badge.text}</span>}
+    <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-zinc-500">{label}</span>
+        {grade && <GradeBadge grade={grade} />}
       </div>
-      <p className="kpi-value num">
-        {isNum(value) ? value : '—'}
-        {isNum(value) && unit && <small>{unit}</small>}
-      </p>
-      {badge?.delta && <p className="kpi-delta num">{badge.delta}</p>}
-      {stats.length > 0 && (
-        <dl className="kpi-stats">
-          {stats.map(([name, v]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd className="num">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <div className="mt-1 text-xl font-semibold tabular-nums text-zinc-100">{value}</div>
     </div>
   );
 }
 
-function Bucket({ title, subtitle, kpi, children }) {
+function RetentionChart({ curve }) {
+  if (curve.length < 2) return null;
+  const W = 400;
+  const H = 100;
+  const pts = [{ ratio: 0, watch: 1 }, ...curve];
+  const maxWatch = Math.max(1, ...pts.map((p) => p.watch));
+  const line = pts.map((p) => `${(p.ratio * W).toFixed(1)},${(H - (p.watch / maxWatch) * H).toFixed(1)}`).join(' ');
+  const lastX = (pts[pts.length - 1].ratio * W).toFixed(1);
   return (
-    <section className="panel bucket">
-      <div className="bucket-head">
-        <h3 className="panel-title">{title}</h3>
-        <p className="bucket-sub">{subtitle}</p>
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-28 w-full" role="img" aria-label="Audience retention curve over the video">
+        <polygon points={`0,${H} ${line} ${lastX},${H}`} fill="rgba(245,158,11,0.12)" />
+        <polyline points={line} fill="none" stroke="#f59e0b" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="mt-1 flex justify-between text-xs text-zinc-500">
+        <span>Start</span>
+        <span>End of video</span>
       </div>
-      {kpi}
-      <div className="form-stack">{children}</div>
-    </section>
+    </div>
   );
 }
 
-export default function AnalyticsPanel({ episode, episodes, onChange }) {
-  const a = episode.analytics ?? {};
-  const d = a.discovery ?? {};
-  const rt = a.retention ?? {};
-  const au = a.audience ?? {};
+// Number input that keeps what the user types (like "3.") while saving the parsed value.
+function ManualNumber({ id, label, hint, suffix, max, value, resetKey, onCommit }) {
+  const [text, setText] = useState(value === null ? '' : String(value));
+  useEffect(() => {
+    setText(value === null ? '' : String(value));
+    // Only reset when a different episode loads, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
 
-  const patterns = useMemo(() => findPatterns(episodes), [episodes]);
-  const [copyMsg, setCopyMsg] = useState('');
-
-  const setBucket = (bucket, field, value) =>
-    onChange({ ...episode, analytics: { ...a, [bucket]: { ...a[bucket], [field]: value } } });
-
-  // Existing values feed the suggestion lists so spelling stays consistent (pattern groups match on text).
-  const known = (key) => [...new Set(episodes.map((e) => e[key]?.trim()).filter(Boolean))];
-
-  const copyDiagnosis = async () => {
-    try {
-      await navigator.clipboard.writeText(buildDiagnosisPrompt(episode, episodes));
-      setCopyMsg('Copied!');
-    } catch {
-      setCopyMsg('Copy failed: the browser blocked clipboard access.');
-    }
-    setTimeout(() => setCopyMsg(''), 3000);
+  const handleChange = (e) => {
+    const v = e.target.value;
+    setText(v);
+    if (v.trim() === '') return onCommit(null);
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0 && n <= max) onCommit(n);
+    return undefined;
   };
 
-  const ctrBadge = compare(d.ctr, patterns.overall.ctr, patterns.sampleSize, '%');
-  const ret30Badge = compare(rt.retention30s, patterns.overall.retention30s, patterns.sampleSize, '%');
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium text-zinc-200">
+        {label}
+      </label>
+      <div className="relative mt-1.5">
+        <input id={id} type="number" inputMode="decimal" min="0" max={max} step="any" value={text} onChange={handleChange} placeholder="Enter from YouTube Studio" className={INPUT} />
+        {suffix && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-zinc-500">{suffix}</span>}
+      </div>
+      <p className="mt-1 text-xs text-zinc-500">{hint}</p>
+    </div>
+  );
+}
+
+// Which model wrote these insights. `Offline` when no model answered (no key, or the request failed);
+// `Fallback` when the chosen model was overloaded and another one answered.
+function ModelBadge({ modelUsed, fellBack }) {
+  const base = 'rounded border px-1.5 py-0.5 text-xs';
+  if (!modelUsed) {
+    return <span className={`${base} border-zinc-700 text-zinc-400`}>Offline</span>;
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`${base} border-[#27272a] text-zinc-500`}>Model: {modelUsed.replace('models/', '')}</span>
+      {fellBack && <span className={`${base} border-amber-500/30 text-amber-400`}>Fallback</span>}
+    </span>
+  );
+}
+
+function InsightList({ title, items }) {
+  if (!items?.length) return null;
+  return (
+    <div>
+      <h4 className="text-sm font-medium text-zinc-200">{title}</h4>
+      <ul className="mt-1.5 space-y-1 text-sm text-zinc-400">
+        {items.map((t, i) => (
+          <li key={i} className="flex gap-2">
+            <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+            <span>{t}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Picks the synced video that belongs to this episode: same video ID, else same title.
+function findMatch(episode, videos) {
+  if (episode.youtube.videoId) {
+    const byId = videos.find((v) => v.id === episode.youtube.videoId);
+    if (byId) return byId;
+  }
+  const title = episode.title.trim().toLowerCase();
+  return title ? videos.find((v) => v.title.trim().toLowerCase() === title) || null : null;
+}
+
+/**
+ * Props:
+ *   episode           normalized episode (schema.js) or null
+ *   onEpisodeChange   (updatedEpisode) => void. The parent saves it, for example with upsertEpisode.
+ *   onOpenSettings    () => void. Opens IntegrationsModal.
+ */
+export default function AnalyticsPanel({ episode, onEpisodeChange, onOpenSettings }) {
+  // The last YouTube sync is restored from localStorage, so a refresh or restart shows it without syncing again.
+  const [cache, setCache] = useState(readCachedSync); // { savedAt, data: { syncedAt, channel, videos } } or null
+  const [cacheWarning, setCacheWarning] = useState('');
+  const sync = cache ? cache.data : null;
+  const lastSyncedAt = cache ? cache.savedAt || cache.data.syncedAt || '' : '';
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null); // { report, analysis } from runAiCoach
+
+  const episodeId = episode?.id;
+  useEffect(() => {
+    setResult(null);
+    setError('');
+  }, [episodeId]);
+
+  if (!episode) {
+    return (
+      <section className={`${CARD} p-6 text-sm text-zinc-500`}>Select or create an episode to see its analytics.</section>
+    );
+  }
+
+  const analysis = analyzeRetention(episode);
+  const m = episode.metrics;
+  const hasGeminiKey = Boolean(loadSettings().geminiApiKey);
+
+  const setMetric = (key, value) =>
+    onEpisodeChange(normalizeEpisode({ ...episode, metrics: { ...episode.metrics, [key]: value } }));
+
+  // Copies a synced video's numbers onto the episode. Keeps old values where YouTube returned nothing new.
+  const linkVideo = (video, syncedAt) => {
+    const r = video.retention || {};
+    const linked = normalizeEpisode({
+      ...episode,
+      metrics: {
+        ...episode.metrics,
+        views: video.views,
+        likes: video.likes,
+        commentCount: video.commentCount,
+        averageViewDuration: r.averageViewDuration ?? episode.metrics.averageViewDuration,
+        averageViewPercentage: r.averageViewPercentage ?? episode.metrics.averageViewPercentage,
+        audienceWatchRatio30s: r.audienceWatchRatio30s ?? episode.metrics.audienceWatchRatio30s,
+        retentionCurve: r.curve?.length ? r.curve : episode.metrics.retentionCurve,
+      },
+      youtube: {
+        videoId: video.id,
+        syncedAt,
+        durationSec: video.durationSec,
+        topComments: video.topComments,
+      },
+    });
+    onEpisodeChange(linked);
+    return linked;
+  };
+
+  const analyze = async (linked) => {
+    setProgress('Analyzing comments and retention...');
+    setResult(await runAiCoach(linked));
+  };
+
+  // Keeps a fresh sync on screen and saves it. If storage is full or blocked, the sync still works for this session.
+  const commitSync = (data) => {
+    try {
+      setCache(saveYouTubeCache(data));
+      setCacheWarning('');
+    } catch (e) {
+      setCache({ savedAt: new Date().toISOString(), data });
+      setCacheWarning(`${e.message} The sync is shown now but will not survive a refresh.`);
+    }
+  };
+
+  const handleSync = async () => {
+    const settings = loadSettings();
+    if (!settings.googleClientId) {
+      setError('Add your Google OAuth client ID in settings first.');
+      onOpenSettings?.();
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const data = await syncFromYouTube({ clientId: settings.googleClientId, onProgress: setProgress });
+      commitSync(data);
+      const match = findMatch(episode, data.videos);
+      if (match) await analyze(linkVideo(match, data.syncedAt));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+      setProgress('');
+    }
+  };
+
+  const handleLink = async (video) => {
+    setError('');
+    setBusy(true);
+    try {
+      await analyze(linkVideo(video, sync.syncedAt));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+      setProgress('');
+    }
+  };
+
+  // The only place the saved sync is cleared.
+  const handleDisconnect = () => {
+    signOut();
+    clearYouTubeCache();
+    setCache(null);
+    setCacheWarning('');
+  };
+
+  const ai = result?.analysis;
+  const coachItems = result?.report.items.slice(0, 4) || [];
 
   return (
-    <div className="col" style={{ gap: '1.5rem' }}>
-      <section className="panel insights">
-        <div className="insights-head">
-          <div>
-            <h3 className="panel-title">AI Pattern Insights</h3>
-            <p className="panel-note">
-              Built from <span className="num">{patterns.sampleSize}</span> uploaded episode{patterns.sampleSize === 1 ? '' : 's'} with
-              analytics.
+    <section className="space-y-4" aria-label="Analytics">
+      {/* Connect and sync */}
+      <div className={`${CARD} border-amber-500/30 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-md">
+            <h3 className="text-base font-semibold text-zinc-100">Sync from YouTube</h3>
+            <p className="mt-1 text-sm text-zinc-500">
+              Imports your recent videos, views, likes and retention, then summarizes viewer comments with Gemini.
             </p>
+            {!hasGeminiKey && (
+              <p className="mt-1 text-xs text-amber-400">No Gemini key saved. Comments get a basic keyword summary instead.</p>
+            )}
           </div>
-          <div className="row">
-            {copyMsg && (
-              <span role="status" className="msg">
-                {copyMsg}
+          <div className="flex items-center gap-2">
+            {sync && lastSyncedAt && (
+              <span
+                className="rounded-full border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-xs text-zinc-500"
+                title="Saved in this browser. It stays until you click Disconnect."
+              >
+                Last synced: {fmtDateTime(lastSyncedAt)}
               </span>
             )}
-            <button onClick={copyDiagnosis} className="btn btn-primary">
-              Copy Diagnosis Prompt
+            {sync && (
+              <button type="button" onClick={handleDisconnect} disabled={busy} className={BUTTON_GHOST}>
+                Disconnect
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSync}
+              disabled={busy}
+              className="rounded-lg bg-amber-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 shadow-lg shadow-amber-500/10 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busy ? 'Syncing...' : sync ? 'Sync Now' : 'Connect and sync YouTube channel'}
             </button>
           </div>
         </div>
-
-        {patterns.sampleSize >= 2 && patterns.lowConfidence && (
-          <p className="notice-amber">
-            Small sample (<span className="num">{patterns.sampleSize}</span> episodes): treat these as hints, not proof.
-          </p>
-        )}
-        <ul className="tips">
-          {patterns.insights.map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
-        {patterns.topRequests.length > 0 && (
-          <div className="chip-group">
-            <span className="chip-group-label">Most requested by viewers</span>
-            <div className="chips">
-              {patterns.topRequests.map((q) => (
-                <span key={q.text} className="chip chip-miss">
-                  {q.text} <span className="num">x{q.count}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
-        <h3 className="panel-title">Episode tags for pattern analysis</h3>
-        <div className="form-grid-2">
-          <Field label="Mood" hint="(e.g. Yandere, Stern, Soft Comfort)">
-            <input
-              list="mood-options"
-              className="input"
-              value={episode.mood ?? ''}
-              onChange={(e) => onChange({ ...episode, mood: e.target.value })}
-            />
-            <datalist id="mood-options">
-              {known('mood').map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Hook style" hint="(e.g. Accusation / open loop)">
-            <input
-              list="hook-options"
-              className="input"
-              value={episode.hookStyle ?? ''}
-              onChange={(e) => onChange({ ...episode, hookStyle: e.target.value })}
-            />
-            <datalist id="hook-options">
-              {known('hookStyle').map((h) => (
-                <option key={h} value={h} />
-              ))}
-            </datalist>
-          </Field>
+        <div aria-live="polite" className="mt-3 min-h-[1.25rem] text-sm">
+          {busy && progress && <p className="text-zinc-400">{progress}</p>}
+          {error && (
+            <p className="text-rose-400" role="alert">
+              {error}
+            </p>
+          )}
+          {!busy && cacheWarning && (
+            <p className="text-amber-400" role="alert">
+              {cacheWarning}
+            </p>
+          )}
+          {!busy && !error && sync && (
+            <p className="text-emerald-400">
+              Synced {sync.channel.title} ({fmtInt(sync.channel.subscribers)} subscribers).
+              {!findMatch(episode, sync.videos) && !episode.youtube.videoId && ' Link this episode to one of the videos below.'}
+            </p>
+          )}
         </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={!!episode.uploaded}
-            onChange={(e) => onChange({ ...episode, uploaded: e.target.checked })}
-          />
-          Uploaded to YouTube (only uploaded episodes count toward pattern insights)
-        </label>
-      </section>
-
-      <div className="bento">
-        <Bucket
-          title="Discovery"
-          subtitle="Did people click?"
-          kpi={
-            <Kpi
-              label="CTR"
-              value={d.ctr}
-              unit="%"
-              badge={ctrBadge}
-              stats={[
-                ['Impressions', isNum(d.impressions) ? d.impressions.toLocaleString() : '—'],
-                ['Top source', d.trafficSource || '—'],
-              ]}
-            />
-          }
-        >
-          <NumberField label="Impressions" value={d.impressions} onChange={(v) => setBucket('discovery', 'impressions', v)} />
-          <NumberField label="CTR" hint="(%)" max={100} step={0.1} value={d.ctr} onChange={(v) => setBucket('discovery', 'ctr', v)} />
-          <Field label="Primary traffic source">
-            <select
-              className="input"
-              value={d.trafficSource ?? ''}
-              onChange={(e) => setBucket('discovery', 'trafficSource', e.target.value)}
-            >
-              <option value="">Not set</option>
-              {TRAFFIC_SOURCES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </Bucket>
-
-        <Bucket
-          title="Retention"
-          subtitle="Did they stay?"
-          kpi={
-            <Kpi
-              label="30-sec retention"
-              value={rt.retention30s}
-              unit="%"
-              badge={ret30Badge}
-              stats={[
-                ['Avg view duration', mmss(rt.avdSeconds)],
-                ['Avg % viewed', isNum(rt.avgPercentViewed) ? `${rt.avgPercentViewed}%` : '—'],
-              ]}
-            />
-          }
-        >
-          <NumberField label="30-sec retention" hint="(%)" max={100} step={0.1} value={rt.retention30s} onChange={(v) => setBucket('retention', 'retention30s', v)} />
-          <NumberField label="Average view duration" hint="(seconds)" value={rt.avdSeconds} onChange={(v) => setBucket('retention', 'avdSeconds', v)} />
-          <NumberField label="Average percentage viewed" hint="(%)" max={100} step={0.1} value={rt.avgPercentViewed} onChange={(v) => setBucket('retention', 'avgPercentViewed', v)} />
-          <NumberField label="Returning viewers" hint="(%)" max={100} step={0.1} value={rt.returningViewers} onChange={(v) => setBucket('retention', 'returningViewers', v)} />
-          <TextAreaField
-            label="Dip / spike timestamps"
-            hint="(m:ss, one per line)"
-            placeholder={'2:10 dip\n5:40 spike'}
-            value={rt.dipSpikeTimestamps}
-            onChange={(v) => setBucket('retention', 'dipSpikeTimestamps', v)}
-          />
-        </Bucket>
-
-        <Bucket
-          title="Audience & Trends"
-          subtitle="What did they say?"
-          kpi={
-            <Kpi
-              label="Likes"
-              value={au.likes}
-              stats={[
-                ['Comments', isNum(au.comments) ? au.comments.toLocaleString() : '—'],
-                ['Returning viewers', isNum(rt.returningViewers) ? `${rt.returningViewers}%` : '—'],
-              ]}
-            />
-          }
-        >
-          <div className="form-grid-2">
-            <NumberField label="Likes" value={au.likes} onChange={(v) => setBucket('audience', 'likes', v)} />
-            <NumberField label="Comments" value={au.comments} onChange={(v) => setBucket('audience', 'comments', v)} />
-          </div>
-          <TextAreaField
-            label="Top viewer requests"
-            hint="(comma or line separated)"
-            placeholder="more rain, softer voice"
-            value={au.topRequests}
-            onChange={(v) => setBucket('audience', 'topRequests', v)}
-          />
-          <TextAreaField label="Mood sentiment notes" value={au.moodNotes} onChange={(v) => setBucket('audience', 'moodNotes', v)} />
-          <TagsField key={episode.id} label="Trend tags" value={au.trendTags} onCommit={(tags) => setBucket('audience', 'trendTags', tags)} />
-        </Bucket>
       </div>
-    </div>
+
+      {/* Synced videos */}
+      {sync && (
+        <div className={`${CARD} p-5`}>
+          <h3 className="text-base font-semibold text-zinc-100">Recent videos</h3>
+          {!sync.videos.length ? (
+            <p className="mt-2 text-sm text-zinc-500">No uploads found on this channel.</p>
+          ) : (
+            <ul className="mt-3 max-h-72 divide-y divide-[#27272a] overflow-y-auto rounded-lg border border-[#27272a]">
+              {sync.videos.map((v) => {
+                const linked = episode.youtube.videoId === v.id;
+                return (
+                  <li key={v.id} className="flex items-center justify-between gap-3 bg-[#09090b] px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-zinc-100">{v.title}</p>
+                      <p className="text-xs text-zinc-500">
+                        {new Date(v.publishedAt).toLocaleDateString()}, {formatDuration(v.durationSec)}, {fmtInt(v.views)} views, {fmtInt(v.likes)} likes
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => handleLink(v)} disabled={busy || linked} className={BUTTON_GHOST}>
+                      {linked ? 'Linked' : 'Link to episode'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Stats */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-base font-semibold text-zinc-100">Performance</h3>
+          {episode.youtube.syncedAt && (
+            <p className="text-xs text-zinc-500">Last synced {new Date(episode.youtube.syncedAt).toLocaleString()}</p>
+          )}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Views" value={fmtInt(m.views)} />
+          <Stat label="Likes" value={fmtInt(m.likes)} />
+          <Stat label="Comments" value={fmtInt(m.commentCount)} />
+          <Stat label="Avg view duration" value={m.averageViewDuration === null ? '—' : formatDuration(m.averageViewDuration)} />
+          <Stat label="Avg view percentage" value={fmtPct(m.averageViewPercentage)} grade={analysis.average.status} />
+          <Stat label="Still watching at 30s" value={m.audienceWatchRatio30s === null ? '—' : fmtPct(m.audienceWatchRatio30s * 100)} grade={analysis.hook.status} />
+          <Stat label="Impressions" value={fmtInt(m.impressions)} />
+          <Stat label="Click-through rate" value={fmtPct(m.ctr, 1)} grade={analysis.ctr.status} />
+        </div>
+        {m.retentionCurve.length > 1 && (
+          <div className="mt-4 rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+            <p className="mb-1 text-sm font-medium text-zinc-200">Audience retention</p>
+            <RetentionChart curve={m.retentionCurve} />
+          </div>
+        )}
+        {m.retentionCurve.length === 0 && m.averageViewPercentage === null && (
+          <p className="mt-3 text-sm text-zinc-500">No retention data yet. YouTube Analytics can take 24 to 48 hours to report on a new video.</p>
+        )}
+      </div>
+
+      {/* Manual inputs */}
+      <div className={`${CARD} p-5`}>
+        <h3 className="text-base font-semibold text-zinc-100">Enter manually</h3>
+        <p className="mt-1 text-sm text-zinc-500">YouTube does not share these two numbers with apps. Copy them from YouTube Studio.</p>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <ManualNumber
+            id="manual-impressions"
+            label="Impressions"
+            hint="Times your thumbnail was shown."
+            max={Number.MAX_SAFE_INTEGER}
+            value={m.impressions}
+            resetKey={episode.id}
+            onCommit={(v) => setMetric('impressions', v)}
+          />
+          <ManualNumber
+            id="manual-ctr"
+            label="Click-through rate"
+            hint="Percent of impressions that became views."
+            suffix="%"
+            max={100}
+            value={m.ctr}
+            resetKey={episode.id}
+            onCommit={(v) => setMetric('ctr', v)}
+          />
+        </div>
+      </div>
+
+      {/* AI synthesis */}
+      {result && (
+        <div className={`${CARD} space-y-4 p-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-zinc-100">Comment and retention insights</h3>
+            {ai && <ModelBadge modelUsed={ai.modelUsed} fellBack={ai.fellBack} />}
+          </div>
+          {ai?.error && (
+            <p className="text-xs text-amber-400" role="alert">
+              Gemini failed, showing the basic analysis instead: {ai.error}
+            </p>
+          )}
+          {ai ? (
+            <>
+              {ai.topRequests.length > 0 && (
+                <div>
+                  <h4 className="text-sm font-medium text-zinc-200">What viewers ask for</h4>
+                  <ul className="mt-1.5 space-y-1.5 text-sm text-zinc-400">
+                    {ai.topRequests.map((r, i) => (
+                      <li key={i} className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2">
+                        <span className="text-zinc-200">{r.request}</span>
+                        {r.mentions > 0 && <span className="ml-2 text-xs text-zinc-500">{r.mentions} mentions</span>}
+                        {r.example && <p className="mt-0.5 text-xs text-zinc-500">{r.example}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <InsightList title="Mood" items={ai.moodInsights} />
+              <InsightList title="Retention" items={ai.retentionInsights} />
+              <InsightList title="Ideas for the next episode" items={ai.nextEpisodeIdeas} />
+              {!ai.topRequests.length && !ai.moodInsights.length && !ai.retentionInsights.length && (
+                <p className="text-sm text-zinc-500">Not enough comments or retention data to summarize yet.</p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-zinc-500">No comments or retention data to analyze yet.</p>
+          )}
+
+          {coachItems.length > 0 && (
+            <div>
+              <h4 className="text-sm font-medium text-zinc-200">Coach</h4>
+              <ul className="mt-1.5 space-y-2">
+                {coachItems.map((it) => (
+                  <li key={it.id} className="flex gap-2.5 text-sm">
+                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${SEVERITY_DOTS[it.severity]}`} aria-hidden="true" />
+                    <span>
+                      <span className="text-zinc-200">{it.title}.</span> <span className="text-zinc-500">{it.detail}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

@@ -1,824 +1,1614 @@
-// Main screen: episode library sidebar plus three tabs (Packaging & SEO, 5-Act Script & Pacing, Analytics) and the teleprompter.
-// Every edit goes through saveEpisode, which auto-saves after 500ms of quiet; all math and prompts come from src/core.
-
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ACTS, ZONES, createBlock, createEpisode, duplicateEpisode, uid } from './core/schema.js';
-import {
-  deleteEpisode,
-  exportAll,
-  formatRecordingScript,
-  getAllEpisodes,
-  importAll,
-  onSaveStatus,
-  saveEpisode,
-} from './core/storageAdapter.js';
-import { analyzeEpisode, calcDuration, evaluateZone, formatTime, orderedBlocks } from './core/retentionEngine.js';
-import { buildScriptCoachPrompt, buildTitleSeoPrompt, coachEpisode } from './core/aiCoachEngine.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import IntegrationsModal from './components/IntegrationsModal.jsx';
 import AnalyticsPanel from './components/AnalyticsPanel.jsx';
-import TeleprompterModal from './components/TeleprompterModal.jsx';
+import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
+import {
+  DEFAULT_ACT_TITLES,
+  EXPANSION_CATEGORIES,
+  SHORT_CUT_TARGET_SECONDS,
+  VOCAL_REGISTERS,
+  countWords,
+  createEpisode,
+  normalizeBlock,
+  selectPacket,
+} from './core/schema.js';
+import {
+  applyCut,
+  buildChapters,
+  calcRuntime,
+  formatDuration,
+  formatImpact,
+  isInCut,
+  planCut,
+  setBlockEnabled,
+} from './core/retentionEngine.js';
+import {
+  analyzeReferenceImageAndGenerateThumbnailPackets,
+  architectScript,
+  generateDescriptionParts,
+  generateExpansionModules,
+  insertExpansions,
+} from './core/geminiService.js';
+import { applySopToEpisode, parseSopOutput } from './core/sopParser.js';
+import { isAuthenticated } from './core/youtubeService.js';
+import { deleteEpisode, loadEpisodes, loadLoreRules, loadSettings, saveEpisodes } from './core/storageAdapter.js';
 
-// Zone ids map to CSS classes (zone-under, zone-compact, zone-sweet) that set the zone color tokens.
-const ZONE_BAR = { under: 'zone-under', compact: 'zone-compact', sweet: 'zone-sweet' };
-const ZONE_NAME = { under: 'Under target', compact: 'Compact', sweet: 'Sweet spot' };
-const STATUS = {
-  saved: ['Auto-Saved', 'status-saved'],
-  saving: ['Saving…', 'status-saving'],
-  error: ['Save failed: storage full or blocked', 'status-error'],
+// UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
+// Dark Audio Workstation: canvas #09090b, cards #121215, borders #27272a, amber + emerald accents.
+
+const CARD = 'rounded-xl border border-[#27272a] bg-[#121215]';
+const INPUT =
+  'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
+  'focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40';
+const BTN_GHOST =
+  'rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_SMALL =
+  'rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors ' +
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+const BTN_AMBER =
+  'rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 ' +
+  'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60';
+
+const DOT_TONES = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-400', idle: 'bg-zinc-600' };
+const TOAST_TONES = {
+  ok: 'border-emerald-500/40 text-emerald-300',
+  warn: 'border-amber-500/40 text-amber-300',
+  error: 'border-rose-500/40 text-rose-300',
 };
-const TABS = [
-  ['packaging', 'Packaging & SEO'],
-  ['script', '5-Act Script & Pacing'],
-  ['analytics', 'Analytics'],
-];
-const FILTERS = [
-  ['all', 'All'],
-  ['draft', 'Drafts'],
-  ['uploaded', 'Uploaded'],
-];
 
-// The three default registers get fixed colors; custom ones cycle through the same three by position.
-const TONES = ['sky', 'rose', 'violet'];
-const KNOWN_TONE = { bright: 'sky', deep: 'rose', calm: 'violet' };
-const toneOf = (registers, id) => {
-  if (KNOWN_TONE[id]) return KNOWN_TONE[id];
-  const i = registers.findIndex((r) => r.id === id);
-  return i < 0 ? 'none' : TONES[i % TONES.length];
-};
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-const byNewest = (a, b) => b.createdAt - a.createdAt;
-const slug = (s) => s.replace(/\[[^\]]*\]/g, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60) || 'episode';
+const Dot = ({ tone }) => <span className={`h-2 w-2 shrink-0 rounded-full ${DOT_TONES[tone]}`} aria-hidden="true" />;
 
-const download = (name, text, type) => {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-};
+const segmentCls = (active) =>
+  `px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-40 ${
+    active ? 'bg-amber-500 text-zinc-950' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'
+  }`;
 
-function useCopy() {
-  const [msg, setMsg] = useState('');
-  const copy = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setMsg('Copied!');
-    } catch {
-      setMsg('Copy failed: the browser blocked clipboard access.');
-    }
-    setTimeout(() => setMsg(''), 3000);
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+const withBlocks = (episode, blocks) => ({ ...episode, blocks, chapters: buildChapters(blocks) });
+
+// Title and thumbnail edits also go to the active A/B packet, so switching options never loses them.
+function withPackaging(episode, { title, thumbnail }) {
+  const next = { ...episode };
+  if (title !== undefined) next.title = title;
+  if (thumbnail) next.thumbnail = { ...episode.thumbnail, ...thumbnail };
+  if (episode.abPackets.length) {
+    next.abPackets = episode.abPackets.map((p, i) =>
+      i === episode.activePacketIndex ? { ...p, ...(title !== undefined ? { youtubeTitle: title } : {}), ...(thumbnail || {}) } : p
+    );
+  }
+  return next;
+}
+
+// cur/incoming objects of strings. onlyEmpty keeps what is already there.
+const mergeObj = (cur, incoming, onlyEmpty) =>
+  Object.fromEntries(Object.keys(cur).map((k) => [k, onlyEmpty ? cur[k] || incoming[k] || '' : incoming[k] || cur[k]]));
+
+// Merges AI packaging into an episode. Offline results (no key or failed request) only fill empty fields,
+// so basic placeholder text never overwrites what the user wrote. The description is only filled when empty:
+// the standard description has its own generator.
+function applySeo(episode, r) {
+  const fill = r.offline;
+  const pick = (cur, incoming) => (fill ? cur || incoming : incoming || cur);
+  const tags = fill ? (episode.tags.length ? episode.tags : r.tags) : r.tags.length ? r.tags : episode.tags;
+
+  let next = withPackaging(episode, {
+    title: pick(episode.title, r.title),
+    thumbnail: {
+      topTag: pick(episode.thumbnail.topTag, r.thumbnail.topTag),
+      mainHook: pick(episode.thumbnail.mainHook, r.thumbnail.mainHook),
+      bottomTag: pick(episode.thumbnail.bottomTag, r.thumbnail.bottomTag),
+    },
+  });
+  next = {
+    ...next,
+    description: episode.description || r.description,
+    hashtags: pick(episode.hashtags, r.hashtags),
+    tags,
+    seoTags: tags.join(', '),
+    notionProps: mergeObj(episode.notionProps, r.notionProps, fill),
+    shortsCut: mergeObj(episode.shortsCut, r.shortsCut, fill),
+    sfxKeywords: fill ? (episode.sfxKeywords.length ? episode.sfxKeywords : r.sfxKeywords) : r.sfxKeywords.length ? r.sfxKeywords : episode.sfxKeywords,
   };
-  return [msg, copy];
+  return next;
 }
 
-// ---------- small shared pieces ----------
+const actTitleOf = (blocks, act) => blocks.find((b) => b.act === act && b.actTitle)?.actTitle || DEFAULT_ACT_TITLES[act - 1];
 
-const ICONS = {
-  plus: 'M12 5v14M5 12h14',
-  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
-  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
-  download: 'M12 4v11m0 0l-4-4m4 4l4-4M5 20h14',
-  upload: 'M12 15V4m0 0L8 8m4-4l4 4M5 20h14',
-  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
-  panel: 'M4 5h16v14H4zM9 5v14',
-  warn: 'M12 4l9 16H3zM12 10v4M12 17v.01',
-  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
-};
+// ----- @diovesper description standard -----
 
-function Icon({ name, size = 16 }) {
+const SOCIAL_BLOCK = [
+  '📱 CONNECT WITH ME:',
+  'Channel: @diovesper',
+  'TikTok: https://www.tiktok.com/@diovesper',
+  'X / Twitter: https://x.com/diovesper',
+].join('\n');
+
+const DISCLAIMER =
+  '⚠️ DISCLAIMER: Video ini adalah karya fiksi audio roleplay / ASMR untuk tujuan hiburan dan relaksasi. Seluruh karakter dan alur cerita dikemas secara artistik.';
+
+// Timestamps come only from active blocks: Core, plus expansions that are switched ON.
+function chapterLines(blocks) {
+  const chapters = buildChapters(blocks);
+  if (!chapters.length) return ['00:00 Pembukaan'];
+  return chapters.map((c) => `${c.time} ${c.title.replace(/^Act (\d)$/, 'Babak $1')}`);
+}
+
+function buildDescription(parts, blocks) {
+  return [
+    `"${parts.openingQuote}"`,
+    parts.synopsis,
+    `🎧 Rekomendasi: ${parts.recommendation}`,
+    ['📌 TIMESTAMPS / CHAPTERS:', ...chapterLines(blocks)].join('\n'),
+    SOCIAL_BLOCK,
+    `Content Type: ${parts.contentType}`,
+    DISCLAIMER,
+    parts.hashtags.join(' '),
+  ].join('\n\n');
+}
+
+const TIMESTAMP_BLOCK = /(📌 TIMESTAMPS \/ CHAPTERS:\n)[\s\S]*?(\n\n📱 CONNECT WITH ME:)/;
+
+// Rewrites only the timestamp block of an existing description. Returns null if the block is not there.
+function refreshTimestamps(description, blocks) {
+  if (!TIMESTAMP_BLOCK.test(description)) return null;
+  return description.replace(TIMESTAMP_BLOCK, (_, head, tail) => head + chapterLines(blocks).join('\n') + tail);
+}
+
+// ---------------------------------------------------------------------------
+// Small UI pieces
+// ---------------------------------------------------------------------------
+
+function useCopy(notify) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  const copy = useCallback(
+    async (value) => {
+      try {
+        await navigator.clipboard.writeText(String(value));
+        setCopied(true);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), 1500);
+      } catch {
+        notify('error', 'Could not copy. Select the text and copy it by hand.');
+      }
+    },
+    [notify]
+  );
+  return [copied, copy];
+}
+
+function CopyButton({ value, label = 'Copy', notify }) {
+  const [copied, copy] = useCopy(notify);
+  const empty = !value || !String(value).trim();
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={ICONS[name]} />
-    </svg>
+    <button type="button" onClick={() => copy(value)} disabled={empty} className={BTN_SMALL}>
+      {copied ? 'Copied' : label}
+    </button>
   );
 }
 
-function Field({ label, hint, children }) {
+// A labelled box with its text and a 1-click Copy button.
+function CopyBox({ label, value, notify, hint, mono = false }) {
+  const empty = !value || !String(value).trim();
   return (
-    <label className="field">
-      <span className="field-label">
-        {label}
-        {hint && <span className="field-hint"> {hint}</span>}
-      </span>
-      {children}
-    </label>
-  );
-}
-
-// Keeps its own text while typing; commits the parsed array on blur so commas aren't eaten mid-typing.
-function TagsField({ value, onCommit }) {
-  const [text, setText] = useState((value ?? []).join(', '));
-  const commit = () => {
-    const tags = text.split(',').map((t) => t.trim()).filter(Boolean);
-    setText(tags.join(', '));
-    onCommit(tags);
-  };
-  return (
-    <Field label="Tags" hint="(comma-separated)">
-      <input className="input" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />
-    </Field>
-  );
-}
-
-// 20-cell LED meter; the zone class picks the lit color.
-function Meter({ value, label, zoneClass }) {
-  const lit = Math.round(value / 5);
-  return (
-    <div
-      className={`meter ${zoneClass}`}
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={value}
-    >
-      {Array.from({ length: 20 }, (_, i) => (
-        <span key={i} className={i < lit ? 'is-lit' : ''} />
-      ))}
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-zinc-200">{label}</span>
+        <CopyButton value={value} notify={notify} />
+      </div>
+      <pre
+        className={`mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#27272a] bg-[#09090b] p-3 ${
+          mono ? 'font-mono text-xs' : 'font-sans text-sm'
+        } ${empty ? 'text-zinc-600' : 'text-zinc-300'}`}
+      >
+        {empty ? 'Empty' : value}
+      </pre>
+      {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
     </div>
   );
 }
 
-// ---------- library sidebar ----------
-
-function LibrarySidebar({ episodes, selectedId, status, notice, onSelect, onNew, onDuplicate, onDelete, onExport, onImportFile }) {
-  const fileRef = useRef(null);
-  const [label, statusCls] = STATUS[status];
-  const [collapsed, setCollapsed] = useState(false);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
-
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return [...episodes]
-      .sort(byNewest)
-      .filter((e) => (filter === 'uploaded' ? e.uploaded : filter === 'draft' ? !e.uploaded : true))
-      .filter((e) => !q || `${e.title ?? ''} ${e.mood ?? ''}`.toLowerCase().includes(q));
-  }, [episodes, query, filter]);
-
+// Which model wrote an AI result. `Offline` when no model answered; `Fallback` when another model stepped in.
+function ModelBadge({ modelUsed, fellBack }) {
+  const base = 'rounded border px-1.5 py-0.5 text-xs';
+  if (!modelUsed) return <span className={`${base} border-zinc-700 text-zinc-400`}>Offline</span>;
   return (
-    <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}`} aria-label="Episode library">
-      <div className="sb-head">
-        <div className="sb-brand">
-          <span className="sb-mark" aria-hidden="true">V</span>
-          <h1 className="sb-name">VScript</h1>
-        </div>
-        <span role="status" className={`save-badge ${statusCls}`}>
-          <span className="sb-status-text">{label}</span>
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`${base} border-[#27272a] text-zinc-500`}>Model: {modelUsed.replace('models/', '')}</span>
+      {fellBack && <span className={`${base} border-amber-500/30 text-amber-400`}>Fallback</span>}
+    </span>
+  );
+}
+
+function Switch({ checked, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+        checked ? 'border-emerald-500 bg-emerald-500' : 'border-[#3f3f46] bg-[#27272a]'
+      }`}
+    >
+      <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+    </button>
+  );
+}
+
+// Preset moods plus any custom mood. WPM and color are never asked for: they follow the mood.
+function RegisterSelect({ block, onChange }) {
+  const names = Object.keys(VOCAL_REGISTERS);
+  const isCustom = !names.includes(block.register);
+  const handle = (e) => {
+    if (e.target.value !== '__custom') return onChange(e.target.value);
+    const name = window.prompt('Name your custom mood. WPM and color are set automatically.');
+    if (name && name.trim()) onChange(name.trim());
+    return undefined;
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: block.hex }} aria-hidden="true" />
+      <select
+        value={block.register}
+        onChange={handle}
+        aria-label="Vocal register"
+        className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
+      >
+        {names.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+        {isCustom && <option value={block.register}>{block.register} (custom)</option>}
+        <option value="__custom">Custom mood...</option>
+      </select>
+      <span className="text-xs tabular-nums text-zinc-500">{block.wpm} WPM</span>
+    </div>
+  );
+}
+
+const TrashIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+  </svg>
+);
+const LockIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 018 0v3" />
+  </svg>
+);
+const Chevron = ({ open }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-zinc-500 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden="true">
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+);
+
+function DeleteButton({ block, onRemove }) {
+  const handle = () => {
+    if (!block.text.trim() || window.confirm('Delete this block?')) onRemove(block.id);
+  };
+  return (
+    <button type="button" onClick={handle} aria-label="Delete block" className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+      <TrashIcon />
+    </button>
+  );
+}
+
+const textRows = (text) => Math.min(12, Math.max(3, text.split('\n').length + 1));
+
+// ---------------------------------------------------------------------------
+// Core beat: the locked story spine
+// ---------------------------------------------------------------------------
+
+function CoreCard({ block, actions }) {
+  return (
+    <div className="rounded-lg border border-[#27272a] border-l-4 bg-[#121215] p-4" style={{ borderLeftColor: block.hex }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-400" title="Core beats are always in the cut">
+          <LockIcon />
+          Core beat
         </span>
+        <input
+          value={block.title}
+          onChange={(e) => actions.updateBlock(block.id, { title: e.target.value })}
+          placeholder="Beat title"
+          aria-label="Beat title"
+          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium text-zinc-100 placeholder:text-zinc-600 hover:border-[#27272a] focus:border-amber-500/60 focus:outline-none"
+        />
+        {block.targetTime && <span className="text-xs text-zinc-600" title="Target time from the imported SOP">Target {block.targetTime}</span>}
+        <span className="text-xs tabular-nums text-zinc-500">{formatDuration(block.seconds)}</span>
+        <DeleteButton block={block} onRemove={actions.removeBlock} />
+      </div>
+      <div className="mt-3">
+        <RegisterSelect block={block} onChange={(register) => actions.updateBlock(block.id, { register })} />
+      </div>
+      <textarea
+        value={block.text}
+        onChange={(e) => actions.updateBlock(block.id, { text: e.target.value })}
+        rows={textRows(block.text)}
+        placeholder="Script lines for this beat"
+        aria-label="Script text"
+        className={`${INPUT} mt-3 resize-y leading-relaxed`}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Expansion module: collapsible, optional, switchable
+// ---------------------------------------------------------------------------
+
+function ExpansionCard({ block, open, onToggleOpen, actions }) {
+  const on = block.isEnabled;
+  return (
+    <div className={`ml-5 rounded-lg border border-dashed p-3 transition-opacity ${on ? 'border-emerald-500/40 bg-emerald-500/[0.03]' : 'border-[#3f3f46] bg-[#121215] opacity-60'}`}>
+      <div className="flex flex-wrap items-center gap-2">
         <button
-          className="btn btn-ghost btn-icon"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-expanded={!collapsed}
-          aria-controls="library-body"
-          aria-label={collapsed ? 'Expand library' : 'Collapse library'}
-          title={collapsed ? 'Expand library' : 'Collapse library'}
+          type="button"
+          onClick={onToggleOpen}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
         >
-          <Icon name="panel" />
+          <Chevron open={open} />
+          <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-400">Expansion</span>
+          <span className="shrink-0 rounded-full border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs text-zinc-400">{block.expansionCategory}</span>
+          <span className="truncate text-sm text-zinc-200">{block.title || 'Untitled module'}</span>
         </button>
-      </div>
-
-      <div className="sb-rail">
-        <button className="btn btn-primary btn-icon" onClick={onNew} aria-label="New episode" title="New episode">
-          <Icon name="plus" />
-        </button>
-      </div>
-
-      <div id="library-body" className="sb-body">
-        <div className="sb-actions">
-          <button onClick={onNew} className="btn btn-primary">
-            <Icon name="plus" />
-            New episode
-          </button>
-          <button onClick={onDuplicate} disabled={!selectedId} className="btn btn-icon" aria-label="Duplicate episode" title="Duplicate episode">
-            <Icon name="copy" />
-          </button>
-          <button onClick={onDelete} disabled={!selectedId} className="btn btn-icon" aria-label="Delete episode" title="Delete episode">
-            <Icon name="trash" />
-          </button>
+        <span className={`rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums ${on ? 'border-emerald-500/40 text-emerald-400' : 'border-[#3f3f46] text-zinc-500'}`} title="Runtime this module adds when included">
+          {formatImpact(block.seconds)}
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="w-7 text-right text-xs font-medium text-zinc-400" aria-hidden="true">
+            {on ? 'ON' : 'OFF'}
+          </span>
+          <Switch checked={on} onChange={(v) => actions.toggleBlock(block.id, v)} label={`Include "${block.title || 'module'}" in cut`} />
         </div>
+      </div>
 
-        <div className="sb-search">
-          <Icon name="search" size={15} />
-          <input
-            type="search"
-            className="input"
-            placeholder="Search episodes"
-            aria-label="Search episodes"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+      {open && (
+        <div className="mt-3 space-y-3 border-t border-[#27272a] pt-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input
+              value={block.title}
+              onChange={(e) => actions.updateBlock(block.id, { title: e.target.value })}
+              placeholder="Module title"
+              aria-label="Module title"
+              className={INPUT}
+            />
+            <select
+              value={block.expansionCategory}
+              onChange={(e) => actions.updateBlock(block.id, { expansionCategory: e.target.value })}
+              aria-label="Expansion category"
+              className={INPUT}
+            >
+              {EXPANSION_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <RegisterSelect block={block} onChange={(register) => actions.updateBlock(block.id, { register })} />
+            <DeleteButton block={block} onRemove={actions.removeBlock} />
+          </div>
+          <textarea
+            value={block.text}
+            onChange={(e) => actions.updateBlock(block.id, { text: e.target.value })}
+            rows={textRows(block.text)}
+            placeholder="Script lines for this module"
+            aria-label="Script text"
+            className={`${INPUT} resize-y leading-relaxed`}
           />
         </div>
+      )}
+    </div>
+  );
+}
 
-        <div className="sb-filter">
-          <div role="group" aria-label="Filter episodes" className="seg">
-            {FILTERS.map(([id, name]) => (
-              <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-                {name}
-              </button>
-            ))}
+// ---------------------------------------------------------------------------
+// Cut meter: Core vs enabled expansions against the 10 minute line
+// ---------------------------------------------------------------------------
+
+function CutMeter({ runtime, onShortCut, onFullCut }) {
+  const max = Math.max(runtime.longSeconds, 900);
+  const pct = (s) => `${(s / max) * 100}%`;
+  const status = {
+    short: { text: 'Under 10 minutes', cls: 'border-amber-500/30 bg-amber-500/10 text-amber-400' },
+    target: { text: 'Good length, 10 to 15 minutes', cls: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' },
+    long: { text: 'Over 15 minutes', cls: 'border-zinc-600 bg-zinc-800/50 text-zinc-300' },
+  }[runtime.status];
+
+  return (
+    <div className={`${CARD} p-4`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <span className="text-3xl font-semibold tabular-nums text-zinc-100">{formatDuration(runtime.totalSeconds)}</span>
+          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${status.cls}`}>{status.text}</span>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={onShortCut} disabled={!runtime.expansionCount} className={BTN_GHOST}>
+            Short cut (about 8 min)
+          </button>
+          <button type="button" onClick={onFullCut} disabled={!runtime.expansionCount} className={BTN_GHOST}>
+            Full cut
+          </button>
+        </div>
+      </div>
+      <div className="relative mt-4 h-3 overflow-hidden rounded-full bg-[#27272a]" role="img" aria-label={`Core ${formatDuration(runtime.coreSeconds)}, expansions ${formatDuration(runtime.enabledExpansionSeconds)}`}>
+        <div className="absolute inset-y-0 left-0 bg-amber-500" style={{ width: pct(runtime.coreSeconds) }} />
+        <div className="absolute inset-y-0 bg-emerald-500" style={{ left: pct(runtime.coreSeconds), width: pct(runtime.enabledExpansionSeconds) }} />
+        <div className="absolute inset-y-0 w-px bg-zinc-300" style={{ left: pct(600) }} />
+      </div>
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-zinc-500">
+        <span>
+          <span className="text-amber-400">Core {formatDuration(runtime.coreSeconds)}</span>, <span className="text-emerald-400">expansions on {formatDuration(runtime.enabledExpansionSeconds)}</span> ({runtime.enabledExpansionCount} of {runtime.expansionCount})
+        </span>
+        <span>
+          Core only {formatDuration(runtime.shortSeconds)}, everything on {formatDuration(runtime.longSeconds)}, white line is 10:00
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Production Sheet: copy-ready Notion, Shorts and SFX data
+// ---------------------------------------------------------------------------
+
+function ProductionSheet({ episode, notify }) {
+  const [open, setOpen] = useState(false);
+  const n = episode.notionProps;
+  const s = episode.shortsCut;
+
+  const notionRows = [
+    ['Video', n.video],
+    ['B-Roll Ideas', n.bRollIdeas],
+    ['CTA', n.cta],
+    ['Hook', n.hook],
+    ['Main Points', n.mainPoints],
+    ['Script Status', n.scriptStatus],
+  ];
+  const shortsRows = [
+    ['Dialogue', s.dialogue],
+    ['On-screen promo text', s.promoText],
+    ['Timing', s.timing],
+  ];
+  const asText = (rows) => rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const sfx = episode.sfxKeywords.join(', ');
+  const ready = [...notionRows, ...shortsRows].filter(([, v]) => v).length + (sfx ? 1 : 0);
+
+  return (
+    <div className={CARD}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 rounded-xl px-5 py-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+      >
+        <Chevron open={open} />
+        <span className="text-base font-semibold text-zinc-100">Production Sheet</span>
+        <span className="ml-auto text-xs text-zinc-500">{ready ? `${ready} items ready to copy` : 'Empty'}</span>
+      </button>
+
+      {open && (
+        <div className="space-y-6 border-t border-[#27272a] px-5 py-5">
+          {ready === 0 && <p className="text-sm text-zinc-500">Nothing here yet. Use Import SOP, or Paste Full Script & AI Auto-Structure, to fill it.</p>}
+
+          <section aria-label="Notion properties" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">Notion Properties</h4>
+              <CopyButton value={asText(notionRows)} label="Copy all" notify={notify} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {notionRows.map(([label, value]) => (
+                <CopyBox key={label} label={label} value={value} notify={notify} />
+              ))}
+            </div>
+          </section>
+
+          <section aria-label="TikTok and Shorts cut" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">TikTok / Shorts Cut</h4>
+              <CopyButton value={asText(shortsRows)} label="Copy all" notify={notify} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <CopyBox label="Dialogue" value={s.dialogue} notify={notify} hint="Aim for 30 to 60 seconds of speech." />
+              </div>
+              <CopyBox label="On-screen promo text" value={s.promoText} notify={notify} />
+              <CopyBox label="Timing" value={s.timing} notify={notify} />
+            </div>
+          </section>
+
+          <section aria-label="Pixabay SFX keywords" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">Pixabay SFX Keywords</h4>
+              <CopyButton value={sfx} label="Copy keywords" notify={notify} />
+            </div>
+            {episode.sfxKeywords.length ? (
+              <ul className="flex flex-wrap gap-1.5">
+                {episode.sfxKeywords.map((k) => (
+                  <li key={k} className="rounded-full border border-[#27272a] bg-[#09090b] px-2.5 py-0.5 text-xs text-zinc-300">
+                    {k}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-zinc-600">Empty</p>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Modal: Smart SOP Importer
+// ---------------------------------------------------------------------------
+
+const SOP_SECTIONS = [
+  ['fileNaming', 'File name'],
+  ['youtubeTitle', 'YouTube title'],
+  ['abTest', 'A/B testing packages'],
+  ['notion', 'Notion properties'],
+  ['script', 'Roleplay script (FASE 1 to 5)'],
+  ['shorts', 'TikTok / Shorts cut'],
+  ['sfx', 'Pixabay SFX keywords'],
+  ['metadata', 'YouTube metadata'],
+];
+
+function SopImportModal({ open, onClose, episode, onApply }) {
+  const [text, setText] = useState('');
+  const [replaceBlocks, setReplaceBlocks] = useState(true);
+  const [loreRules, setLoreRules] = useState([]);
+
+  useEffect(() => {
+    if (!open) return;
+    setText('');
+    setReplaceBlocks(true);
+    setLoreRules(loadLoreRules());
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const parsed = useMemo(() => (text.trim() ? parseSopOutput(text, { loreRules }) : null), [text, loreRules]);
+
+  if (!open) return null;
+
+  const p = parsed?.episode;
+  const canApply = Boolean(parsed) && parsed.matchedSections > 0;
+  const apply = () => {
+    onApply(parsed, replaceBlocks);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="sop-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl">
+        <header className="flex items-start justify-between gap-4 border-b border-[#27272a] px-6 py-4">
+          <div>
+            <h2 id="sop-title" className="text-lg font-semibold text-zinc-100">
+              Import SOP
+            </h2>
+            <p className="mt-0.5 text-sm text-zinc-500">
+              Paste the full "execute sesuai format" output from your Gemini Gem. It is applied to: {episode.title || 'Untitled episode'}.
+            </p>
           </div>
-          <span className="sb-count num">
-            {visible.length}/{episodes.length}
-          </span>
+          <button type="button" onClick={onClose} className={BTN_GHOST}>
+            Close
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={9}
+            placeholder="Paste the full SOP output here, including its section headings."
+            aria-label="SOP output"
+            className={`${INPUT} resize-y font-mono text-xs leading-relaxed`}
+          />
+
+          {parsed && (
+            <>
+              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Detected sections">
+                {SOP_SECTIONS.map(([key, label]) => (
+                  <li key={key} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${parsed.found[key] ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-500'}`}>
+                    <Dot tone={parsed.found[key] ? 'ok' : 'idle'} />
+                    <span>{label}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3 text-sm text-zinc-300">
+                <p>
+                  <span className="text-zinc-500">Title:</span> {p.title || 'not found'}
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {p.blocks.length} script blocks, {p.abPackets.length} A/B packages, {p.chapters.length} timestamps, {p.sfxKeywords.length} SFX keywords, {p.tags.length} tags
+                </p>
+              </div>
+
+              {parsed.warnings.length > 0 && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3" role="status">
+                  <p className="text-sm font-medium text-amber-300">
+                    {parsed.warnings.length} {parsed.warnings.length === 1 ? 'warning' : 'warnings'}
+                  </p>
+                  <ul className="mt-1.5 max-h-32 space-y-1 overflow-y-auto text-xs text-amber-200/90">
+                    {parsed.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {p.blocks.length > 0 && episode.blocks.length > 0 && (
+                <label className="flex items-start gap-2 text-sm text-zinc-300">
+                  <input type="checkbox" checked={replaceBlocks} onChange={(e) => setReplaceBlocks(e.target.checked)} className="mt-0.5 accent-amber-500" />
+                  <span>Replace the current {episode.blocks.length} script blocks with the imported ones</span>
+                </label>
+              )}
+            </>
+          )}
         </div>
 
-        <ul className="ep-list" aria-label="Episodes">
-          {visible.map((e) => {
-            const total = calcDuration(e).totalSeconds;
-            const zone = evaluateZone(total);
-            return (
-              <li key={e.id}>
-                <button onClick={() => onSelect(e.id)} aria-current={e.id === selectedId} className="ep-item">
-                  <span className="ep-title clamp-2">{e.title || 'Untitled'}</span>
-                  <span className="ep-meta">
-                    <span className={`dot ${ZONE_BAR[zone.id]}`} title={zone.label} />
-                    <span className="num">{formatTime(total)}</span>
-                    {e.uploaded && <span className="tag">Uploaded</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {!visible.length && (
-            <li className="ep-empty">{episodes.length ? 'No episodes match. Clear the search or filter.' : 'No episodes yet.'}</li>
-          )}
-        </ul>
+        <footer className="flex items-center justify-between gap-3 border-t border-[#27272a] px-6 py-4">
+          <p className="text-xs text-zinc-500">Empty sections never erase what the episode already has.</p>
+          <button type="button" onClick={apply} disabled={!canApply} className={BTN_AMBER}>
+            Parse & Apply to Episode
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
 
-        <div className="sb-foot">
-          <p className="sb-foot-title">JSON backup</p>
-          <div className="sb-foot-row">
-            <button onClick={onExport} className="btn">
-              <Icon name="download" />
-              Export .json
-            </button>
-            <button onClick={() => fileRef.current?.click()} className="btn">
-              <Icon name="upload" />
-              Import .json
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".json,application/json"
-              hidden
-              onChange={(e) => {
-                onImportFile(e.target.files?.[0]);
-                e.target.value = ''; // lets the same file be picked again
-              }}
-            />
+// ---------------------------------------------------------------------------
+// Drawer: paste a whole script, AI splits it into 5 acts
+// ---------------------------------------------------------------------------
+
+function ArchitectDrawer({ open, onClose, episode, onRun }) {
+  const [text, setText] = useState('');
+  const [fill, setFill] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setText(episode.rawScript || '');
+    setFill(true);
+    setError('');
+    setBusy(false);
+    // Reset only when the drawer opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && !busy && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, busy, onClose]);
+
+  if (!open) return null;
+
+  const words = countWords(text);
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onRun(text, fill);
+      onClose();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <aside role="dialog" aria-modal="true" aria-labelledby="architect-title" className="flex h-full w-full max-w-lg flex-col border-l border-[#27272a] bg-[#121215] shadow-2xl">
+        <header className="flex items-start justify-between gap-4 border-b border-[#27272a] px-5 py-4">
+          <div>
+            <h2 id="architect-title" className="text-lg font-semibold text-zinc-100">
+              Paste full script
+            </h2>
+            <p className="mt-0.5 text-sm text-zinc-500">AI splits it into Acts 1 to 5, picks a vocal register for each part, and marks optional scenes as expansions.</p>
           </div>
-          {notice && (
-            <p role="status" className="sb-notice">
-              {notice}
+          <button type="button" onClick={onClose} disabled={busy} className={BTN_GHOST}>
+            Close
+          </button>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 py-4">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Paste your whole raw script here. Separate beats with blank lines for the best split."
+            aria-label="Full raw script"
+            className={`${INPUT} min-h-0 flex-1 resize-none leading-relaxed`}
+            disabled={busy}
+          />
+          <p className="text-xs text-zinc-500">
+            {words.toLocaleString()} words, about {(words / 105).toFixed(1)} minutes at a soft comfort pace.
+          </p>
+          <label className="flex items-start gap-2 text-sm text-zinc-300">
+            <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} className="mt-0.5 accent-amber-500" disabled={busy} />
+            <span>Also write the title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords</span>
+          </label>
+          {episode.blocks.length > 0 && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">This replaces the current acts, beats and expansions in this episode.</p>
+          )}
+          {error && (
+            <p className="text-sm text-rose-400" role="alert">
+              {error}
             </p>
           )}
         </div>
-      </div>
-    </aside>
+
+        <footer className="border-t border-[#27272a] px-5 py-4">
+          <button type="button" onClick={run} disabled={busy || !words} className={`${BTN_AMBER} w-full`}>
+            {busy ? 'Structuring your script...' : 'Auto-structure into 5 acts'}
+          </button>
+        </footer>
+      </aside>
+    </div>
   );
 }
 
-// ---------- episode header: always-visible running time ----------
+// ---------------------------------------------------------------------------
+// Tab: Packaging and SEO
+// ---------------------------------------------------------------------------
 
-function EpisodeHeader({ episode }) {
-  const { totalSeconds } = useMemo(() => calcDuration(episode), [episode]);
-  const zone = evaluateZone(totalSeconds);
+// 16:9 canvas. Text sits on the left; the right side stays open for the character.
+function ThumbnailPreview({ thumbnail }) {
+  const { topTag, mainHook, bottomTag } = thumbnail;
   return (
-    <header className={`ep-head ${ZONE_BAR[zone.id]}`}>
-      <div className="ep-head-main">
-        <p className="ep-head-title">{episode.title || 'Untitled'}</p>
-        <p className="ep-head-meta">
-          <span>{episode.uploaded ? 'Uploaded' : 'Draft'}</span>
-          {episode.mood && <span>{episode.mood}</span>}
+    <div
+      className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]"
+      style={{ containerType: 'inline-size', backgroundImage: 'radial-gradient(ellipse at 78% 50%, rgba(245,158,11,0.14), transparent 62%)' }}
+      role="img"
+      aria-label={`Thumbnail preview: ${mainHook || 'no hook yet'}`}
+    >
+      <div className="absolute inset-y-0 left-0 flex flex-col items-start justify-between text-left" style={{ width: '56%', padding: '6cqw 0 6cqw 6cqw' }}>
+        <span
+          className={`rounded-full border font-medium ${topTag ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-[#27272a] text-zinc-600'}`}
+          style={{ fontSize: '3cqw', padding: '0.8cqw 2.4cqw' }}
+        >
+          {topTag || 'Genre / POV'}
+        </span>
+        <p className={`font-extrabold tracking-tight ${mainHook ? 'text-zinc-50' : 'text-zinc-700'}`} style={{ fontSize: '8.5cqw', lineHeight: 1.06 }}>
+          {mainHook || 'Your hook goes here'}
         </p>
+        <span className={bottomTag ? 'text-zinc-400' : 'text-zinc-700'} style={{ fontSize: '2.8cqw' }}>
+          {bottomTag || '— [Mood] [Ending] —'}
+        </span>
       </div>
-      <div className="ep-head-time">
-        <span className="ep-time num">{formatTime(totalSeconds)}</span>
-        <span className="zone-badge">{ZONE_NAME[zone.id]}</span>
+      <div className="absolute inset-y-0 right-0 flex items-center justify-center" style={{ width: '44%' }} aria-hidden="true">
+        <span className="text-zinc-800" style={{ fontSize: '2.6cqw' }}>
+          Character space
+        </span>
       </div>
-    </header>
+    </div>
   );
 }
 
-// ---------- tab 1: packaging & SEO ----------
+function TagsField({ tags, onCommit }) {
+  const joined = tags.join(', ');
+  const [text, setText] = useState(joined);
+  useEffect(() => setText(joined), [joined]);
+  const commit = () => onCommit([...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))]);
+  return (
+    <textarea id="ep-tags" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} rows={3} placeholder="asmr indonesia, roleplay, comfort story" className={`${INPUT} resize-y`} />
+  );
+}
 
-function PackagingTab({ episode, episodes, onChange }) {
-  const { seoScore, tips, alignment } = useMemo(() => coachEpisode(episode), [episode]);
-  const [msg, copy] = useCopy();
-  const set = (patch) => onChange({ ...episode, ...patch });
-  const seoZone = seoScore >= 80 ? 'zone-sweet' : seoScore >= 50 ? 'zone-compact' : 'zone-under';
+function LayerField({ id, label, hint, value, onChange, warn }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium text-zinc-200">
+          {label}
+        </label>
+        <span className={`text-xs tabular-nums ${warn ? 'text-amber-400' : 'text-zinc-600'}`}>{value.length}</span>
+      </div>
+      <input id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} mt-1.5`} />
+      <p className={`mt-1 text-xs ${warn ? 'text-amber-400' : 'text-zinc-500'}`}>{hint}</p>
+    </div>
+  );
+}
 
-  const fillChapters = () => {
-    if (episode.chapters.trim() && !window.confirm('Replace the current chapters with ones built from the script?')) return;
-    const { timeline, perAct } = calcDuration(episode);
-    const lines = ACTS.flatMap((a) => {
-      const t = timeline.find((x) => x.actId === a.id);
-      return t && perAct[a.id] > 0 ? [`${formatTime(t.start)} ${a.title.replace(/^Act \d+:\s*/, '')}`] : [];
-    });
-    set({ chapters: lines.join('\n') });
+function ReferenceDropzone({ image, onPick, onClear }) {
+  const [error, setError] = useState('');
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+
+  const read = (file) => {
+    setError('');
+    if (!file) return;
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setError('Use a PNG, JPEG or WebP image.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('That image is over 10 MB. Use a smaller one.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      onPick({ name: file.name, dataUrl, base64: dataUrl.split(',')[1] || '', mimeType: file.type });
+    };
+    reader.onerror = () => setError('Could not read that file.');
+    reader.readAsDataURL(file);
   };
 
   return (
-    <div className="grid-2">
-      <div className="col">
-        <Field label="Title" hint="(start with [M4F])">
-          <input className="input" value={episode.title} onChange={(e) => set({ title: e.target.value })} />
-        </Field>
-        <Field label="AI thumbnail text" hint="(1-4 words)">
-          <input className="input" value={episode.thumbnailText} onChange={(e) => set({ thumbnailText: e.target.value })} />
-        </Field>
-        <Field label="Description">
-          <textarea rows={6} className="input" value={episode.description} onChange={(e) => set({ description: e.target.value })} />
-        </Field>
-        <TagsField key={episode.id} value={episode.tags} onCommit={(tags) => set({ tags })} />
-        <Field label="Chapters" hint="(first at 0:00, at least 3)">
-          <textarea rows={5} className="input num" value={episode.chapters} onChange={(e) => set({ chapters: e.target.value })} />
-        </Field>
-        <div>
-          <button onClick={fillChapters} className="btn">
-            Auto-fill chapters from script
-          </button>
+    <div>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => input.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            input.current?.click();
+          }
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          read(e.dataTransfer.files?.[0]);
+        }}
+        aria-label="Character reference image. Drop a file or press Enter to choose one."
+        className={`flex min-h-[9rem] cursor-pointer items-center justify-center gap-4 rounded-xl border border-dashed p-4 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+          over ? 'border-amber-500/60 bg-amber-500/5' : 'border-[#27272a] bg-[#09090b] hover:border-zinc-600'
+        }`}
+      >
+        {image ? (
+          <>
+            <img src={image.dataUrl} alt="Character reference preview" className="h-28 w-28 rounded-lg object-cover" />
+            <div className="min-w-0 text-left">
+              <p className="truncate text-sm text-zinc-200">{image.name}</p>
+              <p className="text-xs text-zinc-500">Click or drop another image to replace it.</p>
+            </div>
+          </>
+        ) : (
+          <div>
+            <p className="text-sm text-zinc-300">Drop a character reference image here, or click to choose</p>
+            <p className="mt-1 text-xs text-zinc-500">PNG, JPEG or WebP, up to 10 MB</p>
+          </div>
+        )}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          read(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      {image && (
+        <button type="button" onClick={onClear} className="mt-2 text-xs text-zinc-500 hover:text-rose-400">
+          Remove image
+        </button>
+      )}
+      {error && (
+        <p className="mt-2 text-xs text-rose-400" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PackagingTab({ episode, patch, notify, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onGenerateDescription, onUpdateTimestamps }) {
+  const t = episode.thumbnail;
+  const packets = episode.abPackets;
+  const active = packets[episode.activePacketIndex];
+  const hookLong = countWords(t.mainHook) > 6 || t.mainHook.length > 40;
+  const titleCls = episode.title.length > 100 ? 'text-rose-400' : episode.title.length > 70 ? 'text-amber-400' : 'text-zinc-600';
+  const chapterText = episode.chapters.map((c) => `${c.time} ${c.title}`).join('\n');
+  const setThumb = (key, value) => patch((e) => withPackaging(e, { thumbnail: { [key]: value } }));
+  const info = packetInfo && packetInfo.episodeId === episode.id ? packetInfo : null;
+
+  return (
+    <div className="space-y-5">
+      {/* Title */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor="ep-title" className="text-sm font-medium text-zinc-200">
+            Title
+          </label>
+          <span className={`text-xs tabular-nums ${titleCls}`}>{episode.title.length} / 100</span>
         </div>
+        <input
+          id="ep-title"
+          value={episode.title}
+          onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))}
+          placeholder="Any format works. Bahasa Indonesia titles are recommended."
+          className={`${INPUT} mt-1.5`}
+        />
+        <p className="mt-1 text-xs text-zinc-500">No tags are required. Under 70 characters shows fully in search.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
       </div>
 
-      <div className="col">
-        <section className="panel">
-          <h3 className="panel-title">Packaging Alignment</h3>
-          <p className="big-score num">
-            {alignment.score}
-            <small>/100</small>
-          </p>
-          <p className="panel-note">
-            Title and thumbnail keywords the first 20 seconds of Act 1 also say (thumbnail words count double).
-          </p>
-          <p className="hook-quote">{alignment.hook ? `“${alignment.hook}”` : 'Act 1 has no script text yet.'}</p>
-          {alignment.matched.length > 0 && (
-            <div className="chip-group">
-              <span className="chip-group-label">Said in the hook</span>
-              <div className="chips">
-                {alignment.matched.map((w) => (
-                  <span key={w} className="chip chip-ok">
-                    {w}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-          {alignment.missing.length > 0 && (
-            <div className="chip-group">
-              <span className="chip-group-label">Not said yet</span>
-              <div className="chips">
-                {alignment.missing.map((w) => (
-                  <span key={w} className="chip chip-miss">
-                    {w}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
+      {/* Reference image and A/B packets */}
+      <div className={`${CARD} space-y-4 p-5`}>
+        <div>
+          <h3 className="text-base font-semibold text-zinc-100">Character reference and A/B packets</h3>
+          <p className="text-sm text-zinc-500">The AI reads the image, merges it with your Character & Lore rules, and writes 3 thumbnail packages. Option 1 is a POV title, Options 2 and 3 are standard titles.</p>
+        </div>
+        <ReferenceDropzone image={refImage} onPick={onPickImage} onClear={onClearImage} />
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={onGeneratePackets} disabled={busy === 'packets' || !refImage} className={BTN_AMBER}>
+            {busy === 'packets' ? busyText || 'Analyzing image...' : 'Generate 3 A/B Packets (with Reference & Lore)'}
+          </button>
+          {!hasKey && <span className="text-xs text-amber-400">Needs a Gemini API key.</span>}
+          {info && <ModelBadge modelUsed={info.modelUsed} fellBack={info.fellBack} />}
+        </div>
 
-        <section className="panel">
-          <h3 className="panel-title">AI Coach</h3>
-          <Meter value={seoScore} label="SEO completeness" zoneClass={seoZone} />
-          <p className="panel-note num">SEO completeness: {seoScore}/100</p>
-          {tips.length ? (
-            <ul className="tips">
-              {tips.map((t) => (
-                <li key={t}>{t}</li>
+        {info?.visualTraits && (
+          <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+            <p className="text-sm font-medium text-zinc-200">Traits read from the image</p>
+            <dl className="mt-2 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-2">
+              {[
+                ['Hair', info.visualTraits.hair],
+                ['Eyes', info.visualTraits.eyes],
+                ['Expression', info.visualTraits.expression],
+                ['Outfit', info.visualTraits.outfit],
+                ['Lighting mood', info.visualTraits.lightingMood],
+              ].map(([k, v]) => (
+                <div key={k} className="flex gap-2">
+                  <dt className="shrink-0 text-zinc-500">{k}:</dt>
+                  <dd className="text-zinc-300">{v || 'n/a'}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {info?.warnings?.length > 0 && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3" role="status">
+            <p className="text-sm font-medium text-amber-300">Check before using</p>
+            <ul className="mt-1.5 space-y-1 text-xs text-amber-200/90">
+              {info.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
               ))}
             </ul>
-          ) : (
-            <p className="ok-text">All checks passed.</p>
-          )}
-          <div className="row">
-            <button onClick={() => copy(buildTitleSeoPrompt(episode, episodes))} className="btn btn-primary">
-              <Icon name="copy" />
-              Copy Title &amp; SEO Prompt
+          </div>
+        )}
+      </div>
+
+      {/* Thumbnail text, preview, active packet prompts */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-100">Thumbnail text</h3>
+            <p className="text-sm text-zinc-500">Three layers, shown live in the 16:9 card.</p>
+          </div>
+          <div className="text-right">
+            <button type="button" onClick={onGenerateSeo} disabled={busy === 'seo'} className={BTN_AMBER}>
+              {busy === 'seo' ? busyText || 'Generating...' : 'AI Generate Thumbnail & SEO'}
             </button>
-            {msg && (
-              <span role="status" className="msg">
-                {msg}
-              </span>
+            {!hasKey && <p className="mt-1 text-xs text-amber-400">No Gemini key: fills empty fields with basic text.</p>}
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div role="group" aria-label="A/B option" className="flex overflow-hidden rounded-lg border border-[#27272a]">
+            {[0, 1, 2].map((i) => (
+              <button
+                key={i}
+                type="button"
+                disabled={!packets[i]}
+                aria-pressed={Boolean(packets[i]) && episode.activePacketIndex === i}
+                onClick={() => patch((e) => selectPacket(e, i))}
+                title={packets[i]?.optionName || 'Not generated yet'}
+                className={segmentCls(Boolean(packets[i]) && episode.activePacketIndex === i)}
+              >
+                Option {i + 1}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-500">{active ? active.optionName : 'Generate or import A/B packets to switch between options.'}</p>
+        </div>
+
+        <div className="mt-4 grid gap-5 lg:grid-cols-2">
+          <div className="space-y-4">
+            <LayerField id="thumb-top" label="Top tag" hint="Genre or POV label, for example Romance Comedy / POV." value={t.topTag} onChange={(v) => setThumb('topTag', v)} />
+            <LayerField id="thumb-hook" label="Main hook" hint={hookLong ? 'Long. About 6 words or fewer reads best on a phone.' : 'The bold line in the middle, for example Kamu Aneh Banget Sih?!'} value={t.mainHook} onChange={(v) => setThumb('mainHook', v)} warn={hookLong} />
+            <LayerField id="thumb-bottom" label="Bottom tag" hint="Mood or ending, for example — [Slice of Life] [Sweet Ending] —." value={t.bottomTag} onChange={(v) => setThumb('bottomTag', v)} />
+          </div>
+          <div className="space-y-4">
+            <div>
+              <ThumbnailPreview thumbnail={t} />
+              <p className="mt-1.5 text-xs text-zinc-500">Live preview, 16:9. The right side is left open for the character.</p>
+            </div>
+            {active ? (
+              <div className="space-y-3">
+                <CopyBox label="Positive Prompt" value={active.positivePrompt} notify={notify} mono hint="English, for the image generator." />
+                <CopyBox label="Negative Prompt" value={active.negativePrompt} notify={notify} mono />
+                <CopyBox label="Font Style" value={active.fontStyle} notify={notify} />
+              </div>
+            ) : (
+              <p className="text-sm text-zinc-600">Prompts and font style for the active option appear here.</p>
             )}
           </div>
-        </section>
+        </div>
+      </div>
+
+      {/* Description and tags */}
+      <div className={`${CARD} space-y-4 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-100">Description</h3>
+            <p className="text-sm text-zinc-500">Standard @diovesper format. Timestamps come only from the blocks in your current cut.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onUpdateTimestamps} disabled={!episode.description} className={BTN_GHOST}>
+              Update timestamps
+            </button>
+            <CopyButton value={episode.description} label="Copy description" notify={notify} />
+            <button type="button" onClick={onGenerateDescription} disabled={busy === 'desc'} className={BTN_AMBER}>
+              {busy === 'desc' ? busyText || 'Writing...' : 'Generate @diovesper Description'}
+            </button>
+          </div>
+        </div>
+        <div>
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor="ep-desc" className="text-sm font-medium text-zinc-200">
+              Description text
+            </label>
+            <span className="text-xs tabular-nums text-zinc-600">
+              {countWords(episode.description)} words, {(episode.description.match(/#[\p{L}\p{N}_]+/gu) || []).length} hashtags
+            </span>
+          </div>
+          <textarea id="ep-desc" value={episode.description} onChange={(e) => patch((ep) => ({ ...ep, description: e.target.value }))} rows={14} placeholder="Click Generate @diovesper Description, or write your own." className={`${INPUT} mt-1.5 resize-y leading-relaxed`} />
+        </div>
+        <div>
+          <label htmlFor="ep-tags" className="text-sm font-medium text-zinc-200">
+            Tags
+          </label>
+          <div className="mt-1.5">
+            <TagsField tags={episode.tags} onCommit={(tags) => patch((ep) => ({ ...ep, tags, seoTags: tags.join(', ') }))} />
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">Separate with commas. {episode.tags.length} tags.</p>
+        </div>
+        <CopyBox label="SEO tags for YouTube Studio" value={episode.seoTags} notify={notify} hint="Comma-separated. Paste into the Tags field in YouTube Studio." />
+      </div>
+
+      {/* Chapters */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-100">Chapters</h3>
+            <p className="text-sm text-zinc-500">Built from your current cut. They update when you turn expansions on or off.</p>
+          </div>
+          <CopyButton value={chapterText} label="Copy chapters" notify={notify} />
+        </div>
+        {chapterText ? (
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#27272a] bg-[#09090b] p-3 text-sm text-zinc-300">{chapterText}</pre>
+        ) : (
+          <p className="mt-3 text-sm text-zinc-500">No chapters yet. Add script blocks in the 5-Act Script tab.</p>
+        )}
       </div>
     </div>
   );
 }
 
-// ---------- tab 2: 5-act script & pacing ----------
+// ---------------------------------------------------------------------------
+// Tab: 5-Act Script and Pacing
+// ---------------------------------------------------------------------------
 
-const GAUGE_MAX = 900; // gauge ends at 15:00
-const gaugePct = (sec) => Math.min(100, (sec / GAUGE_MAX) * 100);
+function ScriptTab({ episode, actions, busy, busyText, openIds, onToggleOpen, onOpenArchitect, onSuggest, onOpenStudio, notify }) {
+  const runtime = calcRuntime(episode.blocks);
+  const hasBlocks = episode.blocks.length > 0;
 
-// Three zones drawn to scale: under 8m, 8-10m, 10-15m+.
-const SEGMENTS = [
-  { id: 'under', name: '< 8m', from: 0, to: 480 },
-  { id: 'compact', name: '8–10m', from: 480, to: 600 },
-  { id: 'sweet', name: '10–15m+', from: 600, to: GAUGE_MAX },
+  return (
+    <div className="space-y-5">
+      <div className={`${CARD} border-amber-500/30 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-md">
+            <h3 className="text-base font-semibold text-zinc-100">{hasBlocks ? 'Restructure from a full script' : 'Start from your full script'}</h3>
+            <p className="mt-1 text-sm text-zinc-500">Paste the whole thing. AI builds the five acts, assigns vocal registers and separates the story spine from optional scenes.</p>
+          </div>
+          <button type="button" onClick={onOpenArchitect} className={`${BTN_AMBER} px-5 py-2.5`}>
+            Paste Full Script & AI Auto-Structure
+          </button>
+        </div>
+      </div>
+
+      <CutMeter runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        {hasBlocks && runtime.isUnderTen && (
+          <button type="button" onClick={onSuggest} disabled={busy === 'exp'} className={BTN_GHOST}>
+            {busy === 'exp' ? busyText || 'Writing expansions...' : `AI Suggest Expansion (${formatDuration(runtime.missingSeconds)} short of 10:00)`}
+          </button>
+        )}
+        <button type="button" onClick={onOpenStudio} disabled={!hasBlocks} className={BTN_GHOST}>
+          Open Recording Studio
+        </button>
+      </div>
+
+      <ProductionSheet episode={episode} notify={notify} />
+
+      {[1, 2, 3, 4, 5].map((act) => {
+        const blocks = episode.blocks.filter((b) => b.act === act);
+        const actSeconds = blocks.filter(isInCut).reduce((s, b) => s + b.seconds, 0);
+        return (
+          <section key={act} aria-label={`Act ${act}`} className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3 border-b border-[#27272a] pb-2">
+              <h3 className="text-base font-semibold text-zinc-100">Act {act}</h3>
+              {blocks.length > 0 ? (
+                <input
+                  value={blocks[0].actTitle}
+                  onChange={(e) => actions.setActTitle(act, e.target.value)}
+                  placeholder={DEFAULT_ACT_TITLES[act - 1]}
+                  aria-label={`Act ${act} title`}
+                  className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-zinc-300 placeholder:text-zinc-600 hover:border-[#27272a] focus:border-amber-500/60 focus:outline-none"
+                />
+              ) : (
+                <span className="flex-1 text-sm text-zinc-600">{DEFAULT_ACT_TITLES[act - 1]}</span>
+              )}
+              <span className="text-xs tabular-nums text-zinc-500">{formatDuration(actSeconds)}</span>
+            </div>
+
+            {blocks.map((b) =>
+              b.kind === 'core' ? (
+                <CoreCard key={b.id} block={b} actions={actions} />
+              ) : (
+                <ExpansionCard key={b.id} block={b} open={openIds.has(b.id)} onToggleOpen={() => onToggleOpen(b.id)} actions={actions} />
+              )
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => actions.addBlock(act, 'core')} className={BTN_GHOST}>
+                Add core beat
+              </button>
+              <button type="button" onClick={() => actions.addBlock(act, 'expansion')} className={BTN_GHOST}>
+                Add expansion module
+              </button>
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
+
+const TABS = [
+  { id: 'packaging', label: 'Packaging & SEO' },
+  { id: 'script', label: '5-Act Script & Pacing' },
+  { id: 'analytics', label: 'Analytics' },
 ];
 
-function DurationBar({ total, zone }) {
-  return (
-    <div className="dbar">
-      <div className="dbar-track" role="img" aria-label={`Duration gauge: ${zone.label}`}>
-        {SEGMENTS.map((s) => {
-          const fill = Math.max(0, Math.min(1, (total - s.from) / (s.to - s.from))) * 100;
-          return (
-            <div key={s.id} className={`dbar-seg zone-${s.id}`} style={{ flex: `${s.to - s.from} 0 0` }}>
-              <div className="dbar-fill" style={{ width: `${fill}%` }} />
-            </div>
-          );
-        })}
-      </div>
-      <div className="dbar-needle" style={{ left: `${gaugePct(total)}%` }} aria-hidden="true" />
-      <div className="dbar-labels" aria-hidden="true">
-        {SEGMENTS.map((s) => (
-          <span
-            key={s.id}
-            className={`dbar-label zone-${s.id}${zone.id === s.id ? ' is-active' : ''}`}
-            style={{ flex: `${s.to - s.from} 0 0` }}
-          >
-            <span className="dbar-name">{s.name}</span>
-            <span className="num">{formatTime(s.from)}</span>
-          </span>
-        ))}
-        <span className="dbar-end num">{formatTime(GAUGE_MAX)}</span>
-      </div>
-    </div>
-  );
+function initEpisodes() {
+  const list = loadEpisodes();
+  return list.length ? list : [createEpisode({})];
 }
-
-function ScriptTab({ episode, episodes, onChange, onTeleprompter }) {
-  const { duration, zone, monotony } = useMemo(() => analyzeEpisode(episode), [episode]);
-  const ordered = useMemo(() => orderedBlocks(episode), [episode]);
-  const [msg, copy] = useCopy();
-
-  const indexOf = (id) => ordered.findIndex((b) => b.id === id);
-  const nameOf = (id) => {
-    const b = ordered[indexOf(id)];
-    return `Block ${indexOf(id) + 1}${b?.label ? ` (${b.label})` : ''}`;
-  };
-  const flagged = new Set(
-    monotony.flatMap((w) => ordered.slice(indexOf(w.startBlockId), indexOf(w.endBlockId) + 1).map((b) => b.id)),
-  );
-
-  const setBlock = (id, patch) =>
-    onChange({ ...episode, blocks: episode.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
-  const addBlock = (actId, zoneId) => {
-    const last = episode.blocks.filter((b) => b.actId === actId).at(-1);
-    const registerId = last?.registerId ?? episode.registers[0]?.id;
-    onChange({ ...episode, blocks: [...episode.blocks, createBlock({ actId, zone: zoneId, registerId })] });
-  };
-  const removeBlock = (b) => {
-    if (b.text.trim() && !window.confirm('Delete this block and its text?')) return;
-    onChange({ ...episode, blocks: episode.blocks.filter((x) => x.id !== b.id) });
-  };
-
-  const setRegister = (id, patch) =>
-    onChange({ ...episode, registers: episode.registers.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
-  const addRegister = () =>
-    onChange({ ...episode, registers: [...episode.registers, { id: uid(), name: 'New Register', wpm: 110 }] });
-  const removeRegister = (id) => onChange({ ...episode, registers: episode.registers.filter((r) => r.id !== id) });
-
-  return (
-    <div className="col" style={{ gap: '1.5rem' }}>
-      <section className={`panel ${ZONE_BAR[zone.id]}`}>
-        <div className="console-top">
-          <h3 className="panel-title">
-            <span className="console-time num">{formatTime(duration.totalSeconds)}</span>
-            <span className="console-sub">estimated</span>
-          </h3>
-          <dl className="console-split">
-            <div>
-              <dt>Core</dt>
-              <dd className="num">{formatTime(duration.coreSeconds)}</dd>
-            </div>
-            <div>
-              <dt>Expansion</dt>
-              <dd className="num">{formatTime(duration.expansionSeconds)}</dd>
-            </div>
-          </dl>
-        </div>
-
-        <DurationBar total={duration.totalSeconds} zone={zone} />
-        <p className="zone-label">{zone.label}</p>
-
-        <ul className="pill-row" aria-label="Vocal registers in this episode">
-          {episode.registers.map((r) => (
-            <li key={r.id} className={`pill tone-${toneOf(episode.registers, r.id)}`}>
-              {r.name}
-              <span className="num">{r.wpm} WPM</span>
-            </li>
-          ))}
-        </ul>
-
-        {monotony.length ? (
-          <ul className="alert-warn" aria-label="Static-visual warnings">
-            {monotony.map((w) => (
-              <li key={w.startBlockId + w.endBlockId}>
-                <Icon name="warn" />
-                <span>
-                  Static stretch of <span className="num">{formatTime(w.seconds)}</span> from {nameOf(w.startBlockId)} to{' '}
-                  {nameOf(w.endBlockId)}. Add a register switch, [RE-HOOK], [SFX] or [PROXIMITY] cue.
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="ok-text">No static-visual stretches over 2:30.</p>
-        )}
-
-        <div className="row">
-          <button onClick={onTeleprompter} className="btn btn-primary">
-            <Icon name="mic" />
-            Start Studio Teleprompter
-          </button>
-          <button onClick={() => copy(buildScriptCoachPrompt(episode, episodes))} className="btn">
-            <Icon name="copy" />
-            Copy Script Coach Prompt
-          </button>
-          <button
-            onClick={() => download(`${slug(episode.title)}-recording-script.txt`, formatRecordingScript(episode), 'text/plain')}
-            className="btn btn-ghost"
-          >
-            <Icon name="download" />
-            Export Clean Recording Script
-          </button>
-          {msg && (
-            <span role="status" className="msg">
-              {msg}
-            </span>
-          )}
-        </div>
-      </section>
-
-      <section className="panel">
-        <h3 className="panel-title">Vocal Registers</h3>
-        <ul className="reg-list">
-          {episode.registers.map((r) => {
-            const used = episode.blocks.some((b) => b.registerId === r.id);
-            const locked = used || episode.registers.length === 1;
-            return (
-              <li key={r.id} className={`reg-row tone-${toneOf(episode.registers, r.id)}`}>
-                <span className="reg-swatch" aria-hidden="true" />
-                <input aria-label="Register name" className="input reg-name" value={r.name} onChange={(e) => setRegister(r.id, { name: e.target.value })} />
-                <span className="reg-wpm">
-                  <input
-                    aria-label="Words per minute"
-                    type="number"
-                    min="1"
-                    max="300"
-                    className="input"
-                    value={r.wpm || ''}
-                    onChange={(e) => setRegister(r.id, { wpm: Number(e.target.value) || 0 })}
-                  />
-                  WPM
-                </span>
-                <button
-                  onClick={() => removeRegister(r.id)}
-                  disabled={locked}
-                  title={locked ? 'In use by a block, or the only register left' : 'Delete register'}
-                  aria-label={`Delete register ${r.name}`}
-                  className="btn"
-                >
-                  Delete
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div>
-          <button onClick={addRegister} className="btn">
-            <Icon name="plus" />
-            Add register
-          </button>
-        </div>
-      </section>
-
-      <p className="panel-note">
-        Inline tags: [PAUSE 3s], [SFX: rain], [PROXIMITY], [RE-HOOK]. They add time to the estimate and break up static stretches.
-      </p>
-
-      {ACTS.map((act) => (
-        <section key={act.id} className="act">
-          <div className="act-head">
-            <h3 className="act-title">
-              {act.title}
-              {act.timeHint && <span className="act-hint num">{act.timeHint}</span>}
-            </h3>
-            <span className="act-time num">{formatTime(duration.perAct[act.id] ?? 0)}</span>
-          </div>
-
-          {episode.blocks
-            .filter((b) => b.actId === act.id)
-            .map((b) => (
-              <div
-                key={b.id}
-                className={`block-card tone-${toneOf(episode.registers, b.registerId)}${flagged.has(b.id) ? ' is-flagged' : ''}`}
-              >
-                <div className="block-bar">
-                  <input
-                    aria-label="Block label"
-                    placeholder="Block label"
-                    className="input block-label"
-                    value={b.label}
-                    onChange={(e) => setBlock(b.id, { label: e.target.value })}
-                  />
-                  <select
-                    aria-label="Vocal register"
-                    className="input block-register"
-                    value={b.registerId}
-                    onChange={(e) => setBlock(b.id, { registerId: e.target.value })}
-                  >
-                    {!episode.registers.some((r) => r.id === b.registerId) && <option value={b.registerId}>Unknown register</option>}
-                    {episode.registers.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} ({r.wpm} WPM)
-                      </option>
-                    ))}
-                  </select>
-                  <div role="group" aria-label="Zone" className="seg">
-                    {[
-                      [ZONES.CORE, 'Core'],
-                      [ZONES.EXPANSION, 'Expansion'],
-                    ].map(([z, label]) => (
-                      <button key={z} aria-pressed={b.zone === z} onClick={() => setBlock(b.id, { zone: z })}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="block-time num">{formatTime(duration.perBlock[b.id] ?? 0)}</span>
-                  {flagged.has(b.id) && (
-                    <span className="flag">
-                      <Icon name="warn" size={12} />
-                      Static stretch
-                    </span>
-                  )}
-                  <button onClick={() => removeBlock(b)} className="btn spacer">
-                    Delete block
-                  </button>
-                </div>
-                <textarea
-                  aria-label="Script text"
-                  rows={5}
-                  className="input"
-                  value={b.text}
-                  onChange={(e) => setBlock(b.id, { text: e.target.value })}
-                />
-              </div>
-            ))}
-
-          <div className="row">
-            <button onClick={() => addBlock(act.id, ZONES.CORE)} className="btn">
-              <Icon name="plus" />
-              Add core block
-            </button>
-            <button onClick={() => addBlock(act.id, ZONES.EXPANSION)} className="btn">
-              <Icon name="plus" />
-              Add expansion slot
-            </button>
-          </div>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-// ---------- app ----------
 
 export default function App() {
-  const [episodes, setEpisodes] = useState(null); // null = still loading
-  const [selectedId, setSelectedId] = useState(null);
+  const [episodes, setEpisodes] = useState(initEpisodes);
+  const [activeId, setActiveId] = useState(() => episodes[0].id);
+  const [settings, setSettings] = useState(loadSettings);
   const [tab, setTab] = useState('packaging');
-  const [status, setStatus] = useState('saved');
-  const [notice, setNotice] = useState('');
-  const [teleOpen, setTeleOpen] = useState(false);
+  const [integrationsOpen, setIntegrationsOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [architectOpen, setArchitectOpen] = useState(false);
+  const [sopOpen, setSopOpen] = useState(false);
+  const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | 'desc' | null
+  const [busyText, setBusyText] = useState('');
+  const [openIds, setOpenIds] = useState(() => new Set());
+  const [refImage, setRefImage] = useState(null); // not saved: images are too large for localStorage
+  const [packetInfo, setPacketInfo] = useState(null);
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
 
-  useEffect(() => {
-    let live = true;
-    getAllEpisodes().then((list) => {
-      if (!live) return;
-      setEpisodes(list);
-      setSelectedId([...list].sort(byNewest)[0]?.id ?? null);
-    });
-    return () => {
-      live = false;
-    };
+  const episode = episodes.find((e) => e.id === activeId) || episodes[0];
+
+  const notify = useCallback((kind, message) => {
+    clearTimeout(toastTimer.current);
+    setToast({ kind, message });
+    toastTimer.current = setTimeout(() => setToast(null), 7000);
   }, []);
 
-  useEffect(() => onSaveStatus(setStatus), []);
+  // Progress text while the AI retries or switches model.
+  const onStatus = useCallback((s) => {
+    setBusyText(s.type === 'retry' ? `Gemini is busy, retrying (${s.attempt} of 2)...` : `Switching to ${s.to.replace('models/', '')}...`);
+  }, []);
 
+  // The reference image belongs to the episode being edited, so it is cleared when you switch.
   useEffect(() => {
-    if (!notice) return;
-    const id = setTimeout(() => setNotice(''), 4000);
-    return () => clearTimeout(id);
-  }, [notice]);
+    setRefImage(null);
+  }, [activeId]);
 
-  const persist = (ep) => saveEpisode(ep).catch(() => setStatus('error')); // adapter debounces the write by 500ms
+  // Save 400 ms after the last change.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        saveEpisodes(episodes);
+      } catch (e) {
+        notify('error', e.message);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [episodes, notify]);
 
-  const commit = (next) => {
-    const stamped = { ...next, updatedAt: Date.now() };
-    setEpisodes((list) => list.map((e) => (e.id === stamped.id ? stamped : e)));
-    persist(stamped);
+  // Patch by id so slow AI answers still land on the episode they were started for.
+  const patchEpisode = useCallback((id, fn) => {
+    setEpisodes((list) => list.map((e) => (e.id === id ? { ...fn(e), updatedAt: new Date().toISOString() } : e)));
+  }, []);
+  const patch = useCallback((fn) => patchEpisode(episode.id, fn), [patchEpisode, episode.id]);
+
+  // ----- block actions -----
+  const actions = {
+    updateBlock: (id, changes) =>
+      patch((e) => withBlocks(e, e.blocks.map((b) => (b.id === id ? normalizeBlock({ ...b, ...changes }) : b)))),
+    toggleBlock: (id, on) => patch((e) => withBlocks(e, setBlockEnabled(e.blocks, id, on))),
+    removeBlock: (id) => patch((e) => withBlocks(e, e.blocks.filter((b) => b.id !== id))),
+    setActTitle: (act, title) =>
+      patch((e) => withBlocks(e, e.blocks.map((b) => (b.act === act ? { ...b, actTitle: title } : b)))),
+    addBlock: (act, kind) => {
+      const block = normalizeBlock({ act, actTitle: actTitleOf(episode.blocks, act), kind, expansionCategory: 'Extended Banter' });
+      patch((e) => withBlocks(e, insertExpansions(e.blocks, [block]))); // inserts after the last block of that act
+      if (kind === 'expansion') setOpenIds((s) => new Set(s).add(block.id));
+    },
+    applyPreset: (mode) =>
+      patch((e) => {
+        const ids = mode === 'short' ? planCut(e.blocks, SHORT_CUT_TARGET_SECONDS).enabledIds : e.blocks.filter((b) => b.kind === 'expansion').map((b) => b.id);
+        return withBlocks(e, applyCut(e.blocks, ids));
+      }),
   };
 
-  const add = (ep) => {
-    setEpisodes((list) => [...list, ep]);
-    setSelectedId(ep.id);
-    persist(ep);
+  const toggleOpen = (id) =>
+    setOpenIds((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // ----- SOP import -----
+  const applySop = (parsed, replaceBlocks) => {
+    patch((e) => {
+      const next = applySopToEpisode(e, parsed, { replaceBlocks });
+      return next.blocks.length ? withBlocks(next, next.blocks) : next; // chapters follow the imported blocks
+    });
+    setOpenIds(new Set());
+    const p = parsed.episode;
+    const n = parsed.warnings.length;
+    notify(n ? 'warn' : 'ok', `SOP applied: ${p.blocks.length} blocks, ${p.abPackets.length} A/B packages.${n ? ` ${n} ${n === 1 ? 'warning' : 'warnings'}, review them in the import dialog next time.` : ''}`);
   };
 
-  const episode = episodes?.find((e) => e.id === selectedId) ?? null;
-
-  const onDelete = async () => {
-    if (!episode || !window.confirm(`Delete "${episode.title}"? This cannot be undone.`)) return;
-    const remaining = episodes.filter((e) => e.id !== episode.id);
-    setEpisodes(remaining);
-    setSelectedId([...remaining].sort(byNewest)[0]?.id ?? null);
-    setTeleOpen(false);
-    await deleteEpisode(episode.id);
-  };
-
-  const onExport = async () =>
-    download(`vscript-backup-${new Date().toISOString().slice(0, 10)}.json`, await exportAll(), 'application/json');
-
-  const onImportFile = async (file) => {
-    if (!file) return;
-    try {
-      const count = await importAll(await file.text());
-      setEpisodes(await getAllEpisodes());
-      setNotice(`Imported ${count} episode${count === 1 ? '' : 's'}.`);
-    } catch (err) {
-      setNotice(`Import failed: ${err.message}`);
+  // ----- AI actions -----
+  const runArchitect = async (raw, fillPackaging) => {
+    const id = episode.id;
+    const r = await architectScript(raw, { onStatus });
+    const blocks = r.blocks.map(normalizeBlock);
+    patchEpisode(id, (e) => {
+      const next = withBlocks({ ...e, rawScript: raw }, blocks);
+      return fillPackaging ? applySeo(next, r) : next;
+    });
+    setOpenIds(new Set());
+    setBusyText('');
+    if (r.offline) {
+      notify('warn', `Basic split used: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}. Expansions are not detected without AI.`);
+    } else {
+      notify('ok', `Structured into ${new Set(blocks.map((b) => b.act)).size} acts and ${blocks.length} blocks.${r.fellBack ? ' A fallback model answered.' : ''}`);
     }
   };
 
-  if (!episodes) return <p className="loading">Loading…</p>;
+  const generateThumbnailAndSeo = async () => {
+    if (!episode.blocks.length) {
+      notify('warn', 'Add or paste a script first. The AI writes the packaging from your script.');
+      setTab('script');
+      return;
+    }
+    const id = episode.id;
+    setBusy('seo');
+    try {
+      const script = episode.blocks.filter(isInCut).map((b) => b.text).join('\n\n');
+      const r = await architectScript(script, { onStatus });
+      patchEpisode(id, (e) => applySeo(e, r));
+      if (r.offline) notify('warn', `Basic text used for empty fields only: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}.`);
+      else notify('ok', 'Title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords updated.');
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  const generatePackets = async () => {
+    if (!refImage) {
+      notify('warn', 'Upload a character reference image first.');
+      return;
+    }
+    const id = episode.id;
+    setBusy('packets');
+    try {
+      const script = episode.blocks.filter(isInCut).map((b) => b.text).join('\n\n');
+      const r = await analyzeReferenceImageAndGenerateThumbnailPackets(
+        { base64: refImage.base64, mimeType: refImage.mimeType, title: episode.title, scriptText: script, loreRules: loadLoreRules() },
+        { onStatus }
+      );
+      setPacketInfo({ episodeId: id, visualTraits: r.visualTraits, warnings: r.warnings, modelUsed: r.modelUsed, fellBack: r.fellBack });
+      if (!r.packets.length) {
+        notify('error', r.error || 'No packages were returned. Try again.');
+        return;
+      }
+      patchEpisode(id, (e) => selectPacket({ ...e, abPackets: r.packets }, 0));
+      notify(r.warnings.length ? 'warn' : 'ok', `3 A/B packets ready. Option 1 is active.${r.warnings.length ? ' Check the warnings below the button.' : ''}`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  const generateDescription = async () => {
+    if (!episode.blocks.length) {
+      notify('warn', 'Add or paste a script first. The description is built from your script and cut.');
+      setTab('script');
+      return;
+    }
+    const id = episode.id;
+    setBusy('desc');
+    try {
+      const r = await generateDescriptionParts(
+        {
+          title: episode.title,
+          hook: episode.notionProps.hook,
+          mainPoints: episode.notionProps.mainPoints,
+          snippet: episode.shortsCut.dialogue,
+          script: episode.blocks.filter(isInCut).map((b) => b.text).join('\n\n'),
+          sfxKeywords: episode.sfxKeywords,
+          topTag: episode.thumbnail.topTag,
+          bottomTag: episode.thumbnail.bottomTag,
+          tags: episode.tags,
+          loreRules: loadLoreRules(),
+        },
+        { onStatus }
+      );
+      patchEpisode(id, (e) => ({
+        ...e,
+        description: buildDescription(r, e.blocks),
+        hashtags: r.hashtags.join(' '),
+        tags: r.seoTags,
+        seoTags: r.seoTags.join(', '),
+      }));
+      const fewChapters = buildChapters(episode.blocks).length < 3 ? ' Fewer than 3 chapters: YouTube will not show them.' : '';
+      if (r.offline) notify('warn', `Basic description written from your episode data: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}.${fewChapters}`);
+      else notify('ok', `Description written.${r.fellBack ? ' A fallback model answered.' : ''}${fewChapters}`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  const updateTimestamps = () => {
+    const next = refreshTimestamps(episode.description, episode.blocks);
+    if (next === null) {
+      notify('warn', 'No "TIMESTAMPS / CHAPTERS" block found in the description. Generate the standard description first.');
+      return;
+    }
+    patch((e) => ({ ...e, description: next }));
+    notify('ok', 'Timestamps updated from the current cut.');
+  };
+
+  const suggestExpansions = async () => {
+    const id = episode.id;
+    setBusy('exp');
+    try {
+      const r = await generateExpansionModules(episode.blocks, { onStatus });
+      if (!r.modules.length) {
+        notify('warn', r.reason || 'No modules were returned. Try again.');
+        return;
+      }
+      // Offline modules are placeholders, so they start switched OFF and stay out of the cut.
+      const mods = r.modules.map((m) => normalizeBlock({ ...m, isEnabled: !r.offline }));
+      patchEpisode(id, (e) => withBlocks(e, insertExpansions(e.blocks, mods)));
+      setOpenIds((s) => new Set([...s, ...mods.map((m) => m.id)]));
+      const added = mods.reduce((sum, m) => sum + m.seconds, 0);
+      notify(r.offline ? 'warn' : 'ok', r.offline ? `Added ${mods.length} draft modules, switched OFF. ${r.error ? `Gemini failed (${r.error}). ` : ''}Write your own lines in each card.` : `Added ${mods.length} expansion modules (${formatImpact(added)}).`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  // ----- episode list -----
+  const newEpisode = () => {
+    const ep = createEpisode({});
+    setEpisodes((list) => [ep, ...list]);
+    setActiveId(ep.id);
+    setTab('packaging');
+  };
+
+  const removeEpisode = () => {
+    if (!window.confirm(`Delete "${episode.title || 'Untitled episode'}"? This cannot be undone.`)) return;
+    try {
+      deleteEpisode(episode.id);
+    } catch (e) {
+      notify('error', e.message);
+    }
+    const rest = episodes.filter((e) => e.id !== episode.id);
+    const next = rest.length ? rest : [createEpisode({})];
+    setEpisodes(next);
+    setActiveId(next[0].id);
+  };
+
+  // ----- header status -----
+  const modelLabel = settings.geminiModelOverride || settings.geminiModelLabel || settings.geminiModel.replace('models/', '');
+  const gemini = !settings.geminiApiKey
+    ? { tone: 'idle', label: 'AI not set up' }
+    : modelLabel
+      ? { tone: 'ok', label: modelLabel }
+      : { tone: 'warn', label: 'Pick a model' };
+  const yt = isAuthenticated()
+    ? { tone: 'ok', label: 'YouTube connected' }
+    : episode.youtube.syncedAt
+      ? { tone: 'ok', label: `Synced ${new Date(episode.youtube.syncedAt).toLocaleDateString()}` }
+      : settings.googleClientId
+        ? { tone: 'warn', label: 'Ready to sync' }
+        : { tone: 'idle', label: 'YouTube not set up' };
 
   return (
-    <div className="shell">
-      <LibrarySidebar
-        episodes={episodes}
-        selectedId={selectedId}
-        status={status}
-        notice={notice}
-        onSelect={setSelectedId}
-        onNew={() => add(createEpisode())}
-        onDuplicate={() => episode && add(duplicateEpisode(episode))}
-        onDelete={onDelete}
-        onExport={onExport}
-        onImportFile={onImportFile}
-      />
+    <div className="min-h-screen bg-[#09090b] text-zinc-100">
+      <header className="sticky top-0 z-30 border-b border-[#27272a] bg-[#09090b]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3">
+          <h1 className="text-lg font-semibold tracking-tight text-amber-400">VScript</h1>
+          <select
+            value={episode.id}
+            onChange={(e) => setActiveId(e.target.value)}
+            aria-label="Episode"
+            className="min-w-0 max-w-[16rem] rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
+          >
+            {episodes.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.title || 'Untitled episode'}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={newEpisode} className={BTN_GHOST}>
+            New episode
+          </button>
+          <button type="button" onClick={() => setSopOpen(true)} className={BTN_GHOST}>
+            Import SOP
+          </button>
+          <button type="button" onClick={removeEpisode} className={BTN_GHOST}>
+            Delete
+          </button>
 
-      <main className="main">
-        {episode ? (
-          <>
-            <div className="workbar">
-              <EpisodeHeader episode={episode} />
-              <div role="tablist" aria-label="Episode sections" className="tabs">
-                {TABS.map(([id, label]) => (
-                  <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className="tab">
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div role="tabpanel" className="stage">
-              {tab === 'packaging' && <PackagingTab episode={episode} episodes={episodes} onChange={commit} />}
-              {tab === 'script' && (
-                <ScriptTab episode={episode} episodes={episodes} onChange={commit} onTeleprompter={() => setTeleOpen(true)} />
-              )}
-              {tab === 'analytics' && <AnalyticsPanel episode={episode} episodes={episodes} onChange={commit} />}
-            </div>
-
-            {teleOpen && <TeleprompterModal episode={episode} onChange={commit} onClose={() => setTeleOpen(false)} />}
-          </>
-        ) : (
-          <div className="empty">
-            <strong>No episodes yet.</strong>
-            <span>Create an episode to start timing a script.</span>
-            <button onClick={() => add(createEpisode())} className="btn btn-primary">
-              <Icon name="plus" />
-              New episode
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" onClick={() => setStudioOpen(true)} disabled={!episode.blocks.length} className={BTN_GHOST}>
+              Recording Studio
+            </button>
+            <button
+              type="button"
+              onClick={() => setIntegrationsOpen(true)}
+              aria-label={`API and YouTube settings. AI: ${gemini.label}. YouTube: ${yt.label}`}
+              className="flex items-center gap-3 rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-left transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+            >
+              <span className="flex items-center gap-1.5 text-xs text-zinc-300">
+                <Dot tone={gemini.tone} />
+                <span className="max-w-[10rem] truncate">{gemini.label}</span>
+              </span>
+              <span className="h-4 w-px bg-[#27272a]" aria-hidden="true" />
+              <span className="flex items-center gap-1.5 text-xs text-zinc-300">
+                <Dot tone={yt.tone} />
+                <span className="max-w-[9rem] truncate">{yt.label}</span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-zinc-500" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
+              </svg>
             </button>
           </div>
+        </div>
+
+        <div className="mx-auto max-w-5xl px-4">
+          <div role="tablist" aria-label="Episode sections" className="-mb-px flex gap-1 overflow-x-auto">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+                  tab === t.id ? 'border-amber-500 text-amber-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-6" role="tabpanel">
+        {tab === 'packaging' && (
+          <PackagingTab
+            episode={episode}
+            patch={patch}
+            notify={notify}
+            busy={busy}
+            busyText={busyText}
+            hasKey={Boolean(settings.geminiApiKey)}
+            refImage={refImage}
+            onPickImage={setRefImage}
+            onClearImage={() => setRefImage(null)}
+            packetInfo={packetInfo}
+            onGeneratePackets={generatePackets}
+            onGenerateSeo={generateThumbnailAndSeo}
+            onGenerateDescription={generateDescription}
+            onUpdateTimestamps={updateTimestamps}
+          />
+        )}
+        {tab === 'script' && (
+          <ScriptTab
+            episode={episode}
+            actions={actions}
+            busy={busy}
+            busyText={busyText}
+            openIds={openIds}
+            onToggleOpen={toggleOpen}
+            onOpenArchitect={() => setArchitectOpen(true)}
+            onSuggest={suggestExpansions}
+            onOpenStudio={() => setStudioOpen(true)}
+            notify={notify}
+          />
+        )}
+        {tab === 'analytics' && (
+          <AnalyticsPanel episode={episode} onEpisodeChange={(ep) => patchEpisode(ep.id, () => ep)} onOpenSettings={() => setIntegrationsOpen(true)} />
         )}
       </main>
+
+      <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} />
+      <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
+      <ArchitectDrawer open={architectOpen} onClose={() => setArchitectOpen(false)} episode={episode} onRun={runArchitect} />
+      <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} />
+
+      {toast && (
+        <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>
+          {toast.message}
+        </div>
+      )}
     </div>
   );
 }

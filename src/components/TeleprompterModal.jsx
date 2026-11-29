@@ -1,292 +1,447 @@
-// Fullscreen dark reading view for a second monitor: runs a timer, colors each vocal register, and highlights cues.
-// Shows 08:00 / 10:00 / 15:00 pacing milestones and logs "good take" timestamps onto the episode.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatDuration, isInCut } from '../core/retentionEngine.js';
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ACTS, ZONES, uid } from '../core/schema.js';
-import { calcDuration, formatTime, orderedBlocks } from '../core/retentionEngine.js';
+// Recording Studio. Dark Audio Workstation tokens: canvas #09090b, cards #121215, borders #27272a.
+// (File name kept as TeleprompterModal.jsx so existing imports keep working.)
 
-const MILESTONES = [
-  { sec: 480, name: 'Compact' },
-  { sec: 600, name: 'Sweet Spot' },
-  { sec: 900, name: '15m mark' },
-];
+const BUTTON =
+  'rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:opacity-50';
 
-const FONT_MIN = 18;
-const FONT_MAX = 40;
-const FONT_STEP = 2;
+const READ_LINE = 0.38; // where the voice "is", as a fraction of the screen height
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const STAGE_DIRECTION = /^(\([^)]*\)|\[[^\]]*\])$/;
+const MARK = '\u0000';
 
-// Same register colors as the main screen: the three defaults are fixed, custom ones cycle by position.
-const TONES = ['sky', 'rose', 'violet'];
-const KNOWN_TONE = { bright: 'sky', deep: 'rose', calm: 'violet' };
-const toneOf = (registers, id) => {
-  if (KNOWN_TONE[id]) return KNOWN_TONE[id];
-  const i = registers.findIndex((r) => r.id === id);
-  return i < 0 ? 'none' : TONES[i % TONES.length];
-};
+// ---------------------------------------------------------------------------
+// Reading layer: what the voice actor sees
+// ---------------------------------------------------------------------------
 
-const CUE_CLASS = { SFX: 'tp-cue-sfx', PROXIMITY: 'tp-cue-prox', 'RE-HOOK': 'tp-cue-rehook', PAUSE: 'tp-cue-pause' };
+/**
+ * Removes post-production notes such as "(Catatan Editing: ...)" or "(Editing Note: ...)", including
+ * nested brackets. Each removed note leaves a marker so the caller can drop lines that held only a note.
+ * An unclosed note is cut at the end of its line, never further.
+ */
+export function stripEditingNotes(text) {
+  const start = /[(\[]\s*(?:catatan\s*editing|editing\s*note)\s*:/gi;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = start.exec(text))) {
+    const open = m[0][0];
+    const close = open === '(' ? ')' : ']';
+    let depth = 1;
+    let i = m.index + m[0].length;
+    for (; i < text.length && depth > 0; i++) {
+      if (text[i] === open) depth += 1;
+      else if (text[i] === close) depth -= 1;
+    }
+    if (depth > 0) {
+      const eol = text.indexOf('\n', m.index);
+      i = eol === -1 ? text.length : eol;
+    }
+    out += text.slice(last, m.index) + MARK;
+    last = i;
+    start.lastIndex = i;
+  }
+  return out + text.slice(last);
+}
 
-const clock = (sec) => formatTime(sec).padStart(5, '0');
+// Bracket content -> pause, vocal cue, or a muted production cue (SFX and anything else in brackets).
+function classifyCue(inner) {
+  const t = inner.trim();
+  const pause = t.match(/^PAUSE\b\s*:?\s*(\d+(?:[.,]\d+)?)?/i);
+  if (pause) return { type: 'pause', seconds: pause[1] ? Number(pause[1].replace(',', '.')) : 1 };
+  const vocal = t.match(/^VOCAL\s*[:/-]?\s*(.*)$/i);
+  if (vocal) return { type: 'cue', kind: 'vocal', label: vocal[1] || 'Vocal' };
+  return { type: 'cue', kind: 'sfx', label: t };
+}
 
-// Display only: timing lives in core. This just styles [tags] inside the text.
-const renderText = (text) =>
-  text.split(/(\[[^\]]*\])/).map((part, i) => {
-    if (i % 2 === 0) return part;
-    const kind = part.match(/^\[(SFX|PROXIMITY|RE-HOOK|PAUSE)\b/i)?.[1].toUpperCase();
-    return (
-      <span key={i} className={`tp-cue ${CUE_CLASS[kind] ?? 'tp-cue-other'}`}>
+/**
+ * Script text -> display rows:
+ *   { type: 'line',  cues: [...], text }   dialogue, with the cues that come right before it
+ *   { type: 'cues',  cues: [...] }         cues with no dialogue after them
+ *   { type: 'pause', seconds }             [PAUSE 1s] style breathing pause
+ *   { type: 'gap' }                        blank line
+ */
+export function buildStudioRows(text) {
+  const rows = [];
+  for (const rawLine of stripEditingNotes(String(text || '')).split('\n')) {
+    const hadNote = rawLine.includes(MARK);
+    const line = rawLine.split(MARK).join('');
+    if (!line.trim()) {
+      if (hadNote) continue; // the line held only a removed note
+      if (rows.length && rows[rows.length - 1].type !== 'gap') rows.push({ type: 'gap' });
+      continue;
+    }
+
+    const items = [];
+    const re = /\[([^\]]*)\]/g;
+    let cursor = 0;
+    let m;
+    while ((m = re.exec(line))) {
+      items.push({ text: line.slice(cursor, m.index) });
+      items.push(classifyCue(m[1]));
+      cursor = m.index + m[0].length;
+    }
+    items.push({ text: line.slice(cursor) });
+
+    let pending = [];
+    for (const it of items) {
+      if ('text' in it) {
+        const t = it.text.trim();
+        if (t) {
+          rows.push({ type: 'line', cues: pending, text: t });
+          pending = [];
+        }
+      } else if (it.type === 'pause') {
+        if (pending.length) {
+          rows.push({ type: 'cues', cues: pending });
+          pending = [];
+        }
+        rows.push({ type: 'pause', seconds: it.seconds });
+      } else {
+        pending.push(it);
+      }
+    }
+    if (pending.length) rows.push({ type: 'cues', cues: pending });
+  }
+  while (rows.length && rows[rows.length - 1].type === 'gap') rows.pop();
+  return rows;
+}
+
+// (stage directions) inside spoken text stay visible but dim, so the words stand out.
+function StageText({ text }) {
+  return text.split(/(\([^)]*\)|\[[^\]]*\])/g).map((part, i) =>
+    STAGE_DIRECTION.test(part) ? (
+      <span key={i} className="italic text-zinc-500">
         {part}
       </span>
-    );
-  });
-
-function Check() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M5 12l4 4 10-10" />
-    </svg>
+    ) : (
+      <span key={i}>{part}</span>
+    )
   );
 }
 
-export default function TeleprompterModal({ episode, onChange, onClose }) {
-  const rootRef = useRef(null);
-  const blockRefs = useRef({});
-  const actions = useRef({});
-  const loggedTimer = useRef(null);
-
-  // Timer: store the Date.now() the run started and the time banked before it.
-  // Elapsed is always recomputed from Date.now(), so a throttled background tab never drifts.
-  const [baseMs, setBaseMs] = useState(0);
-  const [startedAt, setStartedAt] = useState(null); // null = paused
-  const [, setTick] = useState(0);
-  const [fontSize, setFontSize] = useState(24);
-  const [logged, setLogged] = useState(null); // seconds of the last logged clip, shown for 2s as confirmation
-
-  const duration = useMemo(() => calcDuration(episode), [episode]);
-  const blocks = useMemo(() => orderedBlocks(episode).filter((b) => b.text.trim()), [episode]);
-  const timeOf = useMemo(() => Object.fromEntries(duration.timeline.map((t) => [t.blockId, t])), [duration]);
-
-  const nowSec = () => (baseMs + (startedAt === null ? 0 : Date.now() - startedAt)) / 1000;
-  const elapsed = nowSec();
-  const currentId = blocks.filter((b) => elapsed >= timeOf[b.id].start).at(-1)?.id;
-  const nextMilestone = MILESTONES.find((m) => elapsed < m.sec);
-  const clips = episode.clips ?? [];
-  const zoneCls = elapsed >= MILESTONES[1].sec ? 'zone-sweet' : elapsed >= MILESTONES[0].sec ? 'zone-compact' : 'zone-under';
-
-  const toggle = () => {
-    if (startedAt === null) setStartedAt(Date.now());
-    else {
-      setBaseMs(baseMs + Date.now() - startedAt);
-      setStartedAt(null);
-    }
-  };
-  const reset = () => {
-    setBaseMs(0);
-    setStartedAt(null);
-  };
-  // Click a block or a milestone to jump the clock there (resync when you drift from the estimate).
-  const jumpTo = (sec) => {
-    setBaseMs(sec * 1000);
-    if (startedAt !== null) setStartedAt(Date.now());
-  };
-  const logClip = () => {
-    const seconds = Math.round(nowSec());
-    onChange({ ...episode, clips: [...clips, { id: uid(), seconds, note: '' }] });
-    setLogged(seconds);
-    clearTimeout(loggedTimer.current);
-    loggedTimer.current = setTimeout(() => setLogged(null), 2000);
-  };
-  const bump = (delta) => setFontSize((s) => Math.min(FONT_MAX, Math.max(FONT_MIN, s + delta)));
-  const goFullscreen = () => rootRef.current?.requestFullscreen?.()?.catch(() => {});
-
-  actions.current = { toggle, logClip, onClose, bump }; // always the latest closures for the key handler
-
-  useEffect(() => {
-    if (startedAt === null) return;
-    const id = setInterval(() => setTick((n) => n + 1), 250);
-    return () => clearInterval(id);
-  }, [startedAt]);
-
-  useEffect(() => () => clearTimeout(loggedTimer.current), []);
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (!e.repeat) actions.current.toggle();
-      } else if (e.code === 'KeyC' && !e.repeat) actions.current.logClip();
-      else if (e.code === 'Escape') actions.current.onClose();
-      else if (!e.ctrlKey && !e.metaKey && (e.key === '+' || e.key === '=')) actions.current.bump(FONT_STEP);
-      else if (!e.ctrlKey && !e.metaKey && (e.key === '-' || e.key === '_')) actions.current.bump(-FONT_STEP);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    };
-  }, []);
-
-  useEffect(() => {
-    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    blockRefs.current[currentId]?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
-  }, [currentId]);
-
-  const rows = [];
-  let prevAct = null;
-  let prevRegister = null;
-  for (const b of blocks) {
-    const reg = episode.registers.find((r) => r.id === b.registerId);
-    const tone = toneOf(episode.registers, b.registerId);
-    const switched = prevRegister !== null && prevRegister !== b.registerId;
-    const newAct = prevAct !== b.actId;
-    prevAct = b.actId;
-    prevRegister = b.registerId;
-    const isCurrent = b.id === currentId;
-
-    rows.push(
-      <Fragment key={b.id}>
-        {newAct && <h2 className="tp-act">{ACTS.find((a) => a.id === b.actId)?.title ?? b.actId}</h2>}
-        <div
-          ref={(el) => {
-            blockRefs.current[b.id] = el;
-          }}
-          role="button"
-          tabIndex={0}
-          aria-current={isCurrent}
-          onClick={() => jumpTo(timeOf[b.id].start)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') jumpTo(timeOf[b.id].start);
-          }}
-          className={`tp-block tone-${tone}${isCurrent ? ' is-current' : ''}`}
-        >
-          <div className="tp-banner">
-            <span className="tp-reg">{reg ? reg.name : 'Unknown register'}</span>
-            {reg && <span className="tp-wpm num">{reg.wpm} WPM</span>}
-            {switched && <span className="tp-tag tp-tag-switch">Voice switch</span>}
-            {b.zone === ZONES.EXPANSION && <span className="tp-tag">Expansion</span>}
-            {b.label && <span className="tp-label">{b.label}</span>}
-            {isCurrent && <span className="tp-now">Now</span>}
-            <span className="tp-est num">est. {clock(timeOf[b.id].start)}</span>
-          </div>
-          <p className="tp-script" style={{ fontSize: `${fontSize}px` }}>
-            {renderText(b.text)}
-          </p>
-        </div>
-      </Fragment>,
+function CuePill({ cue, hex }) {
+  if (cue.kind === 'vocal') {
+    return (
+      <span
+        className="rounded-full border px-2.5 py-0.5 text-xs font-medium"
+        style={{ color: hex, borderColor: `${hex}66`, backgroundColor: `${hex}1a` }}
+      >
+        {cue.label}
+      </span>
     );
   }
+  return <span className="rounded-full border border-zinc-700/60 px-2.5 py-0.5 text-xs text-zinc-500 opacity-60">{cue.label}</span>;
+}
+
+/**
+ * Props: open, onClose, episode (normalized, from schema.js)
+ * Reads the episode's current cut: Core beats plus expansions switched ON. Expansions switched OFF are hidden.
+ * Auto-scroll follows each block's duration (from its vocal register WPM) plus its [PAUSE] time.
+ * Keys: Space play or pause, Left or Right previous or next block, Esc close.
+ */
+export default function TeleprompterModal({ open, onClose, episode }) {
+  const blocks = useMemo(() => (episode ? episode.blocks.filter(isInCut) : []), [episode]);
+
+  const studio = useMemo(
+    () =>
+      blocks.map((block) => {
+        const rows = buildStudioRows(block.text);
+        const pause = rows.filter((r) => r.type === 'pause').reduce((s, r) => s + r.seconds, 0);
+        return { block, rows, pause };
+      }),
+    [blocks]
+  );
+
+  // Recording time: speaking time from WPM, plus the pauses written into the script.
+  const timeline = useMemo(() => {
+    let t = 0;
+    return studio.map(({ block, pause }) => {
+      const startSec = t;
+      t += block.seconds + pause;
+      return { startSec, endSec: t };
+    });
+  }, [studio]);
+  const total = timeline.length ? timeline[timeline.length - 1].endSec : 0;
+
+  const [playing, setPlaying] = useState(false);
+  const [pace, setPace] = useState(1);
+  const [fontSize, setFontSize] = useState(40);
+  const [mirror, setMirror] = useState(false);
+  const [spotlight, setSpotlight] = useState(true);
+  const [showSfx, setShowSfx] = useState(true);
+  const [elapsed, setElapsed] = useState(0);
+  const [index, setIndex] = useState(0);
+
+  const scroller = useRef(null);
+  const blockEls = useRef([]);
+  const elapsedRef = useRef(0);
+  const indexRef = useRef(0);
+
+  // Focus Spotlight: lines near the reading line stay at full brightness, lines far away fade smoothly.
+  const updateSpotlight = useCallback(() => {
+    const sc = scroller.current;
+    if (!sc) return;
+    const rows = sc.querySelectorAll('[data-row]');
+    if (!spotlight) {
+      rows.forEach((r) => {
+        r.style.opacity = '';
+      });
+      return;
+    }
+    const h = sc.clientHeight;
+    const line = sc.scrollTop + h * READ_LINE;
+    const zone = h * 0.14;
+    const fade = h * 0.38;
+    rows.forEach((r) => {
+      const d = Math.abs(r.offsetTop + r.offsetHeight / 2 - line);
+      r.style.opacity = d <= zone ? '1' : String(Math.max(0.14, 1 - ((d - zone) / fade) * 0.86));
+    });
+  }, [spotlight]);
+
+  // Puts the reading line at the spot where the voice should be at time t.
+  const applyScroll = useCallback(
+    (t) => {
+      const sc = scroller.current;
+      if (!sc || !timeline.length) return;
+      let i = timeline.findIndex((x) => t < x.endSec);
+      if (i === -1) i = timeline.length - 1;
+      const seg = timeline[i];
+      const el = blockEls.current[i];
+      if (!el) return;
+      const span = seg.endSec - seg.startSec;
+      const frac = span > 0 ? clamp((t - seg.startSec) / span, 0, 1) : 0;
+      sc.scrollTop = el.offsetTop + frac * el.offsetHeight - sc.clientHeight * READ_LINE;
+      if (i !== indexRef.current) {
+        indexRef.current = i;
+        setIndex(i);
+      }
+    },
+    [timeline]
+  );
+
+  const seek = useCallback(
+    (t) => {
+      elapsedRef.current = clamp(t, 0, total);
+      applyScroll(elapsedRef.current);
+      updateSpotlight();
+      setElapsed(elapsedRef.current);
+    },
+    [applyScroll, updateSpotlight, total]
+  );
+
+  // Reset to the top each time the studio opens.
+  useEffect(() => {
+    if (!open) return;
+    setPlaying(false);
+    indexRef.current = 0;
+    setIndex(0);
+    seek(0);
+    // Only on open; seek changes with the episode and must not reset playback mid-read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Text size, SFX visibility, reading mode or a changed cut all move the layout: re-align.
+  useEffect(() => {
+    if (!open) return;
+    applyScroll(elapsedRef.current);
+    updateSpotlight();
+  }, [open, fontSize, showSfx, spotlight, studio, applyScroll, updateSpotlight]);
+
+  // Playback loop.
+  useEffect(() => {
+    if (!open || !playing) return undefined;
+    let raf;
+    let last = performance.now();
+    let lastUi = 0;
+    const tick = (now) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      elapsedRef.current = Math.min(total, elapsedRef.current + dt * pace);
+      applyScroll(elapsedRef.current);
+      if (now - lastUi > 250) {
+        lastUi = now;
+        setElapsed(elapsedRef.current);
+      }
+      if (elapsedRef.current >= total) {
+        setElapsed(total);
+        setPlaying(false);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [open, playing, pace, total, applyScroll]);
+
+  // Keyboard controls.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+        return;
+      }
+      // Buttons and sliders handle their own Space and arrow keys.
+      if (e.target.closest?.('button, input')) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      } else if (e.key === 'ArrowRight' && timeline[indexRef.current + 1]) {
+        seek(timeline[indexRef.current + 1].startSec);
+      } else if (e.key === 'ArrowLeft' && timeline.length) {
+        seek(timeline[Math.max(0, indexRef.current - 1)].startSec);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose, timeline, seek]);
+
+  if (!open) return null;
+
+  const segment = (active) =>
+    `px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+      active ? 'bg-amber-500 text-zinc-950' : 'bg-[#121215] text-zinc-300 hover:bg-zinc-900'
+    }`;
+
+  const renderRow = (row, i, hex) => {
+    if (row.type === 'gap') return <div key={i} className="h-5" aria-hidden="true" />;
+
+    if (row.type === 'pause') {
+      const s = Number.isInteger(row.seconds) ? row.seconds : row.seconds.toFixed(1);
+      return (
+        <div key={i} data-row className="my-6 flex items-center justify-center gap-3 text-sm text-zinc-500 transition-opacity duration-200">
+          <span className="h-px w-10 bg-zinc-700" aria-hidden="true" />
+          <span>Breathe {s}s</span>
+          <span className="h-px w-10 bg-zinc-700" aria-hidden="true" />
+        </div>
+      );
+    }
+
+    const cues = row.cues.filter((c) => c.kind === 'vocal' || showSfx);
+    const pills = cues.length > 0 && (
+      <div className={`flex flex-wrap gap-1.5 ${row.type === 'line' ? 'mb-1.5' : 'mb-3'}`}>
+        {cues.map((c, k) => (
+          <CuePill key={k} cue={c} hex={hex} />
+        ))}
+      </div>
+    );
+
+    if (row.type === 'cues') {
+      return pills ? (
+        <div key={i} data-row className="transition-opacity duration-200">
+          {pills}
+        </div>
+      ) : null;
+    }
+
+    return (
+      <div key={i} data-row className="mb-4 transition-opacity duration-200">
+        {pills}
+        <p className="whitespace-pre-wrap font-medium leading-snug text-zinc-100" style={{ fontSize }}>
+          <StageText text={row.text} />
+        </p>
+      </div>
+    );
+  };
 
   return (
-    <div
-      ref={rootRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Studio Teleprompter"
-      onMouseDown={(e) => e.preventDefault()} // keep focus on the page so Space always toggles the timer
-      className="tp"
-    >
-      <header className="tp-hud">
-        <div className="tp-hud-row">
-          <div className={`tp-clockbox ${zoneCls}`}>
-            <div className="tp-timer num" aria-live="off">
-              {clock(elapsed)}
-            </div>
-            <span role="status" className="tp-state">
-              {startedAt === null ? 'Paused' : 'Running'}
-            </span>
-          </div>
-
-          <div className="tp-transport">
-            <button onClick={toggle} className={`tp-btn ${startedAt === null ? 'tp-btn-go' : 'tp-btn-pause'}`}>
-              {startedAt === null ? (elapsed > 0 ? 'Resume' : 'Start') : 'Pause'}
-              <kbd className="tp-kbd">Space</kbd>
-            </button>
-            <button onClick={reset} className="tp-btn">
-              Reset
-            </button>
-          </div>
-
-          <div className="tp-clipwrap">
-            <button onClick={logClip} className="tp-clip">
-              Log Clip / Good Take
-              <kbd className="tp-key">C</kbd>
-            </button>
-            <span role="status" className="tp-logged num">
-              {logged !== null ? `Logged at ${clock(logged)}` : ''}
-            </span>
-          </div>
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#09090b]" role="dialog" aria-modal="true" aria-label="Recording Studio">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[#27272a] bg-[#121215] px-4 py-3">
+        <div className="mr-auto min-w-0">
+          <p className="text-xs font-medium text-amber-400">Recording Studio</p>
+          <p className="truncate text-sm font-semibold text-zinc-100">{episode?.title || 'Untitled episode'}</p>
+          <p className="text-xs tabular-nums text-zinc-500">
+            {formatDuration(elapsed)} of {formatDuration(total)}, block {studio.length ? index + 1 : 0} of {studio.length}
+          </p>
         </div>
 
-        <div className="tp-hud-row">
-          <div className="tp-pills" role="group" aria-label="Pacing milestones">
-            {MILESTONES.map((m, i) => {
-              const reached = elapsed >= m.sec;
-              const isNext = m === nextMilestone;
-              const from = i === 0 ? 0 : MILESTONES[i - 1].sec;
-              const fill = reached ? 100 : Math.max(0, Math.min(1, (elapsed - from) / (m.sec - from))) * 100;
-              return (
-                <button
-                  key={m.sec}
-                  onClick={() => jumpTo(m.sec)}
-                  aria-label={`Jump to ${clock(m.sec)} ${m.name}`}
-                  className={`tp-pill${reached ? ' is-reached' : isNext ? ' is-next' : ''}`}
+        <button
+          type="button"
+          onClick={() => {
+            if (elapsedRef.current >= total) seek(0);
+            setPlaying((p) => !p);
+          }}
+          disabled={!studio.length}
+          className="rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+        >
+          {playing ? 'Pause' : 'Play'}
+        </button>
+        <button type="button" onClick={() => seek(0)} className={BUTTON}>
+          Restart
+        </button>
+
+        <div role="group" aria-label="Reading mode" className="flex overflow-hidden rounded-lg border border-[#27272a]">
+          <button type="button" onClick={() => setSpotlight(true)} aria-pressed={spotlight} className={segment(spotlight)}>
+            Focus Spotlight
+          </button>
+          <button type="button" onClick={() => setSpotlight(false)} aria-pressed={!spotlight} className={segment(!spotlight)}>
+            Full Bright
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowSfx((v) => !v)}
+          aria-pressed={showSfx}
+          className={`${BUTTON} ${showSfx ? 'border-emerald-500/50 text-emerald-400' : 'text-zinc-500'}`}
+        >
+          Show / Hide SFX
+        </button>
+
+        <label className="flex items-center gap-2 text-xs text-zinc-400">
+          Pace {pace.toFixed(2)}x
+          <input type="range" min="0.5" max="1.5" step="0.05" value={pace} onChange={(e) => setPace(Number(e.target.value))} className="w-24 accent-amber-500" />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-zinc-400">
+          Text {fontSize}px
+          <input type="range" min="24" max="72" step="2" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-24 accent-amber-500" />
+        </label>
+        <button type="button" onClick={() => setMirror((m) => !m)} aria-pressed={mirror} className={`${BUTTON} ${mirror ? 'border-emerald-500/50 text-emerald-400' : ''}`}>
+          Mirror
+        </button>
+        <button type="button" onClick={onClose} className={BUTTON}>
+          Close
+        </button>
+      </div>
+
+      {/* Progress */}
+      <div className="h-1 bg-[#27272a]" aria-hidden="true">
+        <div className="h-full bg-amber-500" style={{ width: total ? `${(elapsed / total) * 100}%` : '0%' }} />
+      </div>
+
+      {/* Reading area. The wrapper mirrors the view for glass prompters; scroll math stays unflipped. */}
+      <div className="relative min-h-0 flex-1" style={{ transform: mirror ? 'scaleX(-1)' : undefined }}>
+        <div ref={scroller} onScroll={updateSpotlight} className="relative h-full overflow-y-auto px-6">
+          {!studio.length ? (
+            <p className="pt-24 text-center text-zinc-500">No script in the current cut. Add blocks in the 5-Act Script tab first.</p>
+          ) : (
+            <div className="mx-auto max-w-4xl" style={{ paddingTop: '38vh', paddingBottom: '62vh' }}>
+              {studio.map(({ block: b, rows }, i) => (
+                <div
+                  key={b.id}
+                  ref={(el) => {
+                    blockEls.current[i] = el;
+                  }}
+                  onClick={() => seek(timeline[i].startSec)}
+                  className="mb-14 cursor-pointer"
                 >
-                  <span className="tp-pill-fill" style={{ width: `${fill}%` }} />
-                  <span className="tp-pill-text num">
-                    {clock(m.sec)} <strong>{m.name}</strong>
-                    {reached && <Check />}
-                    {isNext && <span className="tp-pill-in">in {clock(m.sec - elapsed)}</span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="tp-tools">
-            <span className="tp-est-total num">Script est. {clock(duration.totalSeconds)}</span>
-            <div className="tp-size" role="group" aria-label="Script text size">
-              <button onClick={() => bump(-FONT_STEP)} disabled={fontSize <= FONT_MIN} aria-label="Smaller text" className="tp-btn tp-btn-sq">
-                A−
-              </button>
-              <span className="tp-size-val num">{fontSize}px</span>
-              <button onClick={() => bump(FONT_STEP)} disabled={fontSize >= FONT_MAX} aria-label="Larger text" className="tp-btn tp-btn-sq">
-                A+
-              </button>
+                  <p data-row className="mb-3 flex flex-wrap items-center gap-2 text-sm transition-opacity duration-200" style={{ color: b.hex }}>
+                    <span className="font-semibold">{b.register}</span>
+                    <span className="text-zinc-500">{b.wpm} WPM</span>
+                    {b.kind === 'expansion' && <span className="rounded-full border border-emerald-500/30 px-2 py-0.5 text-xs text-emerald-400">{b.expansionCategory}</span>}
+                  </p>
+                  {rows.map((row, k) => renderRow(row, k, b.hex))}
+                </div>
+              ))}
             </div>
-            <button onClick={goFullscreen} className="tp-btn">
-              Fullscreen
-            </button>
-            <button onClick={onClose} className="tp-btn">
-              Close
-              <kbd className="tp-kbd">Esc</kbd>
-            </button>
-          </div>
+          )}
         </div>
-      </header>
-
-      <main className="tp-main">
-        {rows.length ? (
-          <div className="tp-reader">{rows}</div>
-        ) : (
-          <p className="tp-empty">No script text yet. Write it in the 5-Act Script tab, then reopen the teleprompter.</p>
-        )}
-      </main>
-
-      <footer className="tp-foot">
-        <span className="tp-brand">VScript</span>
-        <div className="tp-clips">
-          <span className="tp-clips-count num">{clips.length} logged</span>
-          {clips.slice(-6).map((c) => (
-            <span key={c.id} className="tp-clip-chip num">
-              {clock(c.seconds)}
-            </span>
-          ))}
-        </div>
-        <span className="tp-hint">
-          <kbd className="tp-kbd">Space</kbd> start/pause <kbd className="tp-kbd">C</kbd> log clip <kbd className="tp-kbd">+</kbd>
-          <kbd className="tp-kbd">−</kbd> text size. Click a block or milestone to jump the clock.
-        </span>
-      </footer>
+      </div>
     </div>
   );
 }
