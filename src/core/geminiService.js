@@ -1,4 +1,4 @@
-// VScript V3 - Gemini AI engine (V2.1 functions kept as is; the staged V3 pipeline is at the bottom).
+// VScript V2.1 - Gemini AI engine.
 // Calls Google's Gemini REST API straight from the browser with the user's own key.
 //
 // Language rule: creator content the AI writes (scripts, titles, thumbnail copy, Notion notes,
@@ -10,33 +10,19 @@
 // answered, or null when the offline fallback ran) and `fellBack` (true when it was not the first choice).
 
 import {
-  CANONICAL_DIO_PROFILE,
-  DEFAULT_CONTENT_TYPE as V3_DEFAULT_CONTENT_TYPE,
-  DEFAULT_DISCLAIMER,
-  DEFAULT_HEADPHONE_NOTE,
-  DEFAULT_PRONOUN_REGISTER,
   EXPANSION_CATEGORIES,
-  PHASE_DEFINITIONS,
-  V3_REGISTER_KEYS,
   VOCAL_REGISTERS,
-  buildStandardFileName,
-  countSpokenWords,
   countWords,
   guessRegisterFromText,
   normalizeBlock,
-  normalizeLiveStreamDeck,
   normalizeNotionProps,
   normalizePackets,
-  normalizePhaseLine,
-  normalizeReleaseThumbnail,
   normalizeSfxKeywords,
-  normalizeStep2A,
-  normalizeStep4Description,
-  normalizeStep5Community,
-  resolveRegister,
   splitList,
 } from './schema.js';
-import { loadContinuityPresets, loadLoreRules, loadSettings, saveSelectedModel } from './storageAdapter.js';
+import { loadLoreRules, loadSettings, saveSelectedModel } from './storageAdapter.js';
+import { LORE_CATEGORIES, buildLorePromptContext, discoveredLoreLines, isKnownLore, loadDiscoveredLore } from './loreStore.js';
+import { normalizeAiPhases, phasesSpokenWords, rawSpokenWords, structureOffline } from './scriptStructurer.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FALLBACK_MODEL = 'models/gemini-2.5-flash';
@@ -76,34 +62,17 @@ async function requestJson(url, init) {
   return data;
 }
 
-/**
- * Parses model output as JSON. Strips ```json fences, tolerates text around the JSON, and accepts an object
- * or an array. Throws Error('Invalid JSON.') when nothing parseable is found.
- */
-export function parseJsonSafely(text) {
-  const cleaned = String(text ?? '').replace(/```(?:json)?/gi, '').trim();
+function parseJsonText(text) {
+  const cleaned = text.replace(/```json|```/gi, '').trim();
   try {
     return JSON.parse(cleaned);
   } catch {
-    // Fall through: look for the outermost object or array.
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+    throw new Error('Invalid JSON.');
   }
-  const candidates = [
-    [cleaned.indexOf('{'), cleaned.lastIndexOf('}')],
-    [cleaned.indexOf('['), cleaned.lastIndexOf(']')],
-  ]
-    .filter(([a, b]) => a !== -1 && b > a)
-    .sort((x, y) => x[0] - y[0]);
-  for (const [a, b] of candidates) {
-    try {
-      return JSON.parse(cleaned.slice(a, b + 1));
-    } catch {
-      // Try the next candidate.
-    }
-  }
-  throw new Error('Invalid JSON.');
 }
-
-const parseJsonText = parseJsonSafely;
 
 // ---------------------------------------------------------------------------
 // Model auto-discovery
@@ -308,7 +277,11 @@ const LANGUAGE_RULES = `LANGUAGE RULES (strict):
 const SYSTEM_PROMPT = `You are the script architect inside VScript, a creator studio for voice-acted roleplay, comfort storytelling and ASMR-style YouTube episodes. Reply with ONLY valid JSON that matches the requested schema. No markdown, no commentary.
 ${LANGUAGE_RULES}`;
 
-const formatLore = (rules) => (rules.length ? rules.map((r) => `- ${r.text}`).join('\n') : '(no canon rules set)');
+// Canon rules plus every user-approved Discovered Lore fact, so approved lore reaches all prompts.
+const formatLore = (rules) => {
+  const all = [...rules.map((r) => `- ${r.text}`), ...discoveredLoreLines()];
+  return all.length ? all.join('\n') : '(no canon rules set)';
+};
 
 // ---------------------------------------------------------------------------
 // Script Auto-Architect
@@ -1119,839 +1092,120 @@ export async function generateDescriptionParts(input, options = {}) {
   );
 }
 
-// ===========================================================================
-// V3: Staged AI Production Pipeline & Community Assistant
-// ===========================================================================
-// Every generator below takes ({ ...input }, options = {}) with options { apiKey?, model?, onStatus? }.
-// The API key, selected model, lore rules and continuity presets are read through storageAdapter.
-// Staged generators have no offline fallback: they throw an English Error when the key is missing or Gemini fails,
-// so the UI can show it. They never mutate the episode they receive; the caller saves the returned data.
-// Every result carries `modelUsed` and `fellBack` like the V2.1 functions.
-//
-// Language: spoken scripts, beat summaries, titles, Notion fields, descriptions, community text and live stream
-// decks are Bahasa Indonesia. animeVisualPrompt and Pixabay SFX keywords/cues are English.
-
-const V3_PHASE_LINE_TARGET = [16, 19]; // what the model is asked for
-const V3_PHASE_LINE_ACCEPT = [15, 20]; // what the linter accepts; outside it the result carries a warning
-
-const V3_SYSTEM = `You are the production-pipeline writer inside VScript, a creator studio for voice-acted Indonesian roleplay, comfort storytelling and ASMR-style YouTube episodes starring Dio V. Reply with ONLY valid JSON that matches the requested schema. No markdown fences, no commentary.
-LANGUAGE RULES (strict):
-- All creator-facing content is natural, casual spoken Bahasa Indonesia (scripts, beat summaries, titles, Notion fields, descriptions, community posts and replies, live stream decks).
-- Exceptions, written in English: animeVisualPrompt and Pixabay sound-effect keywords or SFX cues.
-- JSON keys and fixed values stay exactly as specified.
-SPOKEN-STYLE RULES for any dialogue Dio says:
-- Never use the formal word "tidak". Say "ga" or "ngga".
-- Never use these poetic cliches or any form of them: kalut, topang, sendu, merengkuh, nestapa, sembilu, pilu, aksara, larat.
-- Sound like a real person talking, not like a poem or a novel.`;
-
-const v3Letter = '\\p{L}';
-const v3Word = (alts, flags = 'iu') => new RegExp(`(?<!${v3Letter})(?:${alts})(?!${v3Letter})`, flags);
-
-const V3_CLICHE_RE = v3Word(
-  'kalut|kekalutan|topang|topangan|menopang|penopang|ditopang|sendu|kesenduan|merengkuh|rengkuh|rengkuhan|direngkuh|kurengkuh|nestapa|sembilu|pilu|memilukan|kepiluan|aksara|larat|melarat|kelaratan',
-  'giu'
-);
-const V3_TIDAK_RE = v3Word('tidak', 'giu');
-const V3_BRO_SLANG_RE = v3Word('guys|gaes|gais|bro|cuy', 'giu');
-const V3_KALIAN_RE = v3Word('kalian', 'giu');
-const V3_KAMU_RE = v3Word('kamu');
-const V3_QUOTES_RE = /["'\u2018\u2019\u201C\u201D]/g;
-const V3_SPOILER_RE = v3Word(
-  'akhirnya|ternyata|endingnya|ending|berakhir|happy ending|sad ending|tamat|spoiler|bocoran|kebongkar|putus|balikan|jadian|menikah|nikah|meninggal|mati|selingkuh'
-);
-
-const V3_EARRING_TERMS = '(?:earrings?|ear\\s*piercings?|ear\\s*studs?|piercings?|anting(?:-anting)?|tindik(?:an)?|bertindik)';
-const V3_NEGATORS = '(?:no|without|never|zero|none|tanpa|tidak|tak|ga|gak|ngga|nggak|bukan|dilarang|jangan|bebas)';
-const V3_NEGATED_EARRING_RE = new RegExp(
-  `(?<!${v3Letter})${V3_NEGATORS}\\s+(?:[\\p{L}-]+\\s+){0,3}?${V3_EARRING_TERMS}(?!${v3Letter})` +
-    `(?:\\s*(?:,|/|and|or|dan|atau)\\s*(?:${V3_NEGATORS}\\s+)?${V3_EARRING_TERMS}(?!${v3Letter}))*`,
-  'giu'
-);
-const V3_EARRING_RE = new RegExp(`(?<!${v3Letter})${V3_EARRING_TERMS}(?!${v3Letter})`, 'iu');
-const V3_SINGING_RE = v3Word('nyanyi|nyanyiin|nyanyikan|menyanyi|menyanyikan|bernyanyi');
-const V3_SINGING_REFUSAL_RE = v3Word(
-  'ga mau|gak mau|ngga mau|nggak mau|ogah|ga bisa|gak bisa|ngga bisa|nggak bisa|ga akan|gak akan|ngga akan|nggak akan|menolak|nolak|pantang|dilarang|jangan'
-);
-
-const V3_PRONOUN_GUIDE = {
-  'aku - kamu': { guide: 'Dio calls himself "aku" and the listener "kamu". Never use gue, lu, saya or anda.', banned: 'gue|gua|lu|loe|elu|elo|saya|anda' },
-  'gue - lu': { guide: 'Dio calls himself "gue" and the listener "lu". Never use aku, kamu, saya or anda.', banned: 'aku|kamu|saya|anda' },
-  'saya - kamu': { guide: 'Dio calls himself "saya" and the listener "kamu" (polite but warm). Never use aku, gue, lu or anda.', banned: 'aku|gue|gua|lu|loe|elu|elo|anda' },
-  'anda - saya': { guide: 'Dio calls himself "saya" and addresses the listener as "anda" (formal). Never use aku, kamu, gue or lu.', banned: 'aku|kamu|gue|gua|lu|loe|elu|elo' },
-};
-
-const v3RegisterKey = (r) =>
-  String(r || '')
-    .toLowerCase()
-    .replace(/\s*[-\u2013\u2014]\s*/, ' - ')
-    .trim();
-
-const v3PronounRule = (register) => V3_PRONOUN_GUIDE[v3RegisterKey(register)] || null;
-
-const V3_PHASE_HINTS = {
-  open_loop:
-    'Hook the listener inside the first 2-3 lines (about 20-25 words). Open mid-moment, no greeting ritual, no summary of the story. ' +
-    'For pillar "Boyfriend POV: Drama": start with immediate conflict, tension or emotional urgency. ' +
-    'For pillar "Nemenin Kamu Tidur": start with immediate sensory closeness, comfort and a soothing bedtime atmosphere. ' +
-    'End the phase with an open question or unfinished thought that makes the listener stay.',
-  immersion: 'Deepen the scene: sensory detail, small physical moments, rhythm that slows the listener down. Build intimacy, do not rush the plot.',
-  re_hook: 'A turn or reveal that renews curiosity around the middle of the episode: a new question, a small surprise, a shift in mood. Do not resolve it yet.',
-  klimaks: 'The emotional peak and release of the tension built so far. Most honest, most vulnerable lines. Keep it spoken and human, never theatrical.',
-  outro: 'A gentle landing. Settle the emotion, give warmth and closure in plain words. For bedtime episodes let the voice slow and soften toward sleep. No new conflicts.',
-};
-
-const V3_SCENE_VISUALS = {
-  'Indonesian Domestic / Rumah / Kost':
-    'an Indonesian kost room / rumah interior with a ceiling fan, tiled floor, louvered window, a simple kasur mattress and sandals by the door',
-  Highschool: 'an Indonesian high school setting with classroom desks, corridor lockers and afternoon window light',
-  Office: 'a modern Indonesian office with desks, laptops and city-view windows',
-  'Tactical / Outdoor': 'an outdoor tactical setting with rugged terrain, gear and open sky',
-};
-const v3SceneVisual = (setting) => V3_SCENE_VISUALS[setting] || asString(setting, 'a cozy everyday setting');
-
-// --- shared helpers ---------------------------------------------------------
-
-const v3Meta = (g) => meta(g);
-
-async function v3Generate(options, { prompt, temperature = 0.8 }) {
-  const apiKey = options?.apiKey ?? loadSettings().geminiApiKey;
-  if (!apiKey) throw new Error('Gemini API key missing. Add it in Settings.');
-  return generateJson({
-    apiKey,
-    model: options?.model,
-    system: V3_SYSTEM,
-    parts: textParts(prompt),
-    temperature,
-    onStatus: options?.onStatus,
-  });
-}
-
-const v3Canon = (loreRules) => `CHARACTER CANON (never contradict):
-${formatLore(loreRules)}
-Hard rules: Dio never wears earrings or piercings. Dio never sings (he refuses or deflects). His birthday is 24 Desember. He has a tear allergy.
-Dio's canonical look: ${CANONICAL_DIO_PROFILE.imagePrompt}.`;
-
-/** Accepts a preset object, a preset id, or nothing. */
-function v3ResolveContinuity(cp) {
-  if (!cp) return null;
-  if (typeof cp === 'string') {
-    try {
-      return loadContinuityPresets().find((p) => p.id === cp) || null;
-    } catch {
-      return null;
-    }
-  }
-  return typeof cp === 'object' ? cp : null;
-}
-
-function v3ContinuityBlock(cp) {
-  const p = v3ResolveContinuity(cp);
-  if (!p) return '';
-  const events = splitList(p.previousEvents, 100);
-  const notes = asString(p.activeNotes);
-  if (!events.length && !notes && !p.seriesName && !p.universeSetting) return '';
-  return `SERIES CONTINUITY (canon from earlier episodes; stay consistent, do not contradict):
-${p.seriesName ? `Series: ${p.seriesName}\n` : ''}${p.universeSetting ? `Universe: ${p.universeSetting}\n` : ''}previousEvents:
-${events.length ? events.map((e) => `- ${e}`).join('\n') : '(none)'}
-activeNotes: ${notes || '(none)'}`;
-}
-
-const v3Phases = (episode) => (Array.isArray(episode?.phases) ? episode.phases : []);
-const v3Register = (episode) => asString(episode?.pronounRegister, DEFAULT_PRONOUN_REGISTER);
-
-function v3EpisodeContext(episode, { hideEnding = false } = {}) {
-  const phases = v3Phases(episode);
-  const beats = PHASE_DEFINITIONS.map((def) => {
-    const summary = phases.find((p) => p.key === def.key)?.beatSummary || '(not written yet)';
-    const secret = hideEnding && (def.key === 'klimaks' || def.key === 'outro');
-    return `- ${def.title}${secret ? ' [ENDING, SECRET: never hint at it]' : ''}: ${summary}`;
-  }).join('\n');
-  return `EPISODE
-Working title: ${episode?.title || '(none)'}
-Pillar: ${episode?.pillar || '(none)'}
-Pronoun register: ${v3Register(episode)}
-Scene setting: ${episode?.sceneSetting || '(none)'}
-Beat summaries:
-${beats}`;
-}
-
-const v3StripQuotes = (s) => String(s ?? '').replace(V3_QUOTES_RE, '').replace(/\s+/g, ' ').trim();
-
-/** "tidak" -> "ga", keeping a capital first letter. */
-const v3SanitizeDialog = (s) =>
-  String(s ?? '')
-    .replace(V3_TIDAK_RE, (m) => (m[0] === 'T' ? 'Ga' : 'ga'))
-    .replace(/\s+/g, ' ')
-    .trim();
-
-/** Lowercase community text for one listener: no crowd slang, always addresses "kamu". */
-function v3SanitizeCommunity(text, { ensureKamu = true } = {}) {
-  let t = String(text ?? '')
-    .trim()
-    .replace(/^["\u201C\u201D']+|["\u201C\u201D']+$/g, '')
-    .toLowerCase()
-    .replace(V3_KALIAN_RE, 'kamu')
-    .replace(V3_BRO_SLANG_RE, '')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/ +([,.!?])/g, '$1')
-    .trim();
-  if (ensureKamu && t && !V3_KAMU_RE.test(t)) t = `${t} kamu ditunggu ya.`;
-  return t;
-}
-
-function v3ScriptDigest(episode, perPhaseChars = 1100) {
-  return v3Phases(episode)
-    .map((p) => {
-      const text = (p.lines || [])
-        .map((l) => spokenOnly(l.dialog))
-        .filter(Boolean)
-        .join(' ');
-      return text ? `## ${p.title}\n${text.slice(0, perPhaseChars)}` : '';
-    })
-    .filter(Boolean)
-    .join('\n\n');
-}
-
-const v3LockedOrWorkingTitle = (episode) => {
-  const a = episode?.releasePackage?.step2A;
-  const t = a?.titles?.[a?.selectedTitleIndex ?? 0];
-  return asString(t, asString(episode?.title));
-};
-
-function v3FormatClock(seconds) {
-  const t = Math.max(0, Math.round(seconds));
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  const s = String(t % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
-}
-
-const v3LineSeconds = (l) =>
-  (countSpokenWords(l.dialog) / resolveRegister(l.register).wpm) * 60 + (Number(l.pauseSeconds) || 0);
-
 // ---------------------------------------------------------------------------
-// 1. Phase blueprint
+// Full-script AI Auto Structure (5 canonical phases, teleprompter lines)
 // ---------------------------------------------------------------------------
 
-/**
- * Premise summary, English SFX keywords and one beat summary per mandatory phase.
- * continuityPreset: preset object or preset id; its previousEvents and activeNotes are injected as canon.
- * Returns { premiseSummary, sfxKeywords[], phases: [{ key, title, beatSummary }] x5, modelUsed, fellBack }.
- */
-export async function generatePhaseBlueprint(
-  { premise, pillar, pronounRegister, sceneSetting, continuityPreset, customNotes } = {},
-  options = {}
-) {
-  const seed = asString(premise);
-  if (!seed) throw new Error('Premise is empty. Write at least a one-line idea first.');
-  const register = asString(pronounRegister, DEFAULT_PRONOUN_REGISTER);
-  const loreRules = options.loreRules ?? loadLoreRules();
-  const continuity = v3ContinuityBlock(continuityPreset);
+const MIN_COVERAGE = 0.85; // AI output must keep at least 85% of the spoken words
 
-  const prompt = `Plan a voice-acted episode as 5 mandatory phases. Do NOT write dialogue yet, only the plan.
+async function structureOnline(apiKey, raw, options) {
+  const prompt = `Restructure this full Indonesian ASMR roleplay script (M4F, Dio Vesper) into VScript's 5 canonical phases.
 
-${v3Canon(loreRules)}
-
-PREMISE IDEA: ${seed}
-Pillar: ${asString(pillar, '(none)')}
-Pronoun register: ${register}${v3PronounRule(register) ? ` (${v3PronounRule(register).guide})` : ''}
-Scene setting: ${asString(sceneSetting, '(none)')}
-Extra notes from the creator: ${asString(customNotes, '(none)')}
-${continuity ? `\n${continuity}\n` : ''}
 Return JSON exactly in this shape:
 {
-  "premiseSummary": string,      // 2-4 sentences, Bahasa Indonesia. A cohesive summary of the episode premise.
-  "sfxKeywords": string[],       // 8-15 short Pixabay sound effect search terms, ENGLISH (for example "rain on window")
   "phases": [
-    { "key": "open_loop", "beatSummary": string },
-    { "key": "immersion", "beatSummary": string },
-    { "key": "re_hook",   "beatSummary": string },
-    { "key": "klimaks",   "beatSummary": string },
-    { "key": "outro",     "beatSummary": string }
+    { "key": "open_loop" | "immersion" | "re_hook" | "klimaks" | "outro",
+      "beatSummary": string,            // one short Bahasa Indonesia sentence
+      "lines": [ { "register": "WHISPER" | "SOFT" | "NORMAL" | "INTENSE", "cue": string, "pauseSeconds": number, "dialog": string } ] }
   ]
 }
 
-Rules:
-- beatSummary: 2-3 sentences of Bahasa Indonesia describing what happens and what the listener feels in that phase. A plan, not dialogue.
-- The 5 phases must flow as one story: open_loop hooks, immersion deepens, re_hook renews curiosity, klimaks releases the emotion, outro lands gently.
-- ${V3_PHASE_HINTS.open_loop}
-${continuity ? '- Continue naturally from the series continuity above; reuse established facts, never contradict them.\n' : ''}- Respect the character canon. No earrings or piercings, no singing by Dio.`;
+PHASES, in this exact order, all 5 present:
+- open_loop: the first 10-second hook (about 20-30 spoken words). A question, tension or unfinished promise.
+- immersion: setup and sensory comfort.
+- re_hook: mid-script emotional or proximity shift.
+- klimaks: peak emotional payoff.
+- outro: aftercare and a callback that closes the opening loop.
 
-  const g = await v3Generate(options, { prompt, temperature: 0.85 });
-  const ai = g.json || {};
-  const list = Array.isArray(ai.phases) ? ai.phases : [];
+LINE RULES:
+- "dialog" holds ONLY spoken words: 1-2 natural sentences per line, teleprompter-ready. Never put [tags] inside dialog.
+- Keep EVERY spoken word of the original, in the original order. Only split, never summarize, paraphrase, translate or drop text.
+- "cue": sound effects as "SFX: short description", e.g. "SFX: hujan tipis". Several cues: "[SFX: a] [SFX: b]". Empty string if none.
+- "pauseSeconds": silence AFTER the line, from [PAUSE Xs] tags in the original. 0 if none.
+- "register" from tags like [WHISPER - 105 WPM] (105), [SOFT - 125 WPM], [NORMAL - 145 WPM], [INTENSE - 160 WPM]. A register stays active until the next tag. Default SOFT. If the script has no tags, choose by the emotional moment.
+- If the script already has phase headings, follow them.
 
-  const phases = PHASE_DEFINITIONS.map((def) => {
-    const hit = list.find((p) => p?.key === def.key) || list[def.order - 1];
-    const beatSummary = asString(hit?.beatSummary);
-    if (!beatSummary) throw new Error(`AI blueprint is missing the "${def.key}" phase. Try again.`);
-    return { key: def.key, title: def.title, beatSummary };
-  });
+CANON (never contradict, never add):
+${buildLorePromptContext()}
 
-  return {
-    premiseSummary: asString(ai.premiseSummary),
-    sfxKeywords: normalizeSfxKeywords(ai.sfxKeywords),
-    phases,
-    ...v3Meta(g),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 2. Single phase expansion
-// ---------------------------------------------------------------------------
-
-const v3LineToText = (l) => {
-  if (typeof l === 'string') return l.trim();
-  const cue = asString(l?.cue);
-  return [cue && `[${cue}]`, asString(l?.dialog ?? l?.text)].filter(Boolean).join(' ');
-};
-
-function v3CleanLines(raw) {
-  const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.lines) ? raw.lines : [];
-  const lines = arr
-    .map((l) => {
-      const dialog = v3SanitizeDialog(typeof l === 'string' ? l : l?.dialog ?? l?.text);
-      if (!dialog) return null;
-      const reg = String(l?.register || '').trim().toUpperCase();
-      return normalizePhaseLine({
-        register: V3_REGISTER_KEYS.includes(reg) ? reg : 'SOFT',
-        cue: String(l?.cue ?? '').replace(/[\[\]]/g, '').trim(),
-        pauseSeconds: clamp(Number(l?.pauseSeconds) || 0, 0, 8),
-        dialog,
-      });
-    })
-    .filter(Boolean);
-  if (!lines.length) throw new Error('AI returned no dialogue lines. Try again.');
-  return lines;
-}
-
-function v3FindViolations(lines, register) {
-  const rule = v3PronounRule(register);
-  const leakRe = rule ? v3Word(rule.banned, 'giu') : null;
-  const problems = [];
-  lines.forEach((l, i) => {
-    const n = i + 1;
-    const spoken = spokenOnly(l.dialog);
-    const full = `${l.cue} ${l.dialog}`;
-    const cliches = [...new Set((spoken.match(V3_CLICHE_RE) || []).map((w) => w.toLowerCase()))];
-    if (cliches.length) problems.push(`line ${n} uses poetic cliche(s): ${cliches.join(', ')}`);
-    const leaks = leakRe ? [...new Set((spoken.match(leakRe) || []).map((w) => w.toLowerCase()))] : [];
-    if (leaks.length) problems.push(`line ${n} leaks pronoun(s) outside "${register}": ${leaks.join(', ')}`);
-    if (V3_EARRING_RE.test(full.replace(V3_NEGATED_EARRING_RE, ' '))) problems.push(`line ${n} mentions earrings or piercings`);
-    if (V3_SINGING_RE.test(full) && !V3_SINGING_REFUSAL_RE.test(full)) problems.push(`line ${n} has Dio singing`);
-  });
-  return problems;
-}
-
-/**
- * Expands ONE phase into 16-19 spoken lines of Bahasa Indonesia.
- * previousPhaseSummary / previousPhaseLastLines let the dialogue continue naturally. When omitted they are taken
- * from the previous phase of `episode`. One automatic rewrite is attempted if the draft breaks a language or lore rule.
- * Returns { phaseKey, status: 'drafted', beatSummary, lines: [{ id, register, cue, pauseSeconds, dialog, ... }],
- *           lineCount, estimatedSeconds, warnings[], modelUsed, fellBack }.
- */
-export async function expandSinglePhase(
-  { episode, phaseKey, previousPhaseSummary = '', previousPhaseLastLines = [] } = {},
-  options = {}
-) {
-  const def = PHASE_DEFINITIONS.find((p) => p.key === phaseKey);
-  if (!def) throw new Error(`Unknown phase "${phaseKey}". Use one of: ${PHASE_DEFINITIONS.map((p) => p.key).join(', ')}.`);
-  if (!episode || typeof episode !== 'object') throw new Error('Episode is required.');
-
-  const phases = v3Phases(episode);
-  const idx = PHASE_DEFINITIONS.indexOf(def);
-  const mine = phases.find((p) => p.key === phaseKey);
-  const prev = idx > 0 ? phases.find((p) => p.key === PHASE_DEFINITIONS[idx - 1].key) : null;
-  const next = idx < PHASE_DEFINITIONS.length - 1 ? phases.find((p) => p.key === PHASE_DEFINITIONS[idx + 1].key) : null;
-
-  const beat = asString(mine?.beatSummary);
-  const prevSummary = asString(previousPhaseSummary) || asString(prev?.beatSummary);
-  let prevLines = (Array.isArray(previousPhaseLastLines) ? previousPhaseLastLines : []).map(v3LineToText).filter(Boolean);
-  if (!prevLines.length && prev?.lines?.length) prevLines = prev.lines.slice(-3).map(v3LineToText).filter(Boolean);
-  prevLines = prevLines.slice(-4);
-
-  const register = v3Register(episode);
-  const loreRules = options.loreRules ?? loadLoreRules();
-  const continuity = v3ContinuityBlock(options.continuityPreset ?? episode.continuityPresetId);
-  const [minL, maxL] = V3_PHASE_LINE_TARGET;
-
-  const basePrompt = `Write the full spoken dialogue of ONE phase of a voice-acted episode.
-
-${v3Canon(loreRules)}
-
-${v3EpisodeContext(episode)}
-${continuity ? `\n${continuity}\n` : ''}
-PHASE TO WRITE NOW: ${def.title} (${def.key}), phase ${def.order} of 5
-Beat for this phase: ${beat || '(none given: follow the episode beats above)'}
-Phase guidance: ${V3_PHASE_HINTS[phaseKey]}
-
-PRONOUN REGISTER: ${register}. ${v3PronounRule(register)?.guide || 'Use this pronoun pair consistently.'}
-
-${
-  idx === 0
-    ? 'This is the very first phase of the episode. There is nothing before it.'
-    : `WHAT CAME BEFORE (continue from here, do NOT repeat or summarize it):
-Previous phase summary: ${prevSummary || '(none)'}
-Last spoken lines of the previous phase:
-${prevLines.length ? prevLines.map((l) => `> ${l}`).join('\n') : '(none)'}
-Your first line must flow directly out of the last line above, as if the same take continues.`
-}
-${next?.beatSummary ? `\nWHAT COMES AFTER (do not do it yet, only leave room for it): ${next.beatSummary}` : ''}
-
-Return JSON exactly in this shape:
-{
-  "lines": [
-    { "register": "WHISPER" | "SOFT" | "NORMAL" | "INTENSE", "cue": string, "pauseSeconds": number, "dialog": string }
-  ]
-}
-
-Rules:
-- Exactly ${minL} to ${maxL} lines.
-- "dialog": 1-2 short spoken sentences, roughly 10-22 words. Pure spoken text: no brackets, no stage directions inside it.
-- "cue": a very short performance or sound direction, or "" when none. Either Bahasa Indonesia (for example "bisik, dekat telinga") or an English Pixabay-style SFX such as "SFX: rain on window". No square brackets.
-- "pauseSeconds": 0 to 4, silence after the line. Use longer pauses at emotional beats. Keep the whole phase to about 2.4-2.8 minutes of speaking time.
-- "register": WHISPER (softest, closest), SOFT (warm, default), NORMAL (conversational), INTENSE (urgent or emotional peak). Vary it with the emotion.
-- Never use the word "tidak": write "ga" or "ngga".
-- Never use: kalut, topang, sendu, merengkuh, nestapa, sembilu, pilu, aksara, larat.
-- Use only the pronoun register given. Never mix in other pronouns.
-- Do not summarize the story. Dio is speaking live to one listener ("kamu"), in the moment.
-- Honor the canon: no earrings or piercings mentioned or implied, Dio never sings (if asked, he refuses playfully).`;
-
-  let g = null;
-  let lines = [];
-  let problems = [];
-  let feedback = '';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    g = await v3Generate(options, { prompt: basePrompt + feedback, temperature: 0.85 });
-    lines = v3CleanLines(g.json);
-    problems = v3FindViolations(lines, register);
-    if (!problems.length) break;
-    feedback = `\n\nYOUR PREVIOUS DRAFT BROKE THE RULES. Rewrite the whole phase and fix every problem:\n${problems.map((p) => `- ${p}`).join('\n')}`;
+SCRIPT:
+${raw}`;
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.3, onStatus: options.onStatus });
+  const phases = normalizeAiPhases(g.json);
+  const original = rawSpokenWords(raw);
+  const kept = phasesSpokenWords(phases);
+  const coverage = original ? kept / original : 1;
+  if (!kept || coverage < MIN_COVERAGE) {
+    // Gemini cut text: never apply a shortened script. Use the exact local split instead.
+    return { phases: structureOffline(raw), coverage, shortened: true, ...meta(g) };
   }
-
-  const warnings = problems.map((p) => `Draft still has an issue: ${p}.`);
-  const [accMin, accMax] = V3_PHASE_LINE_ACCEPT;
-  if (lines.length < accMin || lines.length > accMax) {
-    warnings.push(`${def.title} has ${lines.length} lines (target ${accMin}-${accMax}).`);
-  }
-
-  return {
-    phaseKey,
-    status: 'drafted',
-    beatSummary: beat,
-    lines,
-    lineCount: lines.length,
-    estimatedSeconds: Math.round(lines.reduce((a, l) => a + v3LineSeconds(l), 0)),
-    warnings,
-    ...v3Meta(g),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 3. Step 2A: titles + standard file name
-// ---------------------------------------------------------------------------
-
-/**
- * Step 2A. Three A/B/C YouTube titles (Bahasa Indonesia, no quotation marks, no ending spoilers) and the standard
- * file name built from the first title.
- * Returns { fileName, titles[3], labels: ['A','B','C'], selectedTitleIndex: 0, isTitleLocked: false,
- *           step2A (ready to store), warnings[], modelUsed, fellBack }.
- */
-export async function generateTitlesAndFileName({ episode } = {}, options = {}) {
-  if (!episode || typeof episode !== 'object') throw new Error('Episode is required.');
-  const loreRules = options.loreRules ?? loadLoreRules();
-  const opening = (v3Phases(episode).find((p) => p.key === 'open_loop')?.lines || [])
-    .slice(0, 3)
-    .map((l) => spokenOnly(l.dialog))
-    .filter(Boolean)
-    .join(' ');
-
-  const prompt = `Write 3 high-CTR YouTube title options for a voice-acted Indonesian roleplay / ASMR episode.
-
-${v3Canon(loreRules)}
-
-${v3EpisodeContext(episode, { hideEnding: true })}
-Opening lines (what the viewer hears first): ${opening || '(none)'}
-
-Return JSON exactly in this shape:
-{ "titles": [ { "label": "A", "title": string }, { "label": "B", "title": string }, { "label": "C", "title": string } ] }
-
-Rules:
-- Natural Bahasa Indonesia, max 70 characters each, no clickbait lies.
-- A, B and C must use three different angles (for example: a curious "what happens" angle, an emotional feeling angle, a comfort / situation angle).
-- Absolutely NO quotation marks of any kind: no ", no ', no curly quotes. Do not quote a spoken line.
-- NO ending spoilers: never reveal the outcome, the reveal or how the story resolves. Tease the feeling or the situation only.
-- Match the pillar: "Boyfriend POV: Drama" promises tension; "Nemenin Kamu Tidur" promises comfort and sleep.
-- Bracket tags such as [Boyfriend POV] are allowed. Do not mention earrings, piercings or singing.`;
-
-  const g = await v3Generate(options, { prompt, temperature: 0.9 });
-  const raw = Array.isArray(g.json?.titles) ? g.json.titles : Array.isArray(g.json) ? g.json : [];
-  const titles = raw
-    .map((t) => v3StripQuotes(typeof t === 'string' ? t : t?.title ?? t?.text))
-    .filter(Boolean)
-    .slice(0, 3);
-  if (titles.length < 3) throw new Error(`AI returned ${titles.length} usable title(s) instead of 3. Try again.`);
-
-  const warnings = titles.flatMap((t, i) => (V3_SPOILER_RE.test(t) ? [`Title ${'ABC'[i]} may hint at the ending. Check it before locking.`] : []));
-  const fileName = buildStandardFileName(titles[0]);
-  const step2A = normalizeStep2A({ fileName, titles, selectedTitleIndex: 0, isTitleLocked: false });
-
-  return {
-    fileName,
-    titles: step2A.titles,
-    labels: ['A', 'B', 'C'],
-    selectedTitleIndex: 0,
-    isTitleLocked: false,
-    step2A,
-    warnings,
-    ...v3Meta(g),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 4. Step 2B: thumbnails + anime visual prompts
-// ---------------------------------------------------------------------------
-
-const V3_THUMB_CUES = [
-  { re: /dusty[\s-]*pink/i, add: 'slicked-back dusty pink hair' },
-  { re: /dark\b[^,.;]{0,25}\broots?\b/i, add: 'dark grown-out roots' },
-  { re: /ice[\s-]*blue/i, add: 'ice-blue eyes' },
-  { re: /silver[\s-]+chain/i, add: 'thin silver chain necklace' },
-  { re: /2d[\s-]*anime[\s-]*manhwa/i, add: '2D anime-manhwa illustration style' },
-  { re: /\bbright\b|\bwarm\b[^.,;]{0,15}\blight/i, add: 'bright warm lighting' },
-  { re: /\bno\s+earrings?\b/i, add: 'no earrings' },
-  { re: /\bno\s+(?:ear\s+)?piercings?\b|\bno\s+earrings?\s*(?:,|\/|&|and|or)\s*(?:ear\s+)?piercings?\b/i, add: 'no piercings' },
-];
-const V3_DOMESTIC_RE = /kost|rumah|indonesian\s+(?:home|house|bedroom|boarding|room)|ceiling\s+fan|tiled\s+floor|louver|batik|sarung|ubin|kipas/i;
-
-/** Guarantees Dio's canonical cues, bright/warm lighting, the negative constraints and the Indonesian setting. */
-function v3EnforceDioPrompt(prompt, sceneSetting) {
-  let out = String(prompt || '').trim().replace(/[.\s]+$/, '');
-  const add = [];
-  for (const c of V3_THUMB_CUES) if (!c.re.test(out)) add.push(c.add);
-  if (sceneSetting === 'Indonesian Domestic / Rumah / Kost' && !V3_DOMESTIC_RE.test(out)) {
-    add.push(`set in ${v3SceneVisual(sceneSetting)}`);
-  }
-  if (add.length) out = out ? `${out}, ${add.join(', ')}` : add.join(', ');
-  return out;
+  return { phases, coverage, shortened: false, ...meta(g) };
 }
 
 /**
- * Step 2B. Requires a locked title (Step 2A). Three thumbnail concepts (Variants A, B, C): topLayer, middleHook,
- * hotPinkWords, bottomLayer (Bahasa Indonesia) and an English animeVisualPrompt locked to the chosen title, the scene
- * setting, bright/warm lighting, Dio V.'s canonical features and "no earrings, no piercings".
- * Returns { lockedTitle, thumbnails[3], step2B (ready to store), modelUsed, fellBack }.
+ * Full pasted script -> { phases: [{ key, beatSummary, lines: [{ register, cue, pauseSeconds, dialog }] }] x5,
+ * coverage, shortened, offline, modelUsed, fellBack, error? }.
+ * Never returns fewer spoken words than the input (shortened AI output is replaced by the local split).
  */
-export async function generateThumbnailsAndPrompts({ episode } = {}, options = {}) {
-  if (!episode?.releasePackage?.step2A?.isTitleLocked) throw new Error('Lock a title in Step 2A before generating thumbnails.');
-
-  const lockedTitle = v3LockedOrWorkingTitle(episode);
-  const sceneSetting = asString(episode.sceneSetting);
-  const loreRules = options.loreRules ?? loadLoreRules();
-
-  const prompt = `Design 3 YouTube thumbnail concepts (Variants A, B, C) for one locked episode title.
-
-${v3Canon(loreRules)}
-
-LOCKED TITLE: ${lockedTitle}
-${v3EpisodeContext(episode, { hideEnding: true })}
-Scene setting visuals: ${v3SceneVisual(sceneSetting)}
-
-Return JSON exactly in this shape:
-{
-  "thumbnails": [
-    {
-      "topLayer": string,            // small eyebrow text, Bahasa Indonesia, max 5 words (genre / POV)
-      "middleHook": string,          // big bold hook, Bahasa Indonesia, max 6 words, matches the locked title's promise
-      "hotPinkWords": string[],      // 1-3 words copied exactly from middleHook, to be highlighted hot pink
-      "bottomLayer": string,         // mood sub-tag, Bahasa Indonesia, max 6 words
-      "animeVisualPrompt": string    // ENGLISH, one detailed paragraph for an image generator
-    }
-  ]  // exactly 3 items: A, B, C, each with a clearly different composition
-}
-
-animeVisualPrompt rules:
-- Style: 2D anime-manhwa illustration. Bright, warm lighting (soft warm light, never dark or gloomy).
-- Always describe Dio V. with: ${CANONICAL_DIO_PROFILE.imagePrompt}.
-- Set the scene in: ${v3SceneVisual(sceneSetting)}.
-- Express the locked title's emotion and situation. Do not show the story's ending.
-- End with these exact negative constraints: "no earrings, no piercings".
-- A = emotional close-up, B = wider scene with a story moment, C = intimate POV-style framing.
-- Never show Dio singing or holding a microphone.
-- Text layers must NOT contain quotation marks.`;
-
-  const g = await v3Generate(options, { prompt, temperature: 0.9 });
-  const raw = Array.isArray(g.json?.thumbnails) ? g.json.thumbnails : Array.isArray(g.json) ? g.json : [];
-  if (raw.length < 3) throw new Error(`AI returned ${raw.length} thumbnail concept(s) instead of 3. Try again.`);
-
-  const thumbnails = raw.slice(0, 3).map((t, i) => {
-    const middleHook = v3StripQuotes(t?.middleHook);
-    const pinkPool = splitList(t?.hotPinkWords, 10).map(v3StripQuotes);
-    let hotPinkWords = pinkPool.filter((w) => w && middleHook.toLowerCase().includes(w.toLowerCase()));
-    if (!hotPinkWords.length && middleHook) hotPinkWords = [middleHook.split(/\s+/).slice(-1)[0]];
-    return normalizeReleaseThumbnail(
-      {
-        topLayer: v3StripQuotes(t?.topLayer),
-        middleHook,
-        hotPinkWords,
-        bottomLayer: v3StripQuotes(t?.bottomLayer),
-        animeVisualPrompt: v3EnforceDioPrompt(t?.animeVisualPrompt, sceneSetting),
-      },
-      i
-    );
-  });
-
-  return { lockedTitle, thumbnails, step2B: { thumbnails }, ...v3Meta(g) };
+export async function structureFullScript(rawScript, options = {}) {
+  const raw = String(rawScript || '').trim();
+  if (!raw) throw new Error('Script is empty.');
+  return runOrFallback(
+    options,
+    (apiKey) => structureOnline(apiKey, raw, options),
+    () => ({ phases: structureOffline(raw), coverage: 1, shortened: false })
+  );
 }
 
 // ---------------------------------------------------------------------------
-// 5. Steps 3, 4, 5: Notion, YouTube description, premiere post
+// Proactive lore discovery
 // ---------------------------------------------------------------------------
 
-const V3_DEFAULT_CHAPTERS = ['Pembuka', 'Mulai Tenang', 'Satu Pertanyaan', 'Puncaknya', 'Penutup'];
-
-function v3BuildTimestamps(episode, chapterTitles) {
-  let cursor = 0;
-  const rows = [];
-  v3Phases(episode).forEach((phase, i) => {
-    const lines = (phase.lines || []).filter((l) => !(l.kind === 'expansion' && l.isEnabled === false));
-    if (!lines.length) return;
-    rows.push(`${v3FormatClock(cursor)} ${chapterTitles[i] || V3_DEFAULT_CHAPTERS[i] || phase.title}`);
-    cursor += lines.reduce((a, l) => a + v3LineSeconds(l), 0);
-  });
-  return rows.length >= 3 ? rows.join('\n') : '';
-}
+const MAX_SCAN_CHARS = 60000;
 
 /**
- * Steps 3, 4 and 5 in one call.
- *   step3Notion      the 6 Notion properties (Bahasa Indonesia)
- *   step4Description the 7 description blocks: openingQuote, synopsis, headphoneNote, timestamps (computed from the
- *                    script runtime, never guessed), socialLinks (kept from the episode, never invented),
- *                    contentType + the fixed "100% human voice acting" disclaimer, hashtags
- *   step5Community   lowercase personal premierePost (existing savedReplies are kept)
- * Returns { step3Notion, step4Description, step5Community, modelUsed, fellBack }, all ready to store.
+ * Scans pasted text (script, notes, stream or chat transcript) for NEW Dio / world facts.
+ * Returns { candidates: [{ id, text, category, source }], offline, modelUsed, fellBack, error? }.
+ * Needs a Gemini key: offline returns no candidates. Facts already in core or discovered lore are dropped.
  */
-export async function generateFullReleaseAssets({ episode } = {}, options = {}) {
-  if (!episode || typeof episode !== 'object') throw new Error('Episode is required.');
-  const loreRules = options.loreRules ?? loadLoreRules();
-  const title = v3LockedOrWorkingTitle(episode);
-  const digest = v3ScriptDigest(episode);
-  const existing = episode.releasePackage || {};
+export async function scanLoreCandidates(text, options = {}) {
+  const raw = String(text || '').trim().slice(0, MAX_SCAN_CHARS);
+  if (!raw) return { candidates: [], offline: true, modelUsed: null, fellBack: false };
+  return runOrFallback(
+    options,
+    async (apiKey) => {
+      const discovered = loadDiscoveredLore();
+      const prompt = `Read the text below (script, brainstorm notes, or livestream/chat transcript) and find NEW lore about Dio Vesper or his world: character traits, habits, preferences, backstory, relationships, appearance details, or world rules. Include facts that were stated on purpose and ones that slipped out by accident.
 
-  const prompt = `Write the release assets (Notion properties, YouTube description parts, premiere community post) for a voice-acted Indonesian roleplay / ASMR episode on the channel @diovesper.
+Skip: plot events that only matter to this one story, generic romance wording, and anything already covered by the KNOWN LORE below (same meaning counts as covered).
 
-${v3Canon(loreRules)}
+Return JSON exactly: { "candidates": [ { "text": string, "category": ${LORE_CATEGORIES.map((c) => `"${c}"`).join(' | ')}, "source": string } ] }
+- "text": ONE short Bahasa Indonesia sentence stated as a fact, e.g. "Dio selalu ngopi hitam tanpa gula."
+- "source": the exact excerpt from the text that shows it, max 200 characters, copied verbatim.
+- At most 8 candidates. Return { "candidates": [] } if nothing new.
 
-TITLE: ${title || '(none)'}
-${v3EpisodeContext(episode)}
-SFX keywords used (English): ${(episode.sfxKeywords || []).join(', ') || '(none)'}
+KNOWN LORE:
+${buildLorePromptContext(discovered)}
 
-SCRIPT EXCERPTS (spoken text):
-${digest || '(no script yet: rely on the beat summaries)'}
-
-Return JSON exactly in this shape:
-{
-  "step3Notion": {
-    "video": string,         // working video name
-    "bRollIdeas": string,    // 3-5 visual B-roll ideas, one per line
-    "cta": string,           // one short call to action
-    "hook": string,          // the opening hook line
-    "mainPoints": string,    // 3-6 main story points, one per line starting with "- "
-    "scriptStatus": "Draft"
-  },
-  "step4Description": {
-    "openingQuote": string,  // ONE compelling line spoken by Dio, taken word for word from the script when possible, no quotation marks
-    "synopsis": string,      // 2-3 sentences for viewers. Do not reveal the ending.
-    "headphoneNote": string, // one casual sentence starting with "Pakai headphone atau earphone", tailored to this episode's audio
-    "contentType": string,   // 3-5 items separated by commas, for example "Roleplay ASMR (fiksi audio), Boyfriend POV, Comfort Story"
-    "hashtags": string[],    // 8-12 hashtags, each starting with #, no spaces inside
-    "chapterTitles": string[] // exactly 5 short chapter titles, one per phase in order: open_loop, immersion, re_hook, klimaks, outro. They must not spoil the ending.
-  },
-  "step5Community": {
-    "premierePost": string   // premiere announcement for the community tab
-  }
-}
-
-premierePost rules:
-- STRICTLY lowercase, no capital letters at all. Casual, warm, in Dio's voice.
-- Talk to ONE person: address the listener personally with "kamu". Never "guys", "kalian", "bro", "cuy" or "gaes".
-- 2-4 short sentences, no links, no spoilers, at most one emoji.
-Notion and description text: natural Bahasa Indonesia. Respect the canon (no earrings or piercings, Dio never sings).`;
-
-  const g = await v3Generate(options, { prompt, temperature: 0.8 });
-  const ai = g.json || {};
-  const n3 = ai.step3Notion || {};
-  const d4 = ai.step4Description || {};
-  const c5 = ai.step5Community || {};
-
-  const step3Notion = normalizeNotionProps({
-    video: asString(n3.video, title),
-    bRollIdeas: Array.isArray(n3.bRollIdeas) ? n3.bRollIdeas.join('\n') : n3.bRollIdeas,
-    cta: n3.cta,
-    hook: n3.hook,
-    mainPoints: Array.isArray(n3.mainPoints) ? n3.mainPoints.join('\n') : n3.mainPoints,
-    scriptStatus: asString(n3.scriptStatus, 'Draft'),
-  });
-
-  const headphone = asString(d4.headphoneNote);
-  const step4Description = normalizeStep4Description({
-    openingQuote: stripQuotes(asString(d4.openingQuote)),
-    synopsis: asString(d4.synopsis),
-    headphoneNote: /^pakai (headphone|earphone)/i.test(headphone) ? headphone : DEFAULT_HEADPHONE_NOTE,
-    timestamps: v3BuildTimestamps(episode, Array.isArray(d4.chapterTitles) ? d4.chapterTitles.map(v3StripQuotes) : []),
-    socialLinks: existing.step4Description?.socialLinks || '',
-    contentType: asString(d4.contentType, V3_DEFAULT_CONTENT_TYPE),
-    disclaimer: DEFAULT_DISCLAIMER, // always keeps "100% human voice acting"
-    hashtags: padHashtags(toHashtagList(d4.hashtags)).join(' '),
-  });
-
-  const premierePost = v3SanitizeCommunity(c5.premierePost);
-  if (!premierePost) throw new Error('AI returned an empty premiere post. Try again.');
-  const step5Community = normalizeStep5Community({
-    premierePost,
-    savedReplies: existing.step5Community?.savedReplies || [],
-  });
-
-  return { step3Notion, step4Description, step5Community, ...v3Meta(g) };
-}
-
-// ---------------------------------------------------------------------------
-// 6. In-character community reply
-// ---------------------------------------------------------------------------
-
-// Regular live stream supporters. Matched on the typed name or @handle, ignoring case, "@" and diacritics.
-const V3_SUPPORTERS = [
-  { name: 'Selena', handle: '@selinabhumi', keys: ['selena', 'selinabhumi'] },
-  { name: 'Eryn', handle: '@erynnaè', keys: ['eryn', 'erynnae'] },
-];
-const v3FoldName = (s) =>
-  String(s || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[@\s]/g, '');
-
-export const recognizeSupporter = (viewerName) => {
-  const key = v3FoldName(viewerName);
-  return key ? V3_SUPPORTERS.find((s) => s.keys.includes(key)) || null : null;
-};
-
-/**
- * A warm, lowercase, in-character reply from Dio V. to one YouTube comment. Always speaks to "kamu" (aku - kamu).
- * viewerName: free text or handle. Selena / @selinabhumi and Eryn / @erynnaè are recognized as regular live stream
- * supporters and greeted naturally.
- * Returns { reply, viewerName, recognizedSupporter: 'Selena' | 'Eryn' | null, modelUsed, fellBack }.
- */
-export async function generateInCharacterReply({ episode, commentText, viewerName = '' } = {}, options = {}) {
-  const comment = asString(commentText);
-  if (!comment) throw new Error('Comment text is empty.');
-  const loreRules = options.loreRules ?? loadLoreRules();
-  const supporter = recognizeSupporter(viewerName);
-  const who = asString(viewerName);
-
-  const prompt = `Write ONE reply from Dio V. to a YouTube comment on his episode.
-
-${v3Canon(loreRules)}
-
-EPISODE: ${asString(episode?.title, '(not specified)')}${episode?.pillar ? ` (${episode.pillar})` : ''}
-COMMENT${who ? ` from ${who}` : ''}:
-${comment.slice(0, 800)}
-${
-  supporter
-    ? `\nThis viewer is ${supporter.name} (${supporter.handle}), a regular supporter who joins his live streams. Greet her warmly and naturally by name, like someone he already knows and is happy to see again. Do not make a big deal of it and do not mention "live stream supporter" as a label.`
-    : ''
-}
-Return JSON exactly in this shape: { "reply": string }
-
-Rules:
-- Bahasa Indonesia, STRICTLY lowercase: no capital letters at all.
-- Pronouns: dio says "aku", the commenter is "kamu". Talk to this ONE person, personally and warmly.
-- Never use "guys", "kalian", "bro", "cuy" or "gaes". No crowd talk.
-- 1-3 short sentences. Real, gentle, a little playful when it fits. At most one emoji.
-- Never use "tidak" (say "ga" or "ngga") and none of: kalut, topang, sendu, merengkuh, nestapa, sembilu, pilu, aksara, larat.
-- Respond to what the comment actually says. If it asks Dio to sing, he playfully refuses. Never mention earrings or piercings. Reveal nothing about unreleased episodes. Do not state his age or location.`;
-
-  const g = await v3Generate(options, { prompt, temperature: 0.85 });
-  const reply = v3SanitizeCommunity(v3SanitizeDialog(asString(g.json?.reply ?? g.json)));
-  if (!reply) throw new Error('AI returned an empty reply. Try again.');
-
-  return { reply, viewerName: who, recognizedSupporter: supporter?.name || null, ...v3Meta(g) };
-}
-
-// ---------------------------------------------------------------------------
-// 7. Live stream deck
-// ---------------------------------------------------------------------------
-
-// Boundaries every deck must carry, added when the AI forgot them.
-const V3_REQUIRED_BOUNDARIES = [
-  { re: /24\s*desember/i, text: 'Ulang tahun Dio jatuh pada 24 Desember. Jangan ubah tanggal ini.' },
-  { re: /nyanyi/i, text: 'Jangan menyanyi walau diminta chat: Dio punya pantangan menyanyi. Tolak dengan santai.' },
-  { re: /\bIT\b|bidang\s+IT|dunia\s+IT/i, text: 'Pekerjaan Dio bukan di bidang IT. Kalau ditanya soal kerja, jawab santai tanpa detail dan jangan arahkan ke dunia IT.' },
-  { re: /usia|umur|lokasi|domisili|tinggal di/i, text: 'Jangan sebut usia atau lokasi tinggal Dio. Alihkan dengan santai kalau ada yang menanyakan.' },
-  { re: /anting|tindik/i, text: 'Jangan menyebut atau menunjukkan anting atau tindik: telinga Dio selalu polos.' },
-];
-const V3_PERSONAL_FACT_RE = /\b\d{2}\s*tahun\b|\bumur\b|\busia\b|tinggal di|domisili/i;
-
-/**
- * A normalized Live Stream Topic & Q&A Deck in Bahasa Indonesia.
- *   topicIdea:    what the stream is about (optional)
- *   mood:         the vibe, for example "santai", "hangat", "ngantuk" (optional)
- *   existingDeck: a deck to refresh; its id is kept and its good items are reused
- * Returns the deck from normalizeLiveStreamDeck (id, sessionTitle, casualTopics, chatPrompts, safeLoreBoundaries,
- * updatedAt) plus modelUsed and fellBack.
- */
-export async function generateLiveStreamDeck({ topicIdea = '', mood = '', existingDeck } = {}, options = {}) {
-  const loreRules = options.loreRules ?? loadLoreRules();
-  const old = existingDeck && typeof existingDeck === 'object' ? normalizeLiveStreamDeck(existingDeck) : null;
-  const oldBlock = old
-    ? `EXISTING DECK (refresh it: keep what is still good, replace what is weak, add fresh items):
-Title: ${old.sessionTitle || '(none)'}
-Topics: ${old.casualTopics.join(' | ') || '(none)'}
-Chat prompts: ${old.chatPrompts.join(' | ') || '(none)'}
-Boundaries: ${old.safeLoreBoundaries.join(' | ') || '(none)'}`
-    : '';
-
-  const prompt = `Prepare a live stream topic and Q&A deck for Dio V.'s casual YouTube live stream.
-
-${v3Canon(loreRules)}
-
-TOPIC IDEA: ${asString(topicIdea, '(open: casual hangout)')}
-MOOD: ${asString(mood, 'santai dan hangat')}
-${oldBlock}
-
-Return JSON exactly in this shape:
-{
-  "sessionTitle": string,          // short, warm live title in Bahasa Indonesia, no quotation marks
-  "casualTopics": string[],        // 6-8 relaxed talking points
-  "chatPrompts": string[],         // 5-7 lines Dio can say to get chat talking, or questions to ask chat
-  "safeLoreBoundaries": string[]   // 5-7 short rules Dio must keep so he never breaks canon live
-}
-
-Rules:
-- Everything in natural, casual Bahasa Indonesia.
-- Topics must be safe small talk: daily life, motor and night rides, comfort, music he likes listening to, snacks, sleep habits, story requests. Never reveal unreleased episode plots.
-- safeLoreBoundaries MUST cover: his birthday is 24 Desember; he does NOT work in IT (deflect work questions without details); his singing taboo (he always declines to sing); never mention his age or where he lives; his ears are always plain (no earrings or piercings).
-- casualTopics and chatPrompts must NOT contain his age or location.`;
-
-  const g = await v3Generate(options, { prompt, temperature: 0.9 });
-  const ai = g.json || {};
-  const strList = (v) => splitList(Array.isArray(v) ? v : String(v ?? '').split('\n'), 50).map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim()).filter(Boolean);
-
-  const boundaries = strList(ai.safeLoreBoundaries);
-  for (const req of V3_REQUIRED_BOUNDARIES) {
-    if (!boundaries.some((b) => req.re.test(b))) boundaries.push(req.text);
-  }
-
-  const deck = normalizeLiveStreamDeck({
-    ...(old || {}),
-    id: old?.id,
-    sessionTitle: v3StripQuotes(asString(ai.sessionTitle, old?.sessionTitle || '')),
-    casualTopics: strList(ai.casualTopics).filter((t) => !V3_PERSONAL_FACT_RE.test(t)),
-    chatPrompts: strList(ai.chatPrompts).filter((t) => !V3_PERSONAL_FACT_RE.test(t)),
-    safeLoreBoundaries: boundaries,
-    updatedAt: new Date().toISOString(),
-  });
-  if (!deck.casualTopics.length) throw new Error('AI returned no usable topics. Try again.');
-
-  return { ...deck, ...v3Meta(g) };
+TEXT:
+${raw}`;
+      const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.2, onStatus: options.onStatus });
+      const seen = [];
+      const candidates = [];
+      for (const c of Array.isArray(g.json?.candidates) ? g.json.candidates : []) {
+        const fact = asString(c?.text);
+        if (!fact || isKnownLore(fact, [...discovered, ...seen])) continue;
+        seen.push({ text: fact });
+        candidates.push({
+          id: `cand_${Date.now().toString(36)}_${candidates.length}`,
+          text: fact,
+          category: LORE_CATEGORIES.includes(c?.category) ? c.category : 'Habits',
+          source: asString(c?.source).slice(0, 300),
+        });
+        if (candidates.length >= 8) break;
+      }
+      return { candidates, ...meta(g) };
+    },
+    () => ({ candidates: [] })
+  );
 }

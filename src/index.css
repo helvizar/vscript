@@ -84,6 +84,11 @@ input[type='number'] {
   overflow: hidden;
 }
 
+/* Touch targets: at least 44px on touch screens (comfortable on mobile, no change with a mouse). */
+@media (pointer: coarse) {
+  .vs-touch { min-height: 2.75rem; }
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

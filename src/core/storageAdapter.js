@@ -143,6 +143,20 @@ export function resetLoreRules() {
 }
 
 // ---------------------------------------------------------------------------
+// Discovered lore (user-approved facts, Dio Vesper lore database)
+// ---------------------------------------------------------------------------
+// Stored as a raw array; loreStore.js normalizes it. Built-in Core Lore is code, never stored.
+
+export function loadDiscoveredLoreRaw() {
+  const raw = read(STORAGE_KEYS.discoveredLore, []);
+  return Array.isArray(raw) ? raw : [];
+}
+
+export function saveDiscoveredLoreRaw(list) {
+  write(STORAGE_KEYS.discoveredLore, Array.isArray(list) ? list : []);
+}
+
+// ---------------------------------------------------------------------------
 // Episodes
 // ---------------------------------------------------------------------------
 

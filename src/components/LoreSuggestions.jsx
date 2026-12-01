@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { LORE_CATEGORIES } from '../core/loreStore.js';
+
+// Proactive lore suggestions. One card per candidate: Masukin ke Lore / Edit Dulu / Abaikan.
+
+const BTN = 'vs-touch rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+
+function Candidate({ c, onSave, onDismiss }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(c.text);
+  const [category, setCategory] = useState(c.category);
+  const valid = text.trim().length > 0;
+
+  return (
+    <li className="rounded-lg border border-amber-500/30 bg-[#121215] p-4">
+      <p className="text-sm font-semibold text-amber-300">Bagian ini mau dimasukin jadi lore ga?</p>
+
+      {editing ? (
+        <div className="mt-3 space-y-3">
+          <div>
+            <label htmlFor={`lt-${c.id}`} className="mb-1 block text-xs font-medium text-zinc-400">Fakta lore</label>
+            <textarea id={`lt-${c.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={2} className="w-full resize-y rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm leading-relaxed text-zinc-100 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40" />
+          </div>
+          <div>
+            <label htmlFor={`lc-${c.id}`} className="mb-1 block text-xs font-medium text-zinc-400">Kategori</label>
+            <select id={`lc-${c.id}`} value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none">
+              {LORE_CATEGORIES.map((k) => (
+                <option key={k} value={k}>{k}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-start gap-2">
+          <span className="rounded-full border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs text-zinc-400">{c.category}</span>
+          <p className="min-w-0 flex-1 text-sm leading-relaxed text-zinc-100">{c.text}</p>
+        </div>
+      )}
+
+      {c.source && (
+        <blockquote className="mt-3 border-l-2 border-[#3f3f46] pl-3 text-xs italic leading-relaxed text-zinc-500">“{c.source}”</blockquote>
+      )}
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {editing ? (
+          <>
+            <button type="button" disabled={!valid} onClick={() => onSave(c, { text: text.trim(), category })} className={`${BTN} border-amber-500 bg-amber-500 text-zinc-950 hover:bg-amber-400`}>
+              Simpan ke Lore
+            </button>
+            <button type="button" onClick={() => { setEditing(false); setText(c.text); setCategory(c.category); }} className={`${BTN} border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600`}>
+              Batal
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={() => onSave(c, { text: c.text, category: c.category })} className={`${BTN} border-amber-500 bg-amber-500 text-zinc-950 hover:bg-amber-400`}>
+              Masukin ke Lore
+            </button>
+            <button type="button" onClick={() => setEditing(true)} className={`${BTN} border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600`}>
+              Edit Dulu
+            </button>
+            <button type="button" onClick={() => onDismiss(c.id)} className={`${BTN} border-transparent bg-transparent text-zinc-400 hover:text-zinc-200`}>
+              Abaikan
+            </button>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export default function LoreSuggestions({ candidates, onSave, onDismiss, onDismissAll }) {
+  if (!candidates.length) return null;
+  return (
+    <section id="lore-suggestions" aria-label="Lore baru terdeteksi" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold text-zinc-100">{candidates.length} lore baru terdeteksi</h2>
+        <button type="button" onClick={onDismissAll} className="ml-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+          Abaikan semua
+        </button>
+      </div>
+      <ul className="space-y-3">
+        {candidates.map((c) => (
+          <Candidate key={c.id} c={c} onSave={onSave} onDismiss={onDismiss} />
+        ))}
+      </ul>
+    </section>
+  );
+}

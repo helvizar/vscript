@@ -18,6 +18,7 @@ export const STORAGE_KEYS = Object.freeze({
   ytCache: 'vscript_yt_cache_v2',
   continuity: 'vscript_continuity_v2',
   liveStream: 'vscript_livestream_v2',
+  discoveredLore: 'vscript_lore_discovered_v1',
 });
 
 /** Episodes below this version are upgraded by migrateScriptSchema(). */

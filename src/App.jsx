@@ -1,323 +1,423 @@
-// VScript V3 (Batch 3C) - Studio shell: top mode switcher, live linter, 3-stage script workspace.
-// UI language: English. Creator content (scripts, beats, lore, titles) stays Bahasa Indonesia.
-// Persistence: every change goes through upsertEpisode (see commitEpisode). Text fields debounce 350 ms,
-// flush on blur and flush again on unmount, so nothing typed is lost.
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import TeleprompterModal from './components/TeleprompterModal.jsx'; // Recording Studio
-import ReleasePackagingPanel from './components/ReleasePackagingPanel.jsx';
-import LiveStreamDeckPanel from './components/LiveStreamDeckPanel.jsx';
+import IntegrationsModal from './components/IntegrationsModal.jsx';
 import AnalyticsPanel from './components/AnalyticsPanel.jsx';
+import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
+import FullScriptPastePanel from './components/FullScriptPastePanel.jsx';
+import LoreSuggestions from './components/LoreSuggestions.jsx';
+import LoreManagerModal from './components/LoreManagerModal.jsx';
+import './App.css';
 import {
-  CANONICAL_DIO_PROFILE,
-  DEFAULT_PRONOUN_REGISTER,
-  PLAYLIST_PILLARS,
-  PRONOUN_REGISTERS,
-  SCENE_SETTINGS,
-  V3_REGISTER_KEYS,
-  createContinuityPreset,
+  DEFAULT_ACT_TITLES,
+  EXPANSION_CATEGORIES,
+  SHORT_CUT_TARGET_SECONDS,
+  VOCAL_REGISTERS,
+  countWords,
   createEpisode,
-  createPhaseLine,
-  normalizeEpisode,
+  normalizeBlock,
+  selectPacket,
 } from './core/schema.js';
 import {
-  deleteContinuityPreset,
-  deleteEpisode,
-  loadContinuityPresets,
-  loadEpisodes,
-  loadLoreRules,
-  loadSettings,
-  saveContinuityPreset,
-  saveSettings,
-  upsertEpisode,
-} from './core/storageAdapter.js';
-import { auditEpisodeV3, V3_RUNTIME_RANGE_SECONDS } from './core/aiCoachEngine.js';
+  applyCut,
+  buildChapters,
+  calcRuntime,
+  formatDuration,
+  formatImpact,
+  isInCut,
+  planCut,
+  setBlockEnabled,
+} from './core/retentionEngine.js';
 import {
-  detectAndSaveBestModel,
-  expandSinglePhase,
-  fetchAvailableGeminiModels,
-  generatePhaseBlueprint,
+  analyzeReferenceImageAndGenerateThumbnailPackets,
+  architectScript,
+  generateDescriptionParts,
+  generateExpansionModules,
+  insertExpansions,
+  scanLoreCandidates,
+  structureFullScript,
 } from './core/geminiService.js';
+import { addDiscoveredLore } from './core/loreStore.js';
+import { applyPhasesToEpisode, checkScriptCompliance, phasesSpokenWords, rawSpokenWords, withPhaseTitles } from './core/scriptStructurer.js';
 import { applySopToEpisode, parseSopOutput } from './core/sopParser.js';
+import { isAuthenticated } from './core/youtubeService.js';
+import { deleteEpisode, loadEpisodes, loadLoreRules, loadSettings, saveEpisodes } from './core/storageAdapter.js';
 
-// ---------------------------------------------------------------------------
-// Styling tokens (dark studio: #09090b canvas, #121215 cards, amber + pink accents)
-// ---------------------------------------------------------------------------
+// UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
+// Dark Audio Workstation: canvas #09090b, cards #121215, borders #27272a, amber + emerald accents.
 
 const CARD = 'rounded-xl border border-[#27272a] bg-[#121215]';
 const INPUT =
   'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
   'focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40';
-const BTN =
-  'rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
+const BTN_GHOST =
+  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
   'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
-const BTN_SM =
-  'rounded-md border border-[#27272a] bg-[#09090b] px-2 py-1 text-xs font-medium text-zinc-300 transition-colors ' +
-  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-40';
+const BTN_SMALL =
+  'rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors ' +
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
 const BTN_AMBER =
   'rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 ' +
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_PINK =
-  'rounded-lg border border-[#f28da8]/50 bg-[#f28da8]/10 px-3 py-1.5 text-sm font-semibold text-[#f28da8] transition-colors ' +
-  'hover:bg-[#f28da8]/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f28da8]/60 disabled:cursor-not-allowed disabled:opacity-50';
-const TOAST = {
+
+const DOT_TONES = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-400', idle: 'bg-zinc-600' };
+const TOAST_TONES = {
   ok: 'border-emerald-500/40 text-emerald-300',
   warn: 'border-amber-500/40 text-amber-300',
   error: 'border-rose-500/40 text-rose-300',
 };
 
-const STAGES = [
-  { n: 1, title: 'Blueprint & Continuity' },
-  { n: 2, title: 'Phase-by-Phase Dialogue Editor' },
-  { n: 3, title: 'Release & Packaging' },
-];
-const MODES = [
-  { id: 'script', label: 'Script Studio' },
-  { id: 'live', label: 'Live Stream Deck' },
-  { id: 'analytics', label: 'Analytics' },
-];
-const PALETTE = [
-  { label: '[PAUSE 1s]', text: '[PAUSE 1s]', back: 0 },
-  { label: '[PAUSE 2s]', text: '[PAUSE 2s]', back: 0 },
-  { label: '[PAUSE 3s]', text: '[PAUSE 3s]', back: 0 },
-  { label: '[SFX: ]', text: '[SFX: ]', back: 1 },
-];
-const DEFAULT_MODEL = 'models/gemini-2.5-flash';
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-const pad = (n) => String(n).padStart(2, '0');
-const fmt = (sec) => {
-  const t = Math.max(0, Math.round(Number(sec) || 0));
-  return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
-};
-const label = (ep) => `${ep.title || 'Untitled episode'}${ep.pillar ? ` (${ep.pillar})` : ''}`;
+const Dot = ({ tone }) => <span className={`h-2 w-2 shrink-0 rounded-full ${DOT_TONES[tone]}`} aria-hidden="true" />;
 
-function initEpisodes() {
-  let list = [];
-  try {
-    list = loadEpisodes().map(normalizeEpisode);
-  } catch {
-    list = [];
+const segmentCls = (active) =>
+  `px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-40 ${
+    active ? 'bg-amber-500 text-zinc-950' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'
+  }`;
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+const withBlocks = (episode, blocks) => ({ ...episode, blocks, chapters: buildChapters(blocks) });
+
+// Title and thumbnail edits also go to the active A/B packet, so switching options never loses them.
+function withPackaging(episode, { title, thumbnail }) {
+  const next = { ...episode };
+  if (title !== undefined) next.title = title;
+  if (thumbnail) next.thumbnail = { ...episode.thumbnail, ...thumbnail };
+  if (episode.abPackets.length) {
+    next.abPackets = episode.abPackets.map((p, i) =>
+      i === episode.activePacketIndex ? { ...p, ...(title !== undefined ? { youtubeTitle: title } : {}), ...(thumbnail || {}) } : p
+    );
   }
-  if (!list.length) {
-    const fresh = createEpisode({});
-    try {
-      list = [upsertEpisode(fresh)];
-    } catch {
-      list = [fresh];
-    }
-  }
-  return list;
+  return next;
 }
 
-/** Human reference for a lint issue: phase and line number, title/thumbnail letter, or release item. */
-function issueRef(issue, ep) {
-  const id = issue.lineId || '';
-  if (id.startsWith('title-')) return `Title ${id.slice(6)}`;
-  if (id.startsWith('thumb-')) return `Thumbnail ${id.slice(6)}`;
-  if (id === 'premierePost') return 'Premiere post';
-  for (const p of ep.phases) {
-    const i = p.lines.findIndex((l) => l.id === id);
-    if (i >= 0) return `${p.title}, line ${i + 1}`;
-  }
-  if (ep.releasePackage.step5Community.savedReplies.some((r) => r.id === id)) return 'Saved reply';
-  const phase = ep.phases.find((p) => p.key === issue.phaseKey);
-  return phase ? phase.title : '';
+// cur/incoming objects of strings. onlyEmpty keeps what is already there.
+const mergeObj = (cur, incoming, onlyEmpty) =>
+  Object.fromEntries(Object.keys(cur).map((k) => [k, onlyEmpty ? cur[k] || incoming[k] || '' : incoming[k] || cur[k]]));
+
+// Merges AI packaging into an episode. Offline results (no key or failed request) only fill empty fields,
+// so basic placeholder text never overwrites what the user wrote. The description is only filled when empty:
+// the standard description has its own generator.
+function applySeo(episode, r) {
+  const fill = r.offline;
+  const pick = (cur, incoming) => (fill ? cur || incoming : incoming || cur);
+  const tags = fill ? (episode.tags.length ? episode.tags : r.tags) : r.tags.length ? r.tags : episode.tags;
+
+  let next = withPackaging(episode, {
+    title: pick(episode.title, r.title),
+    thumbnail: {
+      topTag: pick(episode.thumbnail.topTag, r.thumbnail.topTag),
+      mainHook: pick(episode.thumbnail.mainHook, r.thumbnail.mainHook),
+      bottomTag: pick(episode.thumbnail.bottomTag, r.thumbnail.bottomTag),
+    },
+  });
+  next = {
+    ...next,
+    description: episode.description || r.description,
+    hashtags: pick(episode.hashtags, r.hashtags),
+    tags,
+    seoTags: tags.join(', '),
+    notionProps: mergeObj(episode.notionProps, r.notionProps, fill),
+    shortsCut: mergeObj(episode.shortsCut, r.shortsCut, fill),
+    sfxKeywords: fill ? (episode.sfxKeywords.length ? episode.sfxKeywords : r.sfxKeywords) : r.sfxKeywords.length ? r.sfxKeywords : episode.sfxKeywords,
+  };
+  return next;
+}
+
+const actTitleOf = (blocks, act) => blocks.find((b) => b.act === act && b.actTitle)?.actTitle || DEFAULT_ACT_TITLES[act - 1];
+
+// ----- @diovesper description standard -----
+
+const SOCIAL_BLOCK = [
+  '📱 CONNECT WITH ME:',
+  'Channel: @diovesper',
+  'TikTok: https://www.tiktok.com/@diovesper',
+  'X / Twitter: https://x.com/diovesper',
+].join('\n');
+
+const DISCLAIMER =
+  '⚠️ DISCLAIMER: Video ini adalah karya fiksi audio roleplay / ASMR untuk tujuan hiburan dan relaksasi. Seluruh karakter dan alur cerita dikemas secara artistik.';
+
+// Timestamps come only from active blocks: Core, plus expansions that are switched ON.
+function chapterLines(blocks) {
+  const chapters = buildChapters(blocks);
+  if (!chapters.length) return ['00:00 Pembukaan'];
+  return chapters.map((c) => `${c.time} ${c.title.replace(/^Act (\d)$/, 'Babak $1')}`);
+}
+
+function buildDescription(parts, blocks) {
+  return [
+    `"${parts.openingQuote}"`,
+    parts.synopsis,
+    `🎧 Rekomendasi: ${parts.recommendation}`,
+    ['📌 TIMESTAMPS / CHAPTERS:', ...chapterLines(blocks)].join('\n'),
+    SOCIAL_BLOCK,
+    `Content Type: ${parts.contentType}`,
+    DISCLAIMER,
+    parts.hashtags.join(' '),
+  ].join('\n\n');
+}
+
+const TIMESTAMP_BLOCK = /(📌 TIMESTAMPS \/ CHAPTERS:\n)[\s\S]*?(\n\n📱 CONNECT WITH ME:)/;
+
+// Rewrites only the timestamp block of an existing description. Returns null if the block is not there.
+function refreshTimestamps(description, blocks) {
+  if (!TIMESTAMP_BLOCK.test(description)) return null;
+  return description.replace(TIMESTAMP_BLOCK, (_, head, tail) => head + chapterLines(blocks).join('\n') + tail);
 }
 
 // ---------------------------------------------------------------------------
-// Small shared components
+// Small UI pieces
 // ---------------------------------------------------------------------------
 
-function Modal({ title, subtitle, onClose, children, footer, wide }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+function useCopy(notify) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  const copy = useCallback(
+    async (value) => {
+      try {
+        await navigator.clipboard.writeText(String(value));
+        setCopied(true);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(false), 1500);
+      } catch {
+        notify('error', 'Could not copy. Select the text and copy it by hand.');
+      }
+    },
+    [notify]
+  );
+  return [copied, copy];
+}
+
+function CopyButton({ value, label = 'Copy', notify }) {
+  const [copied, copy] = useCopy(notify);
+  const empty = !value || !String(value).trim();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl ${wide ? 'max-w-3xl' : 'max-w-xl'}`}>
-        <header className="flex items-start justify-between gap-4 border-b border-[#27272a] px-6 py-4">
-          <div>
-            <h2 className="text-lg font-semibold text-zinc-100">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>}
-          </div>
-          <button type="button" onClick={onClose} className={BTN}>Close</button>
-        </header>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#27272a] px-6 py-4">{footer}</footer>}
+    <button type="button" onClick={() => copy(value)} disabled={empty} className={BTN_SMALL}>
+      {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
+// A labelled box with its text and a 1-click Copy button.
+function CopyBox({ label, value, notify, hint, mono = false }) {
+  const empty = !value || !String(value).trim();
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-zinc-200">{label}</span>
+        <CopyButton value={value} notify={notify} />
       </div>
+      <pre
+        className={`mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#27272a] bg-[#09090b] p-3 ${
+          mono ? 'font-mono text-xs' : 'font-sans text-sm'
+        } ${empty ? 'text-zinc-600' : 'text-zinc-300'}`}
+      >
+        {empty ? 'Empty' : value}
+      </pre>
+      {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
     </div>
   );
 }
 
-function Field({ label: text, hint, children }) {
+// Which model wrote an AI result. `Offline` when no model answered; `Fallback` when another model stepped in.
+function ModelBadge({ modelUsed, fellBack }) {
+  const base = 'rounded border px-1.5 py-0.5 text-xs';
+  if (!modelUsed) return <span className={`${base} border-zinc-700 text-zinc-400`}>Offline</span>;
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-zinc-400">{text}</span>
-      {children}
-      {hint && <span className="mt-1 block text-[11px] text-zinc-600">{hint}</span>}
-    </label>
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`${base} border-[#27272a] text-zinc-500`}>Model: {modelUsed.replace('models/', '')}</span>
+      {fellBack && <span className={`${base} border-amber-500/30 text-amber-400`}>Fallback</span>}
+    </span>
   );
 }
 
-/**
- * Text field that edits a local draft and commits 350 ms after the last keystroke, on blur and on unmount.
- * `registry` + `insertKey` let the Cue & Pause Palette insert text at this field's caret.
- */
-function DraftText({ value, onCommit, multiline, rows = 3, className = '', placeholder, ariaLabel, onFocus, insertKey, registry, inputMode, delay = 350 }) {
-  const [draft, setDraft] = useState(value ?? '');
-  const elRef = useRef(null);
-  const timer = useRef(null);
-  const committed = useRef(value ?? '');
-  const live = useRef({ draft: value ?? '', onCommit });
-  live.current.onCommit = onCommit;
-
-  useEffect(() => {
-    const v = value ?? '';
-    if (v !== committed.current) {
-      committed.current = v;
-      live.current.draft = v;
-      setDraft(v);
-    }
-  }, [value]);
-
-  const flush = (text) => {
-    clearTimeout(timer.current);
-    timer.current = null;
-    if (text === committed.current) return;
-    committed.current = text;
-    live.current.onCommit(text);
-  };
-
-  useEffect(
-    () => () => {
-      if (timer.current) flush(live.current.draft);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+function Switch({ checked, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+        checked ? 'border-emerald-500 bg-emerald-500' : 'border-[#3f3f46] bg-[#27272a]'
+      }`}
+    >
+      <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+    </button>
   );
-
-  const insert = (text, back = 0) => {
-    const el = elRef.current;
-    const cur = el ? el.value : live.current.draft;
-    const s = el?.selectionStart ?? cur.length;
-    const e = el?.selectionEnd ?? s;
-    const before = cur.slice(0, s);
-    const sep = before && !/\s$/.test(before) ? ' ' : '';
-    const next = before + sep + text + cur.slice(e);
-    const pos = before.length + sep.length + text.length - back;
-    live.current.draft = next;
-    setDraft(next);
-    flush(next);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(pos, pos);
-    });
-  };
-
-  useEffect(() => {
-    if (!registry || !insertKey) return undefined;
-    registry.current[insertKey] = insert;
-    return () => {
-      if (registry.current[insertKey] === insert) delete registry.current[insertKey];
-    };
-  });
-
-  const props = {
-    ref: elRef,
-    value: draft,
-    placeholder,
-    inputMode,
-    'aria-label': ariaLabel,
-    className,
-    onFocus,
-    onChange: (e) => {
-      const v = e.target.value;
-      live.current.draft = v;
-      setDraft(v);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => flush(v), delay);
-    },
-    onBlur: () => flush(live.current.draft),
-  };
-  return multiline ? <textarea rows={rows} {...props} /> : <input type="text" {...props} />;
 }
 
-// ---------------------------------------------------------------------------
-// Live linter badge + popover
-// ---------------------------------------------------------------------------
-
-function LinterBadge({ lint, episode, open, onToggle, onJump }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => ref.current && !ref.current.contains(e.target) && onToggle(false);
-    const onKey = (e) => e.key === 'Escape' && onToggle(false);
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, onToggle]);
-
-  const issues = lint?.issues || [];
-  const errors = issues.filter((i) => i.severity === 'error').length;
-  const warnings = issues.length - errors;
-  const secs = lint?.estimatedSeconds || 0;
-  const [lo, hi] = V3_RUNTIME_RANGE_SECONDS;
-  const inRange = secs >= lo && secs <= hi;
-  const pill = !issues.length
-    ? { cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300', text: '0 Issues' }
-    : errors
-      ? { cls: 'border-rose-500/40 bg-rose-500/10 text-rose-300', text: `${errors} ${errors === 1 ? 'Error' : 'Errors'}${warnings ? `, ${warnings} Warn` : ''}` }
-      : { cls: 'border-amber-500/40 bg-amber-500/10 text-amber-300', text: `${warnings} ${warnings === 1 ? 'Warning' : 'Warnings'}` };
-
+// Preset moods plus any custom mood. WPM and color are never asked for: they follow the mood.
+function RegisterSelect({ block, onChange }) {
+  const names = Object.keys(VOCAL_REGISTERS);
+  const isCustom = !names.includes(block.register);
+  const handle = (e) => {
+    if (e.target.value !== '__custom') return onChange(e.target.value);
+    const name = window.prompt('Name your custom mood. WPM and color are set automatically.');
+    if (name && name.trim()) onChange(name.trim());
+    return undefined;
+  };
   return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => onToggle(!open)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        className="flex items-center gap-2 rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm shadow-lg shadow-black/40 hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+    <div className="flex items-center gap-2">
+      <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: block.hex }} aria-hidden="true" />
+      <select
+        value={block.register}
+        onChange={handle}
+        aria-label="Vocal register"
+        className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
       >
-        <span className={`font-mono font-semibold ${secs === 0 ? 'text-zinc-500' : inRange ? 'text-emerald-300' : 'text-amber-300'}`}>{fmt(secs)}</span>
-        <span className="hidden text-xs text-zinc-500 xl:inline">/ {fmt(lo)}–{fmt(hi)}</span>
-        <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${pill.cls}`}>{pill.text}</span>
-      </button>
+        {names.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+        {isCustom && <option value={block.register}>{block.register} (custom)</option>}
+        <option value="__custom">Custom mood...</option>
+      </select>
+      <span className="text-xs tabular-nums text-zinc-500">{block.wpm} WPM</span>
+    </div>
+  );
+}
+
+const TrashIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+  </svg>
+);
+const LockIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 018 0v3" />
+  </svg>
+);
+const Chevron = ({ open }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-zinc-500 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden="true">
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+);
+
+function DeleteButton({ block, onRemove }) {
+  const handle = () => {
+    if (!block.text.trim() || window.confirm('Delete this block?')) onRemove(block.id);
+  };
+  return (
+    <button type="button" onClick={handle} aria-label="Delete block" className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+      <TrashIcon />
+    </button>
+  );
+}
+
+const textRows = (text) => Math.min(12, Math.max(3, text.split('\n').length + 1));
+
+// ---------------------------------------------------------------------------
+// Core beat: the locked story spine
+// ---------------------------------------------------------------------------
+
+function CoreCard({ block, actions }) {
+  return (
+    <div className="vs-block rounded-lg border border-[#27272a] border-l-4 bg-[#121215] p-4 sm:p-5" style={{ borderLeftColor: block.hex }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-400" title="Core beats are always in the cut">
+          <LockIcon />
+          Core beat
+        </span>
+        <input
+          value={block.title}
+          onChange={(e) => actions.updateBlock(block.id, { title: e.target.value })}
+          placeholder="Beat title"
+          aria-label="Beat title"
+          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium text-zinc-100 placeholder:text-zinc-600 hover:border-[#27272a] focus:border-amber-500/60 focus:outline-none"
+        />
+        {block.targetTime && <span className="text-xs text-zinc-600" title="Target time from the imported SOP">Target {block.targetTime}</span>}
+        <span className="text-xs tabular-nums text-zinc-500">{formatDuration(block.seconds)}</span>
+        <DeleteButton block={block} onRemove={actions.removeBlock} />
+      </div>
+      <div className="mt-3">
+        <RegisterSelect block={block} onChange={(register) => actions.updateBlock(block.id, { register })} />
+      </div>
+      <textarea
+        value={block.text}
+        onChange={(e) => actions.updateBlock(block.id, { text: e.target.value })}
+        rows={textRows(block.text)}
+        placeholder="Script lines for this beat"
+        aria-label="Script text"
+        className={`${INPUT} mt-3 resize-y text-[15px] leading-7`}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Expansion module: collapsible, optional, switchable
+// ---------------------------------------------------------------------------
+
+function ExpansionCard({ block, open, onToggleOpen, actions }) {
+  const on = block.isEnabled;
+  return (
+    <div className={`ml-5 rounded-lg border border-dashed p-3 transition-opacity ${on ? 'border-emerald-500/40 bg-emerald-500/[0.03]' : 'border-[#3f3f46] bg-[#121215] opacity-60'}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onToggleOpen}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+        >
+          <Chevron open={open} />
+          <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-400">Expansion</span>
+          <span className="shrink-0 rounded-full border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs text-zinc-400">{block.expansionCategory}</span>
+          <span className="truncate text-sm text-zinc-200">{block.title || 'Untitled module'}</span>
+        </button>
+        <span className={`rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums ${on ? 'border-emerald-500/40 text-emerald-400' : 'border-[#3f3f46] text-zinc-500'}`} title="Runtime this module adds when included">
+          {formatImpact(block.seconds)}
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="w-7 text-right text-xs font-medium text-zinc-400" aria-hidden="true">
+            {on ? 'ON' : 'OFF'}
+          </span>
+          <Switch checked={on} onChange={(v) => actions.toggleBlock(block.id, v)} label={`Include "${block.title || 'module'}" in cut`} />
+        </div>
+      </div>
 
       {open && (
-        <div role="dialog" aria-label="Linter details" className="absolute right-0 top-full z-50 mt-2 w-[min(28rem,92vw)] overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl">
-          <div className="flex items-center justify-between border-b border-[#27272a] px-4 py-3">
-            <div>
-              <p className="text-sm font-semibold text-zinc-100">Live Linter</p>
-              <p className="text-xs text-zinc-500">
-                Score {lint?.score ?? 0}/100, hook: {lint?.hookStatus || 'not-checked'}, target {fmt(lo)}–{fmt(hi)}
-              </p>
-            </div>
-            <button type="button" onClick={() => onToggle(false)} className={BTN_SM}>Close</button>
+        <div className="mt-3 space-y-3 border-t border-[#27272a] pt-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input
+              value={block.title}
+              onChange={(e) => actions.updateBlock(block.id, { title: e.target.value })}
+              placeholder="Module title"
+              aria-label="Module title"
+              className={INPUT}
+            />
+            <select
+              value={block.expansionCategory}
+              onChange={(e) => actions.updateBlock(block.id, { expansionCategory: e.target.value })}
+              aria-label="Expansion category"
+              className={INPUT}
+            >
+              {EXPANSION_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </div>
-          <ul className="max-h-[60vh] divide-y divide-[#1d1d22] overflow-y-auto">
-            {issues.length === 0 && <li className="px-4 py-6 text-center text-sm text-emerald-300">No active warnings. The script is clean.</li>}
-            {issues.map((i, idx) => {
-              const ref2 = issueRef(i, episode);
-              return (
-                <li key={`${i.id}-${idx}`} className="flex items-start gap-3 px-4 py-2.5">
-                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${i.severity === 'error' ? 'bg-rose-400' : 'bg-amber-400'}`} aria-label={i.severity} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm text-zinc-200">{i.message}</p>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
-                      {i.category}
-                      {ref2 ? `, ${ref2}` : ''}
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => onJump(i)} className={BTN_SM}>Go</button>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <RegisterSelect block={block} onChange={(register) => actions.updateBlock(block.id, { register })} />
+            <DeleteButton block={block} onRemove={actions.removeBlock} />
+          </div>
+          <textarea
+            value={block.text}
+            onChange={(e) => actions.updateBlock(block.id, { text: e.target.value })}
+            rows={textRows(block.text)}
+            placeholder="Script lines for this module"
+            aria-label="Script text"
+            className={`${INPUT} resize-y text-[15px] leading-7`}
+          />
         </div>
       )}
     </div>
@@ -325,431 +425,782 @@ function LinterBadge({ lint, episode, open, onToggle, onJump }) {
 }
 
 // ---------------------------------------------------------------------------
-// Settings modal (Gemini key + model, read-only lore vault)
+// Cut meter: Core vs enabled expansions against the 10 minute line
 // ---------------------------------------------------------------------------
 
-function SettingsModal({ onClose, onSaved, notify }) {
-  const initial = useMemo(() => loadSettings(), []);
-  const [tab, setTab] = useState('api');
-  const [apiKey, setApiKey] = useState(initial.geminiApiKey);
-  const [showKey, setShowKey] = useState(false);
-  const [model, setModel] = useState(initial.geminiModelOverride || initial.geminiModel || DEFAULT_MODEL);
-  const [models, setModels] = useState([]);
-  const [busy, setBusy] = useState('');
-  const [msg, setMsg] = useState('');
-  const rules = useMemo(() => loadLoreRules(), []);
-  const p = CANONICAL_DIO_PROFILE;
-
-  const options = useMemo(() => {
-    const map = new Map([[DEFAULT_MODEL, 'gemini-2.5-flash (default)']]);
-    models.forEach((m) => map.set(m.name, m.displayName));
-    if (!map.has(model)) map.set(model, model.replace('models/', ''));
-    return [...map.entries()];
-  }, [models, model]);
-
-  const fetchModels = async (detect) => {
-    if (!apiKey.trim()) return setMsg('Enter an API key first.');
-    setBusy(detect ? 'detect' : 'fetch');
-    setMsg('');
-    try {
-      const list = detect ? await detectAndSaveBestModel(apiKey.trim()) : await fetchAvailableGeminiModels(apiKey.trim());
-      setModels(list);
-      if (detect && list[0]) setModel(list[0].name);
-      setMsg(`${list.length} models found${detect && list[0] ? `. Best: ${list[0].displayName}` : ''}.`);
-    } catch (e) {
-      setMsg(e?.message || 'Could not load models.');
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const save = () => {
-    try {
-      const display = options.find(([name]) => name === model)?.[1] || model;
-      const next = saveSettings({ geminiApiKey: apiKey.trim(), geminiModel: model, geminiModelLabel: display, geminiModelOverride: '' });
-      onSaved(next);
-      notify('ok', 'Settings saved.');
-      onClose();
-    } catch (e) {
-      setMsg(e?.message || 'Could not save settings.');
-    }
-  };
-
-  const facts = [
-    ['Name', p.name],
-    ['Age range', `${p.age.min}-${p.age.max}`],
-    ['Art style', p.artStyle],
-    ['Hair', `${p.hair.style}, ${p.hair.color}, ${p.hair.roots}; ${p.hair.bangs}`],
-    ['Face', `${p.face.eyes} eyes; ${p.face.eyebrow}; ${p.face.skin}`],
-    ['Ears', 'Plain: never earrings or piercings'],
-    ['Necklace', p.necklace.label],
-    ['Birthday', p.birthday.label],
-    ['Allergy', p.tearAllergy.label],
-    ['Taboo', p.singingTaboo.label],
-  ];
+function CutMeter({ runtime, onShortCut, onFullCut }) {
+  const max = Math.max(runtime.longSeconds, 900);
+  const pct = (s) => `${(s / max) * 100}%`;
+  const status = {
+    short: { text: 'Under 10 minutes', cls: 'border-amber-500/30 bg-amber-500/10 text-amber-400' },
+    target: { text: 'Good length, 10 to 15 minutes', cls: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' },
+    long: { text: 'Over 15 minutes', cls: 'border-zinc-600 bg-zinc-800/50 text-zinc-300' },
+  }[runtime.status];
 
   return (
-    <Modal
-      title="Settings"
-      subtitle="Stored in this browser only (localStorage)."
-      onClose={onClose}
-      footer={
-        tab === 'api' ? (
-          <>
-            <p className="text-xs text-zinc-500">{msg}</p>
-            <button type="button" onClick={save} className={BTN_AMBER}>Save Settings</button>
-          </>
-        ) : null
-      }
-    >
-      <div role="tablist" className="flex gap-1 rounded-lg border border-[#27272a] bg-[#09090b] p-1">
-        {[['api', 'Gemini API'], ['lore', 'Canonical Lore Vault']].map(([id, text]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${tab === id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'}`}>
-            {text}
+    <div className={`${CARD} p-4`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <span className="text-3xl font-semibold tabular-nums text-zinc-100">{formatDuration(runtime.totalSeconds)}</span>
+          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${status.cls}`}>{status.text}</span>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={onShortCut} disabled={!runtime.expansionCount} className={BTN_GHOST}>
+            Short cut (about 8 min)
           </button>
-        ))}
+          <button type="button" onClick={onFullCut} disabled={!runtime.expansionCount} className={BTN_GHOST}>
+            Full cut
+          </button>
+        </div>
       </div>
-
-      {tab === 'api' ? (
-        <>
-          <Field label="Gemini API key" hint="Never included in backups. Get one at Google AI Studio.">
-            <div className="flex gap-2">
-              <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="AIza..." autoComplete="off" className={INPUT} />
-              <button type="button" onClick={() => setShowKey((v) => !v)} className={BTN}>{showKey ? 'Hide' : 'Show'}</button>
-            </div>
-          </Field>
-          <Field label="Gemini model" hint="Defaults to gemini-2.5-flash. Choosing a model here replaces any manual override.">
-            <select value={model} onChange={(e) => setModel(e.target.value)} className={INPUT}>
-              {options.map(([name, text]) => (
-                <option key={name} value={name}>{text}</option>
-              ))}
-            </select>
-          </Field>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => fetchModels(false)} disabled={Boolean(busy)} className={BTN}>{busy === 'fetch' ? 'Loading...' : 'Load Available Models'}</button>
-            <button type="button" onClick={() => fetchModels(true)} disabled={Boolean(busy)} className={BTN}>{busy === 'detect' ? 'Detecting...' : 'Auto-Detect Best Model'}</button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-xs text-zinc-500">Read-only. The AI treats all of this as canon in every generation.</p>
-          <dl className="divide-y divide-[#1d1d22] rounded-lg border border-[#27272a] bg-[#09090b] text-sm">
-            {facts.map(([k, v]) => (
-              <div key={k} className="grid grid-cols-[7rem_1fr] gap-3 px-3 py-2">
-                <dt className="text-zinc-500">{k}</dt>
-                <dd className="text-zinc-200">{v}</dd>
-              </div>
-            ))}
-          </dl>
-          <div>
-            <p className="mb-2 text-sm font-semibold text-zinc-200">Character &amp; Lore rules ({rules.length})</p>
-            <ul className="space-y-1.5">
-              {rules.map((r) => (
-                <li key={r.id} className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-300">
-                  {r.text}
-                  {r.isDefault && <span className="ml-2 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">default</span>}
-                </li>
-              ))}
-              {!rules.length && <li className="text-sm text-zinc-500">No rules stored.</li>}
-            </ul>
-          </div>
-          <div>
-            <p className="mb-1 text-sm font-semibold text-zinc-200">Image prompt</p>
-            <p className="rounded-lg border border-[#27272a] bg-[#09090b] p-3 font-mono text-xs leading-relaxed text-zinc-400">{p.imagePrompt}</p>
-          </div>
-        </>
-      )}
-    </Modal>
+      <div className="relative mt-4 h-3 overflow-hidden rounded-full bg-[#27272a]" role="img" aria-label={`Core ${formatDuration(runtime.coreSeconds)}, expansions ${formatDuration(runtime.enabledExpansionSeconds)}`}>
+        <div className="absolute inset-y-0 left-0 bg-amber-500" style={{ width: pct(runtime.coreSeconds) }} />
+        <div className="absolute inset-y-0 bg-emerald-500" style={{ left: pct(runtime.coreSeconds), width: pct(runtime.enabledExpansionSeconds) }} />
+        <div className="absolute inset-y-0 w-px bg-zinc-300" style={{ left: pct(600) }} />
+      </div>
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-zinc-500">
+        <span>
+          <span className="text-amber-400">Core {formatDuration(runtime.coreSeconds)}</span>, <span className="text-emerald-400">expansions on {formatDuration(runtime.enabledExpansionSeconds)}</span> ({runtime.enabledExpansionCount} of {runtime.expansionCount})
+        </span>
+        <span>
+          Core only {formatDuration(runtime.shortSeconds)}, everything on {formatDuration(runtime.longSeconds)}, white line is 10:00
+        </span>
+      </div>
+    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Import SOP modal
+// Production Sheet: copy-ready Notion, Shorts and SFX data
+// ---------------------------------------------------------------------------
+
+function ProductionSheet({ episode, notify }) {
+  const [open, setOpen] = useState(false);
+  const n = episode.notionProps;
+  const s = episode.shortsCut;
+
+  const notionRows = [
+    ['Video', n.video],
+    ['B-Roll Ideas', n.bRollIdeas],
+    ['CTA', n.cta],
+    ['Hook', n.hook],
+    ['Main Points', n.mainPoints],
+    ['Script Status', n.scriptStatus],
+  ];
+  const shortsRows = [
+    ['Dialogue', s.dialogue],
+    ['On-screen promo text', s.promoText],
+    ['Timing', s.timing],
+  ];
+  const asText = (rows) => rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const sfx = episode.sfxKeywords.join(', ');
+  const ready = [...notionRows, ...shortsRows].filter(([, v]) => v).length + (sfx ? 1 : 0);
+
+  return (
+    <div className={CARD}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 rounded-xl px-5 py-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+      >
+        <Chevron open={open} />
+        <span className="text-base font-semibold text-zinc-100">Production Sheet</span>
+        <span className="ml-auto text-xs text-zinc-500">{ready ? `${ready} items ready to copy` : 'Empty'}</span>
+      </button>
+
+      {open && (
+        <div className="space-y-6 border-t border-[#27272a] px-5 py-5">
+          {ready === 0 && <p className="text-sm text-zinc-500">Nothing here yet. Use Import SOP, or Paste Full Script & AI Auto-Structure, to fill it.</p>}
+
+          <section aria-label="Notion properties" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">Notion Properties</h4>
+              <CopyButton value={asText(notionRows)} label="Copy all" notify={notify} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {notionRows.map(([label, value]) => (
+                <CopyBox key={label} label={label} value={value} notify={notify} />
+              ))}
+            </div>
+          </section>
+
+          <section aria-label="TikTok and Shorts cut" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">TikTok / Shorts Cut</h4>
+              <CopyButton value={asText(shortsRows)} label="Copy all" notify={notify} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <CopyBox label="Dialogue" value={s.dialogue} notify={notify} hint="Aim for 30 to 60 seconds of speech." />
+              </div>
+              <CopyBox label="On-screen promo text" value={s.promoText} notify={notify} />
+              <CopyBox label="Timing" value={s.timing} notify={notify} />
+            </div>
+          </section>
+
+          <section aria-label="Pixabay SFX keywords" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">Pixabay SFX Keywords</h4>
+              <CopyButton value={sfx} label="Copy keywords" notify={notify} />
+            </div>
+            {episode.sfxKeywords.length ? (
+              <ul className="flex flex-wrap gap-1.5">
+                {episode.sfxKeywords.map((k) => (
+                  <li key={k} className="rounded-full border border-[#27272a] bg-[#09090b] px-2.5 py-0.5 text-xs text-zinc-300">
+                    {k}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-zinc-600">Empty</p>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Modal: Smart SOP Importer
 // ---------------------------------------------------------------------------
 
 const SOP_SECTIONS = [
   ['fileNaming', 'File name'],
   ['youtubeTitle', 'YouTube title'],
-  ['abTest', 'A/B packages'],
-  ['notion', 'Notion'],
-  ['script', 'Script (5 phases)'],
-  ['shorts', 'Shorts cut'],
-  ['sfx', 'SFX keywords'],
-  ['metadata', 'Metadata'],
+  ['abTest', 'A/B testing packages'],
+  ['notion', 'Notion properties'],
+  ['script', 'Roleplay script (FASE 1 to 5)'],
+  ['shorts', 'TikTok / Shorts cut'],
+  ['sfx', 'Pixabay SFX keywords'],
+  ['metadata', 'YouTube metadata'],
 ];
-const RELEASE_STEPS = [['step2A', 'Step 2A'], ['step2B', 'Step 2B'], ['step3', 'Step 3'], ['step4', 'Step 4'], ['step5', 'Step 5']];
 
-function SopImportModal({ episode, loreRules, onClose, onImport }) {
+function SopImportModal({ open, onClose, episode, onApply }) {
   const [text, setText] = useState('');
-  const [target, setTarget] = useState('new');
-  const [replace, setReplace] = useState(true);
+  const [replaceBlocks, setReplaceBlocks] = useState(true);
+  const [loreRules, setLoreRules] = useState([]);
+
+  useEffect(() => {
+    if (!open) return;
+    setText('');
+    setReplaceBlocks(true);
+    setLoreRules(loadLoreRules());
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   const parsed = useMemo(() => (text.trim() ? parseSopOutput(text, { loreRules }) : null), [text, loreRules]);
+
+  if (!open) return null;
+
   const p = parsed?.episode;
-  const lineCount = (p?.phases || []).reduce((a, ph) => a + (ph.lines?.length || 0), 0);
-  const hasRelease = parsed ? Object.values(parsed.foundRelease || {}).some(Boolean) : false;
-  const canImport = Boolean(parsed) && (parsed.matchedSections > 0 || hasRelease);
-  const chip = (ok, text2) => (
-    <li key={text2} className={`rounded-lg border px-2.5 py-1 text-xs ${ok ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-600'}`}>{text2}</li>
-  );
+  const canApply = Boolean(parsed) && parsed.matchedSections > 0;
+  const apply = () => {
+    onApply(parsed, replaceBlocks);
+    onClose();
+  };
 
   return (
-    <Modal
-      wide
-      title="Import SOP"
-      subtitle="Paste the full SOP markdown (for example the Gemini Gem output or a VScript production export)."
-      onClose={onClose}
-      footer={
-        <>
-          <p className="text-xs text-zinc-500">Empty sections never erase existing content.</p>
-          <button type="button" disabled={!canImport} onClick={() => onImport(parsed, target, replace)} className={BTN_AMBER}>
-            {target === 'new' ? 'Parse & Create Episode' : 'Parse & Apply to Current'}
-          </button>
-        </>
-      }
-    >
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={9} placeholder="Paste SOP markdown here, including its section headings." aria-label="SOP markdown" className={`${INPUT} resize-y font-mono text-xs leading-relaxed`} />
-      {parsed && (
-        <>
-          <ul className="flex flex-wrap gap-2" aria-label="Detected sections">
-            {SOP_SECTIONS.map(([k, t]) => chip(parsed.found[k], t))}
-            {RELEASE_STEPS.map(([k, t]) => chip(parsed.foundRelease?.[k], t))}
-          </ul>
-          <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3 text-sm text-zinc-300">
-            <p><span className="text-zinc-500">Title:</span> {p.title || 'not found'}</p>
-            <p className="mt-1 text-xs text-zinc-500">{lineCount} dialogue lines, {p.sfxKeywords?.length || 0} SFX keywords</p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="sop-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl">
+        <header className="flex items-start justify-between gap-4 border-b border-[#27272a] px-6 py-4">
+          <div>
+            <h2 id="sop-title" className="text-lg font-semibold text-zinc-100">
+              Import SOP
+            </h2>
+            <p className="mt-0.5 text-sm text-zinc-500">
+              Paste the full "execute sesuai format" output from your Gemini Gem. It is applied to: {episode.title || 'Untitled episode'}.
+            </p>
           </div>
-          {parsed.warnings.length > 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3" role="status">
-              <p className="text-sm font-medium text-amber-300">{parsed.warnings.length} {parsed.warnings.length === 1 ? 'warning' : 'warnings'}</p>
-              <ul className="mt-1.5 max-h-28 space-y-1 overflow-y-auto text-xs text-amber-200/90">
-                {parsed.warnings.map((w, i) => <li key={i}>{w}</li>)}
+          <button type="button" onClick={onClose} className={BTN_GHOST}>
+            Close
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={9}
+            placeholder="Paste the full SOP output here, including its section headings."
+            aria-label="SOP output"
+            className={`${INPUT} resize-y font-mono text-xs leading-relaxed`}
+          />
+
+          {parsed && (
+            <>
+              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Detected sections">
+                {SOP_SECTIONS.map(([key, label]) => (
+                  <li key={key} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${parsed.found[key] ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-500'}`}>
+                    <Dot tone={parsed.found[key] ? 'ok' : 'idle'} />
+                    <span>{label}</span>
+                  </li>
+                ))}
               </ul>
-            </div>
+
+              <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3 text-sm text-zinc-300">
+                <p>
+                  <span className="text-zinc-500">Title:</span> {p.title || 'not found'}
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {p.blocks.length} script blocks, {p.abPackets.length} A/B packages, {p.chapters.length} timestamps, {p.sfxKeywords.length} SFX keywords, {p.tags.length} tags
+                </p>
+              </div>
+
+              {parsed.warnings.length > 0 && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3" role="status">
+                  <p className="text-sm font-medium text-amber-300">
+                    {parsed.warnings.length} {parsed.warnings.length === 1 ? 'warning' : 'warnings'}
+                  </p>
+                  <ul className="mt-1.5 max-h-32 space-y-1 overflow-y-auto text-xs text-amber-200/90">
+                    {parsed.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {p.blocks.length > 0 && episode.blocks.length > 0 && (
+                <label className="flex items-start gap-2 text-sm text-zinc-300">
+                  <input type="checkbox" checked={replaceBlocks} onChange={(e) => setReplaceBlocks(e.target.checked)} className="mt-0.5 accent-amber-500" />
+                  <span>Replace the current {episode.blocks.length} script blocks with the imported ones</span>
+                </label>
+              )}
+            </>
           )}
-          <fieldset className="space-y-2 text-sm text-zinc-300">
-            <legend className="mb-1 text-xs font-medium text-zinc-400">Import as</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="sop-target" checked={target === 'new'} onChange={() => setTarget('new')} className="accent-amber-500" /> New episode</label>
-            <label className="flex items-center gap-2"><input type="radio" name="sop-target" checked={target === 'current'} onChange={() => setTarget('current')} className="accent-amber-500" /> Merge into current: {label(episode)}</label>
-            {target === 'current' && lineCount > 0 && (
-              <label className="ml-6 flex items-center gap-2 text-xs"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} className="accent-amber-500" /> Replace current script lines with the imported ones</label>
-            )}
-          </fieldset>
-        </>
-      )}
-    </Modal>
-  );
-}
+        </div>
 
-// ---------------------------------------------------------------------------
-// Stage 1: Blueprint & Continuity
-// ---------------------------------------------------------------------------
-
-function PresetEditor({ preset, onSave }) {
-  const set = (field) => (v) => onSave({ ...preset, [field]: v });
-  return (
-    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-      <Field label="Series name"><DraftText value={preset.seriesName} onCommit={set('seriesName')} className={INPUT} placeholder="Contoh: Kost Lantai Tiga" /></Field>
-      <Field label="Universe / setting"><DraftText value={preset.universeSetting} onCommit={set('universeSetting')} className={INPUT} placeholder="Dunia dan suasana seri ini" /></Field>
-      <div className="sm:col-span-2">
-        <Field label="Previous events (one per line)" hint="Part 1 and earlier. The AI treats these as canon and never contradicts them.">
-          <DraftText multiline rows={4} value={preset.previousEvents.join('\n')} onCommit={set('previousEvents')} className={INPUT} placeholder="Part 1: Dio dan kamu bertengkar soal telat pulang." />
-        </Field>
-      </div>
-      <div className="sm:col-span-2">
-        <Field label="Active notes"><DraftText multiline rows={2} value={preset.activeNotes} onCommit={set('activeNotes')} className={INPUT} placeholder="Catatan yang harus dijaga di Part berikutnya" /></Field>
+        <footer className="flex items-center justify-between gap-3 border-t border-[#27272a] px-6 py-4">
+          <p className="text-xs text-zinc-500">Empty sections never erase what the episode already has.</p>
+          <button type="button" onClick={apply} disabled={!canApply} className={BTN_AMBER}>
+            Parse & Apply to Episode
+          </button>
+        </footer>
       </div>
     </div>
   );
 }
 
-function Stage1({ episode, presets, preset, busy, premiseNote, onPatch, onPhaseBeat, onAttach, onNewPreset, onSavePreset, onDeletePreset, onBlueprint, onNext }) {
-  const pillars = PLAYLIST_PILLARS.includes(episode.pillar) || !episode.pillar ? PLAYLIST_PILLARS : [episode.pillar, ...PLAYLIST_PILLARS];
-  const registers = PRONOUN_REGISTERS.includes(episode.pronounRegister) ? PRONOUN_REGISTERS : [episode.pronounRegister, ...PRONOUN_REGISTERS];
+// ---------------------------------------------------------------------------
+// Drawer: paste a whole script, AI splits it into 5 acts
+// ---------------------------------------------------------------------------
+
+function ArchitectDrawer({ open, onClose, episode, onRun }) {
+  const [text, setText] = useState('');
+  const [fill, setFill] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setText(episode.rawScript || '');
+    setFill(true);
+    setError('');
+    setBusy(false);
+    // Reset only when the drawer opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && !busy && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, busy, onClose]);
+
+  if (!open) return null;
+
+  const words = countWords(text);
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onRun(text, fill);
+      onClose();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <aside role="dialog" aria-modal="true" aria-labelledby="architect-title" className="flex h-full w-full max-w-lg flex-col border-l border-[#27272a] bg-[#121215] shadow-2xl">
+        <header className="flex items-start justify-between gap-4 border-b border-[#27272a] px-5 py-4">
+          <div>
+            <h2 id="architect-title" className="text-lg font-semibold text-zinc-100">
+              Paste full script
+            </h2>
+            <p className="mt-0.5 text-sm text-zinc-500">AI splits it into Acts 1 to 5, picks a vocal register for each part, and marks optional scenes as expansions.</p>
+          </div>
+          <button type="button" onClick={onClose} disabled={busy} className={BTN_GHOST}>
+            Close
+          </button>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 py-4">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Paste your whole raw script here. Separate beats with blank lines for the best split."
+            aria-label="Full raw script"
+            className={`${INPUT} min-h-0 flex-1 resize-none leading-relaxed`}
+            disabled={busy}
+          />
+          <p className="text-xs text-zinc-500">
+            {words.toLocaleString()} words, about {(words / 105).toFixed(1)} minutes at a soft comfort pace.
+          </p>
+          <label className="flex items-start gap-2 text-sm text-zinc-300">
+            <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} className="mt-0.5 accent-amber-500" disabled={busy} />
+            <span>Also write the title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords</span>
+          </label>
+          {episode.blocks.length > 0 && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">This replaces the current acts, beats and expansions in this episode.</p>
+          )}
+          {error && (
+            <p className="text-sm text-rose-400" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <footer className="border-t border-[#27272a] px-5 py-4">
+          <button type="button" onClick={run} disabled={busy || !words} className={`${BTN_AMBER} w-full`}>
+            {busy ? 'Structuring your script...' : 'Auto-structure into 5 acts'}
+          </button>
+        </footer>
+      </aside>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tab: Packaging and SEO
+// ---------------------------------------------------------------------------
+
+// 16:9 canvas. Text sits on the left; the right side stays open for the character.
+function ThumbnailPreview({ thumbnail }) {
+  const { topTag, mainHook, bottomTag } = thumbnail;
+  return (
+    <div
+      className="relative aspect-video w-full overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]"
+      style={{ containerType: 'inline-size', backgroundImage: 'radial-gradient(ellipse at 78% 50%, rgba(245,158,11,0.14), transparent 62%)' }}
+      role="img"
+      aria-label={`Thumbnail preview: ${mainHook || 'no hook yet'}`}
+    >
+      <div className="absolute inset-y-0 left-0 flex flex-col items-start justify-between text-left" style={{ width: '56%', padding: '6cqw 0 6cqw 6cqw' }}>
+        <span
+          className={`rounded-full border font-medium ${topTag ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-[#27272a] text-zinc-600'}`}
+          style={{ fontSize: '3cqw', padding: '0.8cqw 2.4cqw' }}
+        >
+          {topTag || 'Genre / POV'}
+        </span>
+        <p className={`font-extrabold tracking-tight ${mainHook ? 'text-zinc-50' : 'text-zinc-700'}`} style={{ fontSize: '8.5cqw', lineHeight: 1.06 }}>
+          {mainHook || 'Your hook goes here'}
+        </p>
+        <span className={bottomTag ? 'text-zinc-400' : 'text-zinc-700'} style={{ fontSize: '2.8cqw' }}>
+          {bottomTag || '— [Mood] [Ending] —'}
+        </span>
+      </div>
+      <div className="absolute inset-y-0 right-0 flex items-center justify-center" style={{ width: '44%' }} aria-hidden="true">
+        <span className="text-zinc-800" style={{ fontSize: '2.6cqw' }}>
+          Character space
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function TagsField({ tags, onCommit }) {
+  const joined = tags.join(', ');
+  const [text, setText] = useState(joined);
+  useEffect(() => setText(joined), [joined]);
+  const commit = () => onCommit([...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))]);
+  return (
+    <textarea id="ep-tags" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} rows={3} placeholder="asmr indonesia, roleplay, comfort story" className={`${INPUT} resize-y`} />
+  );
+}
+
+function LayerField({ id, label, hint, value, onChange, warn }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium text-zinc-200">
+          {label}
+        </label>
+        <span className={`text-xs tabular-nums ${warn ? 'text-amber-400' : 'text-zinc-600'}`}>{value.length}</span>
+      </div>
+      <input id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} mt-1.5`} />
+      <p className={`mt-1 text-xs ${warn ? 'text-amber-400' : 'text-zinc-500'}`}>{hint}</p>
+    </div>
+  );
+}
+
+function ReferenceDropzone({ image, onPick, onClear }) {
+  const [error, setError] = useState('');
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+
+  const read = (file) => {
+    setError('');
+    if (!file) return;
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setError('Use a PNG, JPEG or WebP image.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('That image is over 10 MB. Use a smaller one.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      onPick({ name: file.name, dataUrl, base64: dataUrl.split(',')[1] || '', mimeType: file.type });
+    };
+    reader.onerror = () => setError('Could not read that file.');
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => input.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            input.current?.click();
+          }
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          read(e.dataTransfer.files?.[0]);
+        }}
+        aria-label="Character reference image. Drop a file or press Enter to choose one."
+        className={`flex min-h-[9rem] cursor-pointer items-center justify-center gap-4 rounded-xl border border-dashed p-4 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+          over ? 'border-amber-500/60 bg-amber-500/5' : 'border-[#27272a] bg-[#09090b] hover:border-zinc-600'
+        }`}
+      >
+        {image ? (
+          <>
+            <img src={image.dataUrl} alt="Character reference preview" className="h-28 w-28 rounded-lg object-cover" />
+            <div className="min-w-0 text-left">
+              <p className="truncate text-sm text-zinc-200">{image.name}</p>
+              <p className="text-xs text-zinc-500">Click or drop another image to replace it.</p>
+            </div>
+          </>
+        ) : (
+          <div>
+            <p className="text-sm text-zinc-300">Drop a character reference image here, or click to choose</p>
+            <p className="mt-1 text-xs text-zinc-500">PNG, JPEG or WebP, up to 10 MB</p>
+          </div>
+        )}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          read(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      {image && (
+        <button type="button" onClick={onClear} className="mt-2 text-xs text-zinc-500 hover:text-rose-400">
+          Remove image
+        </button>
+      )}
+      {error && (
+        <p className="mt-2 text-xs text-rose-400" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PackagingTab({ episode, patch, notify, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onGenerateDescription, onUpdateTimestamps }) {
+  const t = episode.thumbnail;
+  const packets = episode.abPackets;
+  const active = packets[episode.activePacketIndex];
+  const hookLong = countWords(t.mainHook) > 6 || t.mainHook.length > 40;
+  const titleCls = episode.title.length > 100 ? 'text-rose-400' : episode.title.length > 70 ? 'text-amber-400' : 'text-zinc-600';
+  const chapterText = episode.chapters.map((c) => `${c.time} ${c.title}`).join('\n');
+  const setThumb = (key, value) => patch((e) => withPackaging(e, { thumbnail: { [key]: value } }));
+  const info = packetInfo && packetInfo.episodeId === episode.id ? packetInfo : null;
+
   return (
     <div className="space-y-5">
-      <section className={`${CARD} p-5`}>
-        <h2 className="mb-4 text-base font-semibold text-zinc-100">Episode Setup</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Working title"><DraftText value={episode.title} onCommit={(v) => onPatch({ title: v })} className={INPUT} placeholder="Judul sementara" /></Field>
-          <Field label="Playlist pillar">
-            <select value={episode.pillar} onChange={(e) => onPatch({ pillar: e.target.value })} className={INPUT}>
-              <option value="">Choose a pillar</option>
-              {pillars.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-          </Field>
-          <Field label="Pronoun AU register">
-            <select value={episode.pronounRegister} onChange={(e) => onPatch({ pronounRegister: e.target.value })} className={INPUT}>
-              {registers.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </Field>
-          <Field label="Scene setting" hint="Pick a preset or type your own.">
-            <DraftText value={episode.sceneSetting} onCommit={(v) => onPatch({ sceneSetting: v })} className={INPUT} placeholder="Indonesian Domestic / Rumah / Kost" />
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {SCENE_SETTINGS.map((s) => (
-                <button key={s} type="button" onClick={() => onPatch({ sceneSetting: s })} className={BTN_SM}>{s}</button>
+      {/* Title */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor="ep-title" className="text-sm font-medium text-zinc-200">
+            Title
+          </label>
+          <span className={`text-xs tabular-nums ${titleCls}`}>{episode.title.length} / 100</span>
+        </div>
+        <input
+          id="ep-title"
+          value={episode.title}
+          onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))}
+          placeholder="Any format works. Bahasa Indonesia titles are recommended."
+          className={`${INPUT} mt-1.5`}
+        />
+        <p className="mt-1 text-xs text-zinc-500">No tags are required. Under 70 characters shows fully in search.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
+      </div>
+
+      {/* Reference image and A/B packets */}
+      <div className={`${CARD} space-y-4 p-5`}>
+        <div>
+          <h3 className="text-base font-semibold text-zinc-100">Character reference and A/B packets</h3>
+          <p className="text-sm text-zinc-500">The AI reads the image, merges it with your Character & Lore rules, and writes 3 thumbnail packages. Option 1 is a POV title, Options 2 and 3 are standard titles.</p>
+        </div>
+        <ReferenceDropzone image={refImage} onPick={onPickImage} onClear={onClearImage} />
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={onGeneratePackets} disabled={busy === 'packets' || !refImage} className={BTN_AMBER}>
+            {busy === 'packets' ? busyText || 'Analyzing image...' : 'Generate 3 A/B Packets (with Reference & Lore)'}
+          </button>
+          {!hasKey && <span className="text-xs text-amber-400">Needs a Gemini API key.</span>}
+          {info && <ModelBadge modelUsed={info.modelUsed} fellBack={info.fellBack} />}
+        </div>
+
+        {info?.visualTraits && (
+          <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+            <p className="text-sm font-medium text-zinc-200">Traits read from the image</p>
+            <dl className="mt-2 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-2">
+              {[
+                ['Hair', info.visualTraits.hair],
+                ['Eyes', info.visualTraits.eyes],
+                ['Expression', info.visualTraits.expression],
+                ['Outfit', info.visualTraits.outfit],
+                ['Lighting mood', info.visualTraits.lightingMood],
+              ].map(([k, v]) => (
+                <div key={k} className="flex gap-2">
+                  <dt className="shrink-0 text-zinc-500">{k}:</dt>
+                  <dd className="text-zinc-300">{v || 'n/a'}</dd>
+                </div>
               ))}
+            </dl>
+          </div>
+        )}
+        {info?.warnings?.length > 0 && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3" role="status">
+            <p className="text-sm font-medium text-amber-300">Check before using</p>
+            <ul className="mt-1.5 space-y-1 text-xs text-amber-200/90">
+              {info.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      {/* Thumbnail text, preview, active packet prompts */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-100">Thumbnail text</h3>
+            <p className="text-sm text-zinc-500">Three layers, shown live in the 16:9 card.</p>
+          </div>
+          <div className="text-right">
+            <button type="button" onClick={onGenerateSeo} disabled={busy === 'seo'} className={BTN_AMBER}>
+              {busy === 'seo' ? busyText || 'Generating...' : 'AI Generate Thumbnail & SEO'}
+            </button>
+            {!hasKey && <p className="mt-1 text-xs text-amber-400">No Gemini key: fills empty fields with basic text.</p>}
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div role="group" aria-label="A/B option" className="flex overflow-hidden rounded-lg border border-[#27272a]">
+            {[0, 1, 2].map((i) => (
+              <button
+                key={i}
+                type="button"
+                disabled={!packets[i]}
+                aria-pressed={Boolean(packets[i]) && episode.activePacketIndex === i}
+                onClick={() => patch((e) => selectPacket(e, i))}
+                title={packets[i]?.optionName || 'Not generated yet'}
+                className={segmentCls(Boolean(packets[i]) && episode.activePacketIndex === i)}
+              >
+                Option {i + 1}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-500">{active ? active.optionName : 'Generate or import A/B packets to switch between options.'}</p>
+        </div>
+
+        <div className="mt-4 grid gap-5 lg:grid-cols-2">
+          <div className="space-y-4">
+            <LayerField id="thumb-top" label="Top tag" hint="Genre or POV label, for example Romance Comedy / POV." value={t.topTag} onChange={(v) => setThumb('topTag', v)} />
+            <LayerField id="thumb-hook" label="Main hook" hint={hookLong ? 'Long. About 6 words or fewer reads best on a phone.' : 'The bold line in the middle, for example Kamu Aneh Banget Sih?!'} value={t.mainHook} onChange={(v) => setThumb('mainHook', v)} warn={hookLong} />
+            <LayerField id="thumb-bottom" label="Bottom tag" hint="Mood or ending, for example — [Slice of Life] [Sweet Ending] —." value={t.bottomTag} onChange={(v) => setThumb('bottomTag', v)} />
+          </div>
+          <div className="space-y-4">
+            <div>
+              <ThumbnailPreview thumbnail={t} />
+              <p className="mt-1.5 text-xs text-zinc-500">Live preview, 16:9. The right side is left open for the character.</p>
             </div>
-          </Field>
-          <div className="sm:col-span-2">
-            <Field label="Story premise / concept" hint="Saved in the episode's rawScript field. The blueprint is generated from this.">
-              <DraftText multiline rows={4} value={episode.rawScript} onCommit={(v) => onPatch({ rawScript: v })} className={INPUT} placeholder="Tulis ide cerita dalam beberapa kalimat. Contoh: kamu pulang larut dan Dio masih menunggu di ruang tamu." />
-            </Field>
+            {active ? (
+              <div className="space-y-3">
+                <CopyBox label="Positive Prompt" value={active.positivePrompt} notify={notify} mono hint="English, for the image generator." />
+                <CopyBox label="Negative Prompt" value={active.negativePrompt} notify={notify} mono />
+                <CopyBox label="Font Style" value={active.fontStyle} notify={notify} />
+              </div>
+            ) : (
+              <p className="text-sm text-zinc-600">Prompts and font style for the active option appear here.</p>
+            )}
           </div>
         </div>
-      </section>
+      </div>
 
-      <section className={`${CARD} p-5`}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Description and tags */}
+      <div className={`${CARD} space-y-4 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-zinc-100">Continuity Vault</h2>
-            <p className="text-xs text-zinc-500">Attach series memory (Part 1 and earlier) so the AI keeps canon.</p>
+            <h3 className="text-base font-semibold text-zinc-100">Description</h3>
+            <p className="text-sm text-zinc-500">Standard @diovesper format. Timestamps come only from the blocks in your current cut.</p>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={onNewPreset} className={BTN}>+ New Entry</button>
-            <button type="button" onClick={onDeletePreset} disabled={!preset} className={BTN}>Delete Entry</button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onUpdateTimestamps} disabled={!episode.description} className={BTN_GHOST}>
+              Update timestamps
+            </button>
+            <CopyButton value={episode.description} label="Copy description" notify={notify} />
+            <button type="button" onClick={onGenerateDescription} disabled={busy === 'desc'} className={BTN_AMBER}>
+              {busy === 'desc' ? busyText || 'Writing...' : 'Generate @diovesper Description'}
+            </button>
           </div>
         </div>
-        <select value={episode.continuityPresetId} onChange={(e) => onAttach(e.target.value)} aria-label="Attached continuity entry" className={INPUT}>
-          <option value="">No continuity attached</option>
-          {presets.map((p) => <option key={p.id} value={p.id}>{p.seriesName || 'Untitled series'}</option>)}
-        </select>
-        {preset ? <PresetEditor key={preset.id} preset={preset} onSave={onSavePreset} /> : <p className="mt-3 text-sm text-zinc-500">No entry attached. Create one to inject series memory into generation.</p>}
-      </section>
-
-      <section className={`${CARD} p-5`}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-zinc-100">5-Phase Beat Sheet</h2>
-            <p className="text-xs text-zinc-500">One beat summary per phase. Plans only, no dialogue yet.</p>
+        <div>
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor="ep-desc" className="text-sm font-medium text-zinc-200">
+              Description text
+            </label>
+            <span className="text-xs tabular-nums text-zinc-600">
+              {countWords(episode.description)} words, {(episode.description.match(/#[\p{L}\p{N}_]+/gu) || []).length} hashtags
+            </span>
           </div>
-          <button type="button" onClick={onBlueprint} disabled={busy === 'blueprint'} className={BTN_AMBER}>
-            {busy === 'blueprint' ? 'Generating...' : 'Generate 5-Phase Blueprint'}
+          <textarea id="ep-desc" value={episode.description} onChange={(e) => patch((ep) => ({ ...ep, description: e.target.value }))} rows={14} placeholder="Click Generate @diovesper Description, or write your own." className={`${INPUT} mt-1.5 resize-y text-[15px] leading-7`} />
+        </div>
+        <div>
+          <label htmlFor="ep-tags" className="text-sm font-medium text-zinc-200">
+            Tags
+          </label>
+          <div className="mt-1.5">
+            <TagsField tags={episode.tags} onCommit={(tags) => patch((ep) => ({ ...ep, tags, seoTags: tags.join(', ') }))} />
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">Separate with commas. {episode.tags.length} tags.</p>
+        </div>
+        <CopyBox label="SEO tags for YouTube Studio" value={episode.seoTags} notify={notify} hint="Comma-separated. Paste into the Tags field in YouTube Studio." />
+      </div>
+
+      {/* Chapters */}
+      <div className={`${CARD} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-100">Chapters</h3>
+            <p className="text-sm text-zinc-500">Built from your current cut. They update when you turn expansions on or off.</p>
+          </div>
+          <CopyButton value={chapterText} label="Copy chapters" notify={notify} />
+        </div>
+        {chapterText ? (
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#27272a] bg-[#09090b] p-3 text-sm text-zinc-300">{chapterText}</pre>
+        ) : (
+          <p className="mt-3 text-sm text-zinc-500">No chapters yet. Add script blocks in the 5-Act Script tab.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tab: 5-Act Script and Pacing
+// ---------------------------------------------------------------------------
+
+function ScriptTab({ episode, actions, busy, busyText, openIds, onToggleOpen, onOpenArchitect, onSuggest, onOpenStudio, notify }) {
+  const runtime = calcRuntime(episode.blocks);
+  const hasBlocks = episode.blocks.length > 0;
+
+  return (
+    <div className="space-y-6">
+      <div className={`${CARD} border-amber-500/30 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-md">
+            <h3 className="text-base font-semibold text-zinc-100">{hasBlocks ? 'Restructure from a full script' : 'Start from your full script'}</h3>
+            <p className="mt-1 text-sm text-zinc-500">Paste the whole thing. AI builds the five acts, assigns vocal registers and separates the story spine from optional scenes.</p>
+          </div>
+          <button type="button" onClick={onOpenArchitect} className={`${BTN_AMBER} px-5 py-2.5`}>
+            Paste Full Script & AI Auto-Structure
           </button>
         </div>
-        {premiseNote && <p className="mb-3 rounded-lg border border-[#f28da8]/30 bg-[#f28da8]/10 p-3 text-sm text-[#f7b4c6]">{premiseNote}</p>}
-        <div className="grid gap-3 md:grid-cols-2">
-          {episode.phases.map((p, i) => (
-            <div key={p.key} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-semibold text-zinc-200">{i + 1}. {p.title}</p>
-                <span className="text-[11px] text-zinc-500">{p.lines.length} lines, {p.status}</span>
-              </div>
-              <DraftText multiline rows={4} value={p.beatSummary} onCommit={(v) => onPhaseBeat(p.key, v)} ariaLabel={`${p.title} beat summary`} className={INPUT} placeholder="Apa yang terjadi dan apa yang dirasakan pendengar di fase ini" />
-            </div>
-          ))}
-        </div>
-        <div className="mt-5 flex justify-end">
-          <button type="button" onClick={onNext} className={BTN_AMBER}>Continue to Stage 2: Dialogue Editor -&gt;</button>
-        </div>
-      </section>
-    </div>
-  );
-}
+      </div>
 
-// ---------------------------------------------------------------------------
-// Stage 2: Phase-by-Phase Dialogue Editor
-// ---------------------------------------------------------------------------
+      <CutMeter runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} />
 
-function LineEditor({ line, index, count, focused, registry, onFocus, onChange, onMove, onDelete }) {
-  const registers = V3_REGISTER_KEYS.includes(line.register) ? V3_REGISTER_KEYS : [line.register, ...V3_REGISTER_KEYS];
-  return (
-    <div id={`line-${line.id}`} className={`rounded-lg border bg-[#09090b] p-3 ${focused ? 'border-amber-500/50' : 'border-[#27272a]'}`}>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="w-7 text-xs text-zinc-500">#{index + 1}</span>
-        <select value={line.register} onChange={(e) => onChange({ register: e.target.value })} aria-label={`Line ${index + 1} vocal register`} className="rounded-md border border-[#27272a] bg-[#121215] px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:ring-1 focus:ring-amber-500/40">
-          {registers.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <DraftText value={line.cue} onCommit={(v) => onChange({ cue: v.replace(/[\[\]]/g, '') })} ariaLabel={`Line ${index + 1} vocal or SFX cue`} placeholder="Cue (bisik, SFX: rain on window)" className={`${INPUT} !w-auto min-w-[11rem] flex-1 !py-1 text-xs`} />
-        <label className="flex items-center gap-1 text-xs text-zinc-500">
-          <DraftText value={String(line.pauseSeconds)} inputMode="decimal" onCommit={(v) => onChange({ pauseSeconds: parseFloat(v.replace(',', '.')) || 0 })} ariaLabel={`Line ${index + 1} pause in seconds`} className={`${INPUT} !w-14 !py-1 text-center text-xs`} />
-          sec
-        </label>
-        <button type="button" aria-pressed={line.retakeFlag} onClick={() => onChange({ retakeFlag: !line.retakeFlag })} className={`rounded-md border px-2 py-1 text-[11px] font-bold tracking-wide ${line.retakeFlag ? 'border-rose-500/60 bg-rose-500/15 text-rose-300' : 'border-[#27272a] text-zinc-500 hover:text-zinc-300'}`}>
-          RETAKE
+      <div className="flex flex-wrap items-center gap-2">
+        {hasBlocks && runtime.isUnderTen && (
+          <button type="button" onClick={onSuggest} disabled={busy === 'exp'} className={BTN_GHOST}>
+            {busy === 'exp' ? busyText || 'Writing expansions...' : `AI Suggest Expansion (${formatDuration(runtime.missingSeconds)} short of 10:00)`}
+          </button>
+        )}
+        <button type="button" onClick={onOpenStudio} disabled={!hasBlocks} className={BTN_GHOST}>
+          Open Recording Studio
         </button>
-        <div className="ml-auto flex gap-1">
-          <button type="button" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Move line up" className={BTN_SM}>Up</button>
-          <button type="button" onClick={() => onMove(1)} disabled={index === count - 1} aria-label="Move line down" className={BTN_SM}>Down</button>
-          <button type="button" onClick={onDelete} aria-label="Delete line" className={`${BTN_SM} hover:!border-rose-500/50 hover:!text-rose-300`}>Delete</button>
-        </div>
-      </div>
-      <DraftText multiline rows={2} value={line.dialog} onCommit={(v) => onChange({ dialog: v })} insertKey={line.id} registry={registry} onFocus={onFocus} ariaLabel={`Line ${index + 1} dialog`} placeholder="Dialog Bahasa Indonesia" className={`${INPUT} leading-relaxed`} />
-      <p className="mt-1 text-[11px] text-zinc-600">{line.words} words, {line.seconds}s</p>
-    </div>
-  );
-}
-
-function Stage2({ episode, lint, busy, open, onToggle, focusedId, registry, hdrH, onFocusLine, onInsert, onPhaseBeat, onExpand, onLineChange, onLineMove, onLineDelete, onLineAdd, onStudio, onNext }) {
-  const totalLines = episode.phases.reduce((a, p) => a + p.lines.length, 0);
-  return (
-    <div className="space-y-4">
-      <div style={{ top: hdrH }} className="sticky z-30 rounded-xl border border-[#27272a] bg-[#121215]/95 p-3 shadow-lg shadow-black/40 backdrop-blur">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <div>
-            <p className="text-[11px] text-zinc-500">Duration (WPM-weighted)</p>
-            <p className="font-mono text-lg font-semibold text-zinc-100">{fmt(lint?.estimatedSeconds)} <span className="text-xs font-normal text-zinc-500">/ 12:00–14:00</span></p>
-          </div>
-          <div>
-            <p className="text-[11px] text-zinc-500">Lines</p>
-            <p className="font-mono text-lg font-semibold text-zinc-100">{totalLines}</p>
-          </div>
-          <div className="ml-auto flex flex-wrap gap-2">
-            <button type="button" onClick={onStudio} className={BTN_PINK}>Open Recording Studio</button>
-            <button type="button" onClick={onNext} className={BTN_AMBER}>Continue to Stage 3: Packaging -&gt;</button>
-          </div>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[#27272a] pt-2">
-          <span className="text-xs text-zinc-500">Cue &amp; pause palette:</span>
-          {PALETTE.map((c) => (
-            <button key={c.label} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(c)} className={`${BTN_SM} font-mono`}>{c.label}</button>
-          ))}
-          <span className="text-[11px] text-zinc-600">{focusedId ? 'Inserts at the cursor of the selected line' : 'Click a dialog box first'}</span>
-        </div>
       </div>
 
-      {episode.phases.map((phase) => {
-        const stats = lint?.phaseStats?.find((s) => s.key === phase.key);
-        const [lo, hi] = phase.targetLineRange;
-        const count = phase.lines.length;
-        const inRange = count >= lo && count <= hi;
-        const isOpen = open.has(phase.key);
+      <ProductionSheet episode={episode} notify={notify} />
+
+      {[1, 2, 3, 4, 5].map((act) => {
+        const blocks = episode.blocks.filter((b) => b.act === act);
+        const actSeconds = blocks.filter(isInCut).reduce((s, b) => s + b.seconds, 0);
         return (
-          <section key={phase.key} id={`phase-${phase.key}`} className={CARD}>
-            <div className="flex flex-wrap items-center gap-3 p-4">
-              <button type="button" onClick={() => onToggle(phase.key)} aria-expanded={isOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
-                <span className={`text-zinc-500 transition-transform ${isOpen ? 'rotate-90' : ''}`} aria-hidden="true">&gt;</span>
-                <span className="text-base font-semibold text-zinc-100">{phase.title}</span>
-                <span className="text-xs text-zinc-500">target {lo}–{hi} lines</span>
-                <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${count === 0 ? 'border-[#27272a] text-zinc-500' : inRange ? 'border-emerald-500/40 text-emerald-300' : 'border-amber-500/40 text-amber-300'}`}>{count} lines</span>
-                <span className="font-mono text-xs text-zinc-400">{fmt(stats?.seconds)}</span>
+          <section key={act} aria-label={`Act ${act}`} className="space-y-4 pt-2">
+            <div className="flex flex-wrap items-center gap-3 border-b border-[#27272a] pb-2">
+              <h3 className="text-base font-semibold text-zinc-100">Act {act}</h3>
+              {blocks.length > 0 ? (
+                <input
+                  value={blocks[0].actTitle}
+                  onChange={(e) => actions.setActTitle(act, e.target.value)}
+                  placeholder={DEFAULT_ACT_TITLES[act - 1]}
+                  aria-label={`Act ${act} title`}
+                  className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-zinc-300 placeholder:text-zinc-600 hover:border-[#27272a] focus:border-amber-500/60 focus:outline-none"
+                />
+              ) : (
+                <span className="flex-1 text-sm text-zinc-600">{DEFAULT_ACT_TITLES[act - 1]}</span>
+              )}
+              <span className="text-xs tabular-nums text-zinc-500">{formatDuration(actSeconds)}</span>
+            </div>
+
+            {blocks.map((b) =>
+              b.kind === 'core' ? (
+                <CoreCard key={b.id} block={b} actions={actions} />
+              ) : (
+                <ExpansionCard key={b.id} block={b} open={openIds.has(b.id)} onToggleOpen={() => onToggleOpen(b.id)} actions={actions} />
+              )
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => actions.addBlock(act, 'core')} className={BTN_GHOST}>
+                Add core beat
               </button>
-              <button type="button" onClick={() => onExpand(phase.key)} disabled={Boolean(busy)} className={BTN_PINK}>
-                {busy === `phase:${phase.key}` ? 'Expanding...' : 'AI Expand Phase (16–19 Lines)'}
+              <button type="button" onClick={() => actions.addBlock(act, 'expansion')} className={BTN_GHOST}>
+                Add expansion module
               </button>
             </div>
-            {isOpen && (
-              <div className="space-y-3 border-t border-[#27272a] p-4">
-                <Field label="Beat summary">
-                  <DraftText multiline rows={2} value={phase.beatSummary} onCommit={(v) => onPhaseBeat(phase.key, v)} className={INPUT} placeholder="Ringkasan fase ini" />
-                </Field>
-                {phase.lines.map((line, i) => (
-                  <LineEditor
-                    key={line.id}
-                    line={line}
-                    index={i}
-                    count={count}
-                    focused={focusedId === line.id}
-                    registry={registry}
-                    onFocus={() => onFocusLine(line.id)}
-                    onChange={(changes) => onLineChange(phase.key, line.id, changes)}
-                    onMove={(dir) => onLineMove(phase.key, line.id, dir)}
-                    onDelete={() => onLineDelete(phase.key, line)}
-                  />
-                ))}
-                {count === 0 && <p className="rounded-lg border border-dashed border-[#27272a] p-4 text-center text-sm text-zinc-500">No lines yet. Expand this phase with AI or add a line.</p>}
-                <button type="button" onClick={() => onLineAdd(phase.key)} className={BTN}>+ Add Line</button>
-              </div>
-            )}
           </section>
         );
       })}
@@ -761,396 +1212,556 @@ function Stage2({ episode, lint, busy, open, onToggle, focusedId, registry, hdrH
 // App
 // ---------------------------------------------------------------------------
 
+const TABS = [
+  { id: 'packaging', label: 'Packaging & SEO' },
+  { id: 'script', label: '5-Act Script & Pacing' },
+  { id: 'analytics', label: 'Analytics' },
+];
+
+function initEpisodes() {
+  const list = loadEpisodes();
+  return list.length ? list : [createEpisode({})];
+}
+
 export default function App() {
   const [episodes, setEpisodes] = useState(initEpisodes);
   const [activeId, setActiveId] = useState(() => episodes[0].id);
-  const [topMode, setTopMode] = useState('script');
-  const [stage, setStage] = useState(1);
-  const [presets, setPresets] = useState(() => {
-    try {
-      return loadContinuityPresets();
-    } catch {
-      return [];
-    }
-  });
-  const [isStudioOpen, setIsStudioOpen] = useState(false);
+  const [settings, setSettings] = useState(loadSettings);
+  const [tab, setTab] = useState('packaging');
+  const [integrationsOpen, setIntegrationsOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [architectOpen, setArchitectOpen] = useState(false);
   const [sopOpen, setSopOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [lintOpen, setLintOpen] = useState(false);
-  const [busy, setBusy] = useState('');
-  const [premiseNote, setPremiseNote] = useState('');
-  const [openPhases, setOpenPhases] = useState(() => new Set(['open_loop']));
-  const [focusedId, setFocusedId] = useState('');
+  const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | 'desc' | null
+  const [busyText, setBusyText] = useState('');
+  const [openIds, setOpenIds] = useState(() => new Set());
+  const [refImage, setRefImage] = useState(null); // not saved: images are too large for localStorage
+  const [packetInfo, setPacketInfo] = useState(null);
   const [toast, setToast] = useState(null);
-  const [hdrH, setHdrH] = useState(64);
-  const [, setSettings] = useState(loadSettings);
-
-  const episodesRef = useRef(episodes);
-  episodesRef.current = episodes;
-  const registry = useRef({});
   const toastTimer = useRef(null);
-  const headerRef = useRef(null);
 
-  const activeEpisode = episodes.find((e) => e.id === activeId) || episodes[0];
-  const preset = presets.find((p) => p.id === activeEpisode.continuityPresetId) || null;
+  // Full Script Input panel + lore discovery
+  const [scriptText, setScriptText] = useState('');
+  const [structuring, setStructuring] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [candidates, setCandidates] = useState([]);
+  const [report, setReport] = useState(null);
+  const [loreOpen, setLoreOpen] = useState(false);
+  const [loreRev, setLoreRev] = useState(0);
+  const scanSeq = useRef(0);
+  const lastScanned = useRef('');
+  const warnedNoKey = useRef(false);
+
+  // The tab title is always "VScript". Nothing else in the app sets document.title.
+  useEffect(() => {
+    document.title = 'VScript';
+  }, []);
+
+  const episode = episodes.find((e) => e.id === activeId) || episodes[0];
 
   const notify = useCallback((kind, message) => {
     clearTimeout(toastTimer.current);
     setToast({ kind, message });
-    toastTimer.current = setTimeout(() => setToast(null), 6500);
+    toastTimer.current = setTimeout(() => setToast(null), 7000);
   }, []);
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
+  // Progress text while the AI retries or switches model.
+  const onStatus = useCallback((s) => {
+    setBusyText(s.type === 'retry' ? `Gemini is busy, retrying (${s.attempt} of 2)...` : `Switching to ${s.to.replace('models/', '')}...`);
+  }, []);
+
+  // The reference image belongs to the episode being edited, so it is cleared when you switch.
   useEffect(() => {
-    const el = headerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => setHdrH(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+    setRefImage(null);
+  }, [activeId]);
 
-  // Rules reload after Settings closes so the linter sees edits.
-  const loreRules = useMemo(() => loadLoreRules(), [settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const lintResult = useMemo(() => {
-    try {
-      return auditEpisodeV3(activeEpisode, loreRules);
-    } catch {
-      return null;
-    }
-  }, [activeEpisode, loreRules]);
-
-  // ----- persistence: every change is saved immediately through upsertEpisode -----
-
-  const commitEpisode = useCallback(
-    (next) => {
-      let saved;
+  // Save 400 ms after the last change.
+  useEffect(() => {
+    const timer = setTimeout(() => {
       try {
-        saved = upsertEpisode(next);
+        saveEpisodes(episodes);
       } catch (e) {
-        saved = normalizeEpisode({ ...next, updatedAt: new Date().toISOString() });
-        notify('error', e?.message || 'Could not save. Your changes are kept in memory only.');
+        notify('error', e.message);
       }
-      const cur = episodesRef.current;
-      const list = cur.some((x) => x.id === saved.id) ? cur.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...cur];
-      episodesRef.current = list;
-      setEpisodes(list);
-      return saved;
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [episodes, notify]);
+
+  // Patch by id so slow AI answers still land on the episode they were started for.
+  const patchEpisode = useCallback((id, fn) => {
+    setEpisodes((list) => list.map((e) => (e.id === id ? { ...fn(e), updatedAt: new Date().toISOString() } : e)));
+  }, []);
+  const patch = useCallback((fn) => patchEpisode(episode.id, fn), [patchEpisode, episode.id]);
+
+  // ----- block actions -----
+  const actions = {
+    updateBlock: (id, changes) =>
+      patch((e) => withBlocks(e, e.blocks.map((b) => (b.id === id ? normalizeBlock({ ...b, ...changes }) : b)))),
+    toggleBlock: (id, on) => patch((e) => withBlocks(e, setBlockEnabled(e.blocks, id, on))),
+    removeBlock: (id) => patch((e) => withBlocks(e, e.blocks.filter((b) => b.id !== id))),
+    setActTitle: (act, title) =>
+      patch((e) => withBlocks(e, e.blocks.map((b) => (b.act === act ? { ...b, actTitle: title } : b)))),
+    addBlock: (act, kind) => {
+      const block = normalizeBlock({ act, actTitle: actTitleOf(episode.blocks, act), kind, expansionCategory: 'Extended Banter' });
+      patch((e) => withBlocks(e, insertExpansions(e.blocks, [block]))); // inserts after the last block of that act
+      if (kind === 'expansion') setOpenIds((s) => new Set(s).add(block.id));
+    },
+    applyPreset: (mode) =>
+      patch((e) => {
+        const ids = mode === 'short' ? planCut(e.blocks, SHORT_CUT_TARGET_SECONDS).enabledIds : e.blocks.filter((b) => b.kind === 'expansion').map((b) => b.id);
+        return withBlocks(e, applyCut(e.blocks, ids));
+      }),
+  };
+
+  const toggleOpen = (id) =>
+    setOpenIds((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // ----- SOP import -----
+  const applySop = (parsed, replaceBlocks) => {
+    patch((e) => {
+      const next = applySopToEpisode(e, parsed, { replaceBlocks });
+      return next.blocks.length ? withBlocks(next, next.blocks) : next; // chapters follow the imported blocks
+    });
+    setOpenIds(new Set());
+    const p = parsed.episode;
+    const n = parsed.warnings.length;
+    notify(n ? 'warn' : 'ok', `SOP applied: ${p.blocks.length} blocks, ${p.abPackets.length} A/B packages.${n ? ` ${n} ${n === 1 ? 'warning' : 'warnings'}, review them in the import dialog next time.` : ''}`);
+  };
+
+  // ----- AI actions -----
+  const runArchitect = async (raw, fillPackaging) => {
+    const id = episode.id;
+    const r = await architectScript(raw, { onStatus });
+    const blocks = r.blocks.map(normalizeBlock);
+    patchEpisode(id, (e) => {
+      const next = withBlocks({ ...e, rawScript: raw }, blocks);
+      return fillPackaging ? applySeo(next, r) : next;
+    });
+    setOpenIds(new Set());
+    setBusyText('');
+    if (r.offline) {
+      notify('warn', `Basic split used: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}. Expansions are not detected without AI.`);
+    } else {
+      notify('ok', `Structured into ${new Set(blocks.map((b) => b.act)).size} acts and ${blocks.length} blocks.${r.fellBack ? ' A fallback model answered.' : ''}`);
+    }
+  };
+
+  const generateThumbnailAndSeo = async () => {
+    if (!episode.blocks.length) {
+      notify('warn', 'Add or paste a script first. The AI writes the packaging from your script.');
+      setTab('script');
+      return;
+    }
+    const id = episode.id;
+    setBusy('seo');
+    try {
+      const script = episode.blocks.filter(isInCut).map((b) => b.text).join('\n\n');
+      const r = await architectScript(script, { onStatus });
+      patchEpisode(id, (e) => applySeo(e, r));
+      if (r.offline) notify('warn', `Basic text used for empty fields only: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}.`);
+      else notify('ok', 'Title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords updated.');
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  const generatePackets = async () => {
+    if (!refImage) {
+      notify('warn', 'Upload a character reference image first.');
+      return;
+    }
+    const id = episode.id;
+    setBusy('packets');
+    try {
+      const script = episode.blocks.filter(isInCut).map((b) => b.text).join('\n\n');
+      const r = await analyzeReferenceImageAndGenerateThumbnailPackets(
+        { base64: refImage.base64, mimeType: refImage.mimeType, title: episode.title, scriptText: script, loreRules: loadLoreRules() },
+        { onStatus }
+      );
+      setPacketInfo({ episodeId: id, visualTraits: r.visualTraits, warnings: r.warnings, modelUsed: r.modelUsed, fellBack: r.fellBack });
+      if (!r.packets.length) {
+        notify('error', r.error || 'No packages were returned. Try again.');
+        return;
+      }
+      patchEpisode(id, (e) => selectPacket({ ...e, abPackets: r.packets }, 0));
+      notify(r.warnings.length ? 'warn' : 'ok', `3 A/B packets ready. Option 1 is active.${r.warnings.length ? ' Check the warnings below the button.' : ''}`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  const generateDescription = async () => {
+    if (!episode.blocks.length) {
+      notify('warn', 'Add or paste a script first. The description is built from your script and cut.');
+      setTab('script');
+      return;
+    }
+    const id = episode.id;
+    setBusy('desc');
+    try {
+      const r = await generateDescriptionParts(
+        {
+          title: episode.title,
+          hook: episode.notionProps.hook,
+          mainPoints: episode.notionProps.mainPoints,
+          snippet: episode.shortsCut.dialogue,
+          script: episode.blocks.filter(isInCut).map((b) => b.text).join('\n\n'),
+          sfxKeywords: episode.sfxKeywords,
+          topTag: episode.thumbnail.topTag,
+          bottomTag: episode.thumbnail.bottomTag,
+          tags: episode.tags,
+          loreRules: loadLoreRules(),
+        },
+        { onStatus }
+      );
+      patchEpisode(id, (e) => ({
+        ...e,
+        description: buildDescription(r, e.blocks),
+        hashtags: r.hashtags.join(' '),
+        tags: r.seoTags,
+        seoTags: r.seoTags.join(', '),
+      }));
+      const fewChapters = buildChapters(episode.blocks).length < 3 ? ' Fewer than 3 chapters: YouTube will not show them.' : '';
+      if (r.offline) notify('warn', `Basic description written from your episode data: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}.${fewChapters}`);
+      else notify('ok', `Description written.${r.fellBack ? ' A fallback model answered.' : ''}${fewChapters}`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  const updateTimestamps = () => {
+    const next = refreshTimestamps(episode.description, episode.blocks);
+    if (next === null) {
+      notify('warn', 'No "TIMESTAMPS / CHAPTERS" block found in the description. Generate the standard description first.');
+      return;
+    }
+    patch((e) => ({ ...e, description: next }));
+    notify('ok', 'Timestamps updated from the current cut.');
+  };
+
+  const suggestExpansions = async () => {
+    const id = episode.id;
+    setBusy('exp');
+    try {
+      const r = await generateExpansionModules(episode.blocks, { onStatus });
+      if (!r.modules.length) {
+        notify('warn', r.reason || 'No modules were returned. Try again.');
+        return;
+      }
+      // Offline modules are placeholders, so they start switched OFF and stay out of the cut.
+      const mods = r.modules.map((m) => normalizeBlock({ ...m, isEnabled: !r.offline }));
+      patchEpisode(id, (e) => withBlocks(e, insertExpansions(e.blocks, mods)));
+      setOpenIds((s) => new Set([...s, ...mods.map((m) => m.id)]));
+      const added = mods.reduce((sum, m) => sum + m.seconds, 0);
+      notify(r.offline ? 'warn' : 'ok', r.offline ? `Added ${mods.length} draft modules, switched OFF. ${r.error ? `Gemini failed (${r.error}). ` : ''}Write your own lines in each card.` : `Added ${mods.length} expansion modules (${formatImpact(added)}).`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(null);
+      setBusyText('');
+    }
+  };
+
+  // ----- full script panel, AI Auto Structure, lore discovery -----
+  const scanLore = useCallback(
+    async (text) => {
+      const t = text.trim();
+      if (!t || t === lastScanned.current) return;
+      lastScanned.current = t;
+      const seq = ++scanSeq.current;
+      setScanning(true);
+      try {
+        const r = await scanLoreCandidates(t);
+        if (seq !== scanSeq.current) return; // a newer scan or Clear took over
+        if (r.error) {
+          lastScanned.current = ''; // allow a retry
+          notify('warn', `Scan lore gagal: ${r.error}`);
+        } else if (r.offline) {
+          if (!warnedNoKey.current) {
+            warnedNoKey.current = true;
+            notify('warn', 'Scan lore butuh Gemini API key. Simpan key di pengaturan untuk mengaktifkannya.');
+          }
+        }
+        if (r.candidates.length) {
+          setCandidates((prev) => {
+            const known = new Set(prev.map((c) => c.text.toLowerCase()));
+            return [...prev, ...r.candidates.filter((c) => !known.has(c.text.toLowerCase()))];
+          });
+        }
+      } catch (e) {
+        lastScanned.current = '';
+        if (seq === scanSeq.current) notify('warn', `Scan lore gagal: ${e.message}`);
+      } finally {
+        if (seq === scanSeq.current) setScanning(false);
+      }
     },
     [notify]
   );
 
-  const handleUpdateEpisode = useCallback((next) => commitEpisode(next), [commitEpisode]);
-
-  /** Patch by id so slow AI answers and delayed field flushes always land on the right episode. */
-  const updateById = useCallback(
-    (id, fn) => {
-      const cur = episodesRef.current.find((e) => e.id === id);
-      if (cur) commitEpisode(fn(cur));
+  // Ctrl+V while the panel is collapsed lands here: store the text, update badges, scan in the background.
+  const handlePasteText = useCallback(
+    (text) => {
+      setScriptText(text);
+      setReport(null);
+      notify('ok', `Script ditempel: ${rawSpokenWords(text).toLocaleString()} kata. Scan lore jalan di background.`);
+      scanLore(text);
     },
-    [commitEpisode]
+    [notify, scanLore]
   );
-  const epId = activeEpisode.id;
-  const patchEpisode = (changes) => updateById(epId, (e) => ({ ...e, ...changes }));
-  const patchPhase = (key, fn) => updateById(epId, (e) => ({ ...e, phases: e.phases.map((p) => (p.key === key ? fn(p) : p)) }));
 
-  // ----- episode list actions -----
+  const clearScript = () => {
+    scanSeq.current++;
+    lastScanned.current = '';
+    setScanning(false);
+    setScriptText('');
+    setReport(null);
+  };
 
+  const runAutoStructure = async () => {
+    const raw = scriptText.trim();
+    if (!raw) return;
+    if (episode.blocks.length && !window.confirm('AI Auto Structure mengganti script 5 phase episode ini. Lanjut?')) return;
+    const id = episode.id;
+    setStructuring(true);
+    setBusyText('Menyusun 5 phase…');
+    scanLore(raw); // lore scan runs alongside, results show in the suggestion card
+    try {
+      const r = await structureFullScript(raw, { onStatus });
+      const phases = withPhaseTitles(r.phases);
+      patchEpisode(id, (e) => {
+        const next = applyPhasesToEpisode(e, r.phases, raw);
+        return withBlocks(next, next.blocks);
+      });
+      setOpenIds(new Set());
+      const issues = checkScriptCompliance(phases, { pronounRegister: episode.pronounRegister });
+      setReport({
+        issues,
+        coverage: r.coverage,
+        shortened: r.shortened,
+        offline: r.offline,
+        error: r.error,
+        words: phasesSpokenWords(r.phases),
+        lineCount: r.phases.reduce((n, p) => n + p.lines.length, 0),
+        phaseCounts: phases.map((p) => ({ key: p.key, title: p.title, lines: p.lines.length })),
+      });
+      setTab('script');
+      const blocking = issues.filter((i) => i.severity === 'error').length;
+      notify(
+        r.offline || blocking ? 'warn' : 'ok',
+        r.offline
+          ? `Dibagi lokal ke 5 phase: ${r.error ? `Gemini gagal (${r.error})` : 'tidak ada Gemini key'}.`
+          : `Script tersusun di 5 phase.${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
+      );
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setStructuring(false);
+      setBusyText('');
+    }
+  };
+
+  const saveCandidate = (c, { text, category }) => {
+    try {
+      addDiscoveredLore({ text, category, source: c.source });
+      setCandidates((list) => list.filter((x) => x.id !== c.id));
+      setLoreRev((n) => n + 1);
+      notify('ok', 'Masuk ke Lore Dio. Dipakai di prompt Gemini berikutnya.');
+    } catch (e) {
+      notify('error', e.message);
+    }
+  };
+  const dismissCandidate = (id) => setCandidates((list) => list.filter((x) => x.id !== id));
+
+  // ----- episode list -----
   const newEpisode = () => {
-    const saved = commitEpisode(createEpisode({}));
-    setActiveId(saved.id);
-    setTopMode('script');
-    setStage(1);
-    setPremiseNote('');
+    const ep = createEpisode({});
+    setEpisodes((list) => [ep, ...list]);
+    setActiveId(ep.id);
+    setTab('packaging');
   };
 
   const removeEpisode = () => {
-    if (!window.confirm(`Delete "${activeEpisode.title || 'Untitled episode'}"? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete "${episode.title || 'Untitled episode'}"? This cannot be undone.`)) return;
     try {
-      deleteEpisode(epId);
+      deleteEpisode(episode.id);
     } catch (e) {
-      notify('error', e?.message || 'Could not delete the episode.');
-      return;
+      notify('error', e.message);
     }
-    let list = episodesRef.current.filter((e) => e.id !== epId);
-    if (!list.length) {
-      const fresh = createEpisode({});
-      try {
-        list = [upsertEpisode(fresh)];
-      } catch {
-        list = [fresh];
-      }
-    }
-    episodesRef.current = list;
-    setEpisodes(list);
-    setActiveId(list[0].id);
-    setStage(1);
-    notify('ok', 'Episode deleted.');
+    const rest = episodes.filter((e) => e.id !== episode.id);
+    const next = rest.length ? rest : [createEpisode({})];
+    setEpisodes(next);
+    setActiveId(next[0].id);
   };
 
-  const selectEpisode = (id) => {
-    setActiveId(id);
-    setPremiseNote('');
-    setFocusedId('');
-  };
-
-  // ----- continuity -----
-
-  const refreshPreset = (saved) => setPresets((list) => (list.some((p) => p.id === saved.id) ? list.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...list]));
-
-  const newPreset = () => {
-    try {
-      const saved = saveContinuityPreset(createContinuityPreset({ seriesName: activeEpisode.title || 'New series', pillar: activeEpisode.pillar, pronounRegister: activeEpisode.pronounRegister }));
-      refreshPreset(saved);
-      patchEpisode({ continuityPresetId: saved.id });
-    } catch (e) {
-      notify('error', e?.message || 'Could not save the continuity entry.');
-    }
-  };
-  const savePreset = (p) => {
-    try {
-      refreshPreset(saveContinuityPreset(p));
-    } catch (e) {
-      notify('error', e?.message || 'Could not save the continuity entry.');
-    }
-  };
-  const removePreset = () => {
-    if (!preset || !window.confirm(`Delete the continuity entry "${preset.seriesName || 'Untitled series'}"? Episodes using it will be detached.`)) return;
-    try {
-      const remaining = deleteContinuityPreset(preset.id);
-      setPresets(remaining);
-      episodesRef.current.filter((e) => e.continuityPresetId === preset.id).forEach((e) => commitEpisode({ ...e, continuityPresetId: '' }));
-    } catch (e) {
-      notify('error', e?.message || 'Could not delete the continuity entry.');
-    }
-  };
-
-  // ----- AI -----
-
-  const runBlueprint = async () => {
-    const ep = episodesRef.current.find((e) => e.id === epId);
-    if (ep.phases.some((p) => p.beatSummary) && !window.confirm('Replace the current beat summaries with a new AI blueprint?')) return;
-    setBusy('blueprint');
-    try {
-      const r = await generatePhaseBlueprint({
-        premise: ep.rawScript,
-        pillar: ep.pillar,
-        pronounRegister: ep.pronounRegister,
-        sceneSetting: ep.sceneSetting,
-        continuityPreset: presets.find((p) => p.id === ep.continuityPresetId) || undefined,
-      });
-      updateById(epId, (e) => ({
-        ...e,
-        sfxKeywords: r.sfxKeywords.length ? r.sfxKeywords : e.sfxKeywords,
-        phases: e.phases.map((p) => {
-          const hit = r.phases.find((x) => x.key === p.key);
-          return hit ? { ...p, beatSummary: hit.beatSummary } : p;
-        }),
-      }));
-      setPremiseNote(r.premiseSummary ? `AI premise summary: ${r.premiseSummary}` : '');
-      notify('ok', `Blueprint generated${r.fellBack ? ' (fallback model)' : ''}.`);
-    } catch (e) {
-      notify('error', e?.message || 'Blueprint generation failed.');
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const expandPhase = async (key) => {
-    const ep = episodesRef.current.find((e) => e.id === epId);
-    const phase = ep.phases.find((p) => p.key === key);
-    if (phase.lines.length && !window.confirm(`Replace the ${phase.lines.length} existing lines in ${phase.title} with an AI draft?`)) return;
-    if (!phase.beatSummary) notify('warn', `${phase.title} has no beat summary. The draft will be less focused.`);
-    setBusy(`phase:${key}`);
-    try {
-      const r = await expandSinglePhase({ episode: ep, phaseKey: key }, { continuityPreset: presets.find((p) => p.id === ep.continuityPresetId) || undefined });
-      patchPhaseFor(epId, key, (p) => ({ ...p, status: 'drafted', lines: r.lines }));
-      setOpenPhases((s) => new Set(s).add(key));
-      if (r.warnings?.length) notify('warn', `${phase.title}: ${r.warnings.slice(0, 2).join(' ')}${r.warnings.length > 2 ? ` (+${r.warnings.length - 2} more in the linter)` : ''}`);
-      else notify('ok', `${phase.title}: ${r.lineCount} lines drafted (${fmt(r.estimatedSeconds)}).`);
-    } catch (e) {
-      notify('error', e?.message || 'Phase expansion failed.');
-    } finally {
-      setBusy('');
-    }
-  };
-  const patchPhaseFor = (id, key, fn) => updateById(id, (e) => ({ ...e, phases: e.phases.map((p) => (p.key === key ? fn(p) : p)) }));
-
-  // ----- line editing -----
-
-  const changeLine = (key, lineId, changes) => patchPhase(key, (p) => ({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, ...changes } : l)) }));
-  const moveLine = (key, lineId, dir) =>
-    patchPhase(key, (p) => {
-      const i = p.lines.findIndex((l) => l.id === lineId);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= p.lines.length) return p;
-      const lines = [...p.lines];
-      [lines[i], lines[j]] = [lines[j], lines[i]];
-      return { ...p, lines };
-    });
-  const deleteLine = (key, line) => {
-    if (line.dialog.trim() && !window.confirm('Delete this line?')) return;
-    patchPhase(key, (p) => ({ ...p, lines: p.lines.filter((l) => l.id !== line.id) }));
-  };
-  const addLine = (key) => {
-    const line = createPhaseLine({ register: 'SOFT' });
-    patchPhase(key, (p) => ({ ...p, status: p.status === 'pending' ? 'drafted' : p.status, lines: [...p.lines, line] }));
-    setFocusedId(line.id);
-  };
-  const insertCue = ({ text, back }) => {
-    const fn = registry.current[focusedId];
-    if (fn) fn(text, back);
-    else notify('warn', 'Click inside a dialog box first, then pick a cue.');
-  };
-
-  // ----- linter jump -----
-
-  const jumpToIssue = (issue) => {
-    setLintOpen(false);
-    setTopMode('script');
-    const id = issue.lineId || '';
-    const inRelease = /^(title-|thumb-)/.test(id) || id === 'premierePost' || ['title', 'thumbnail', 'community'].includes(issue.category);
-    if (inRelease) return setStage(3);
-    setStage(2);
-    const phase = activeEpisode.phases.find((p) => p.lines.some((l) => l.id === id)) || activeEpisode.phases.find((p) => p.key === issue.phaseKey);
-    if (phase) setOpenPhases((s) => new Set(s).add(phase.key));
-    setTimeout(() => document.getElementById(id ? `line-${id}` : `phase-${phase?.key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
-    return undefined;
-  };
-
-  // ----- SOP import -----
-
-  const importSop = (parsed, target, replaceBlocks) => {
-    try {
-      const base = target === 'new' ? createEpisode({}) : activeEpisode;
-      const next = applySopToEpisode(base, parsed, { replaceBlocks: target === 'new' ? true : replaceBlocks });
-      const saved = commitEpisode(next);
-      setActiveId(saved.id);
-      setTopMode('script');
-      setStage(saved.phases.some((p) => p.lines.length) ? 2 : 1);
-      setSopOpen(false);
-      notify(parsed.warnings.length ? 'warn' : 'ok', `SOP imported${parsed.warnings.length ? ` with ${parsed.warnings.length} warnings` : ''}.`);
-    } catch (e) {
-      notify('error', e?.message || 'Could not import the SOP.');
-    }
-  };
-
-  // ----- render -----
-
-  const done = [activeEpisode.phases.every((p) => p.beatSummary), activeEpisode.phases.every((p) => p.lines.length > 0), activeEpisode.releasePackage.step2A.isTitleLocked];
+  // ----- header status -----
+  const modelLabel = settings.geminiModelOverride || settings.geminiModelLabel || settings.geminiModel.replace('models/', '');
+  const gemini = !settings.geminiApiKey
+    ? { tone: 'idle', label: 'AI not set up' }
+    : modelLabel
+      ? { tone: 'ok', label: modelLabel }
+      : { tone: 'warn', label: 'Pick a model' };
+  const yt = isAuthenticated()
+    ? { tone: 'ok', label: 'YouTube connected' }
+    : episode.youtube.syncedAt
+      ? { tone: 'ok', label: `Synced ${new Date(episode.youtube.syncedAt).toLocaleDateString()}` }
+      : settings.googleClientId
+        ? { tone: 'warn', label: 'Ready to sync' }
+        : { tone: 'idle', label: 'YouTube not set up' };
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
-      <header ref={headerRef} className="sticky top-0 z-40 border-b border-[#27272a] bg-[#09090b]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="mr-1 flex items-center gap-2" aria-label="VScript">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <rect x="1" y="1" width="22" height="22" rx="6" fill="#121215" stroke="#f59e0b" />
-                <path d="M5 12h2m2-4v8m3-10v12m3-9v6m3-4h1" stroke="#f28da8" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-              <span className="text-lg font-bold tracking-tight">V<span className="text-amber-500">Script</span></span>
-            </div>
-            <select value={activeEpisode.id} onChange={(e) => selectEpisode(e.target.value)} aria-label="Episode" className={`${INPUT} !w-auto max-w-[16rem]`}>
-              {episodes.map((e) => <option key={e.id} value={e.id}>{label(e)}</option>)}
-            </select>
-            <button type="button" onClick={removeEpisode} aria-label="Delete episode" title="Delete episode" className={`${BTN_SM} hover:!border-rose-500/50 hover:!text-rose-300`}>Delete</button>
-            <button type="button" onClick={newEpisode} className={BTN}>+ New Episode</button>
-            <button type="button" onClick={() => setSopOpen(true)} className={BTN}>Import SOP</button>
-          </div>
-
-          <nav role="tablist" aria-label="Studio mode" className="mx-auto flex rounded-lg border border-[#27272a] bg-[#121215] p-1">
-            {MODES.map((m) => (
-              <button key={m.id} type="button" role="tab" aria-selected={topMode === m.id} onClick={() => setTopMode(m.id)} className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${topMode === m.id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'}`}>
-                {m.label}
-              </button>
+      <header className="sticky top-0 z-30 border-b border-[#27272a] bg-[#09090b]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3">
+          <h1 className="mr-1 text-lg font-semibold tracking-tight text-amber-400">VScript</h1>
+          <select
+            value={episode.id}
+            onChange={(e) => setActiveId(e.target.value)}
+            aria-label="Episode"
+            className="vs-touch min-h-[2.25rem] min-w-0 max-w-[16rem] rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
+          >
+            {episodes.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.title || 'Untitled episode'}
+              </option>
             ))}
-          </nav>
+          </select>
+          <button type="button" onClick={newEpisode} className={BTN_GHOST}>
+            New episode
+          </button>
+          <button type="button" onClick={() => setSopOpen(true)} className={BTN_GHOST}>
+            Import SOP
+          </button>
+          <button type="button" onClick={removeEpisode} className={`${BTN_GHOST} hover:!border-rose-500/50 hover:!text-rose-300`}>
+            Delete
+          </button>
 
-          <div className="flex items-center gap-2">
-            <LinterBadge lint={lintResult} episode={activeEpisode} open={lintOpen} onToggle={setLintOpen} onJump={jumpToIssue} />
-            <button type="button" onClick={() => setIsStudioOpen(true)} className={BTN_AMBER}>Recording Studio</button>
-            <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Settings" title="Settings" className={BTN}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setLoreOpen(true)} className={BTN_GHOST}>
+              Lore Dio
+            </button>
+            <button type="button" onClick={() => setStudioOpen(true)} disabled={!episode.blocks.length} className={BTN_GHOST}>
+              Recording Studio
+            </button>
+            <button
+              type="button"
+              onClick={() => setIntegrationsOpen(true)}
+              aria-label={`API and YouTube settings. AI: ${gemini.label}. YouTube: ${yt.label}`}
+              className="vs-touch flex min-h-[2.25rem] items-center gap-3 rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-left transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+            >
+              <span className="flex items-center gap-1.5 text-xs text-zinc-300">
+                <Dot tone={gemini.tone} />
+                <span className="max-w-[10rem] truncate">{gemini.label}</span>
+              </span>
+              <span className="h-4 w-px bg-[#27272a]" aria-hidden="true" />
+              <span className="flex items-center gap-1.5 text-xs text-zinc-300">
+                <Dot tone={yt.tone} />
+                <span className="max-w-[9rem] truncate">{yt.label}</span>
+              </span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-zinc-500" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+                <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
               </svg>
             </button>
           </div>
         </div>
+
+        <div className="mx-auto max-w-5xl px-4">
+          <div role="tablist" aria-label="Episode sections" className="-mb-px flex gap-1 overflow-x-auto">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+                  tab === t.id ? 'border-amber-500 text-amber-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        {topMode === 'script' && (
-          <>
-            <ol className="mb-5 grid gap-2 md:grid-cols-3" aria-label="Workflow stages">
-              {STAGES.map((s) => {
-                const active = stage === s.n;
-                return (
-                  <li key={s.n}>
-                    <button type="button" onClick={() => setStage(s.n)} aria-current={active ? 'step' : undefined} className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${active ? 'border-amber-500/60 bg-amber-500/10' : 'border-[#27272a] bg-[#121215] hover:border-zinc-600'}`}>
-                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold ${done[s.n - 1] ? 'bg-emerald-500 text-zinc-950' : active ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}`}>{done[s.n - 1] ? '✓' : s.n}</span>
-                      <span>
-                        <span className="block text-[11px] text-zinc-500">Stage {s.n}</span>
-                        <span className={`block text-sm font-semibold ${active ? 'text-amber-300' : 'text-zinc-200'}`}>{s.title}</span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-
-            {stage === 1 && (
-              <Stage1
-                episode={activeEpisode}
-                presets={presets}
-                preset={preset}
-                busy={busy}
-                premiseNote={premiseNote}
-                onPatch={patchEpisode}
-                onPhaseBeat={(key, v) => patchPhase(key, (p) => ({ ...p, beatSummary: v }))}
-                onAttach={(id) => patchEpisode({ continuityPresetId: id })}
-                onNewPreset={newPreset}
-                onSavePreset={savePreset}
-                onDeletePreset={removePreset}
-                onBlueprint={runBlueprint}
-                onNext={() => setStage(2)}
-              />
-            )}
-            {stage === 2 && (
-              <Stage2
-                episode={activeEpisode}
-                lint={lintResult}
-                busy={busy}
-                open={openPhases}
-                onToggle={(key) => setOpenPhases((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; })}
-                focusedId={focusedId}
-                registry={registry}
-                hdrH={hdrH}
-                onFocusLine={setFocusedId}
-                onInsert={insertCue}
-                onPhaseBeat={(key, v) => patchPhase(key, (p) => ({ ...p, beatSummary: v }))}
-                onExpand={expandPhase}
-                onLineChange={changeLine}
-                onLineMove={moveLine}
-                onLineDelete={deleteLine}
-                onLineAdd={addLine}
-                onStudio={() => setIsStudioOpen(true)}
-                onNext={() => setStage(3)}
-              />
-            )}
-            {stage === 3 && <ReleasePackagingPanel episode={activeEpisode} onUpdateEpisode={handleUpdateEpisode} lintResult={lintResult} />}
-          </>
+      <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:py-8">
+        <FullScriptPastePanel
+          text={scriptText}
+          onTextChange={setScriptText}
+          onPasteText={handlePasteText}
+          onAutoStructure={runAutoStructure}
+          onClear={clearScript}
+          busy={structuring}
+          busyText={busyText}
+          scanning={scanning}
+          loreCount={candidates.length}
+          onReviewLore={() => document.getElementById('lore-suggestions')?.scrollIntoView({ block: 'nearest' })}
+          report={report}
+          onCloseReport={() => setReport(null)}
+        />
+        <LoreSuggestions candidates={candidates} onSave={saveCandidate} onDismiss={dismissCandidate} onDismissAll={() => setCandidates([])} />
+        <div role="tabpanel">
+        {tab === 'packaging' && (
+          <PackagingTab
+            episode={episode}
+            patch={patch}
+            notify={notify}
+            busy={busy}
+            busyText={busyText}
+            hasKey={Boolean(settings.geminiApiKey)}
+            refImage={refImage}
+            onPickImage={setRefImage}
+            onClearImage={() => setRefImage(null)}
+            packetInfo={packetInfo}
+            onGeneratePackets={generatePackets}
+            onGenerateSeo={generateThumbnailAndSeo}
+            onGenerateDescription={generateDescription}
+            onUpdateTimestamps={updateTimestamps}
+          />
         )}
-        {topMode === 'live' && <LiveStreamDeckPanel onBackToScript={() => setTopMode('script')} />}
-        {topMode === 'analytics' && <AnalyticsPanel episodes={episodes} activeEpisode={activeEpisode} />}
+        {tab === 'script' && (
+          <ScriptTab
+            episode={episode}
+            actions={actions}
+            busy={busy}
+            busyText={busyText}
+            openIds={openIds}
+            onToggleOpen={toggleOpen}
+            onOpenArchitect={() => setArchitectOpen(true)}
+            onSuggest={suggestExpansions}
+            onOpenStudio={() => setStudioOpen(true)}
+            notify={notify}
+          />
+        )}
+        {tab === 'analytics' && (
+          <AnalyticsPanel episode={episode} onEpisodeChange={(ep) => patchEpisode(ep.id, () => ep)} onOpenSettings={() => setIntegrationsOpen(true)} />
+        )}
+        </div>
       </main>
 
-      <TeleprompterModal episode={activeEpisode} isOpen={isStudioOpen} open={isStudioOpen} onClose={() => setIsStudioOpen(false)} onUpdateEpisode={handleUpdateEpisode} />
-      {sopOpen && <SopImportModal episode={activeEpisode} loreRules={loreRules} onClose={() => setSopOpen(false)} onImport={importSop} />}
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} onSaved={setSettings} notify={notify} />}
+      <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} />
+      <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
+      <ArchitectDrawer open={architectOpen} onClose={() => setArchitectOpen(false)} episode={episode} onRun={runArchitect} />
+      <LoreManagerModal open={loreOpen} onClose={() => setLoreOpen(false)} notify={notify} revision={loreRev} />
+      <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} />
 
       {toast && (
-        <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST[toast.kind]}`}>
+        <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>
           {toast.message}
         </div>
       )}

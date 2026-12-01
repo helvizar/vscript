@@ -1,0 +1,202 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { rawSpokenWords } from '../core/scriptStructurer.js';
+
+// Full Script Input: top of the workspace. Starts collapsed.
+// Ctrl+V anywhere (focus not in an input, textarea or contenteditable) stores the pasted text here,
+// updates the badges and starts a background lore scan without opening the panel.
+
+const WPM = 130; // estimated spoken pace for the runtime badge
+
+export const formatRuntime = (words) => {
+  const total = Math.round((words / WPM) * 60);
+  return `~${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`;
+};
+
+const SEVERITY_STYLE = {
+  error: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
+  warn: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  info: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+};
+const TYPE_LABEL = { canon: 'Canon', banned: 'Kata dilarang', stiff: 'Kaku' };
+
+const Chevron = ({ open }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}>
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+);
+
+function Badge({ children, tone = 'neutral', title }) {
+  const tones = {
+    neutral: 'border-[#27272a] bg-[#09090b] text-zinc-300',
+    amber: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+    busy: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+  };
+  return (
+    <span title={title} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-medium tabular-nums ${tones[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+function Report({ report, onClose }) {
+  const [showAll, setShowAll] = useState(false);
+  const issues = report.issues;
+  const shown = showAll ? issues : issues.slice(0, 8);
+  const counts = { error: 0, warn: 0, info: 0 };
+  issues.forEach((i) => counts[i.severity]++);
+
+  return (
+    <div className="mt-4 rounded-lg border border-[#27272a] bg-[#09090b] p-4" aria-label="Structure report">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-zinc-100">Hasil AI Auto Structure</h3>
+        <span className="text-xs text-zinc-500">
+          {report.lineCount} baris · {report.words} kata · {report.offline ? 'split lokal (tanpa AI)' : 'Gemini'}
+        </span>
+        <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+          Tutup
+        </button>
+      </div>
+
+      {report.shortened && (
+        <p role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+          Gemini memotong teks ({Math.round(report.coverage * 100)}% kata tersisa), jadi hasilnya dibuang. Script dibagi lokal supaya semua kata tetap utuh.
+        </p>
+      )}
+      {report.error && <p className="mt-3 text-xs text-amber-300">Gemini gagal: {report.error}</p>}
+
+      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        {report.phaseCounts.map((p) => (
+          <span key={p.key} className="rounded-md border border-[#27272a] px-2 py-1 text-zinc-400">
+            {p.title}: <span className="tabular-nums text-zinc-200">{p.lines}</span>
+          </span>
+        ))}
+      </div>
+
+      {issues.length === 0 ? (
+        <p className="mt-3 text-sm text-emerald-300">Lolos cek gaya dan canon. Tidak ada temuan.</p>
+      ) : (
+        <>
+          <p className="mt-3 text-xs text-zinc-400">
+            {counts.error} canon error · {counts.warn} kata dilarang · {counts.info} catatan gaya
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {shown.map((i) => (
+              <li key={i.id} className={`flex flex-wrap items-baseline gap-x-2 rounded-md border px-3 py-1.5 text-xs ${SEVERITY_STYLE[i.severity]}`}>
+                <span className="font-semibold">{TYPE_LABEL[i.type]}</span>
+                <span className="text-zinc-400">
+                  {i.phaseTitle} · baris {i.lineNumber}
+                </span>
+                <span className="basis-full sm:basis-auto">{i.message}</span>
+              </li>
+            ))}
+          </ul>
+          {issues.length > 8 && (
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-xs font-medium text-amber-400 hover:text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+              {showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${issues.length})`}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function FullScriptPastePanel({
+  text,
+  onTextChange,
+  onPasteText,
+  onAutoStructure,
+  onClear,
+  busy = false,
+  busyText = '',
+  scanning = false,
+  loreCount = 0,
+  onReviewLore,
+  report = null,
+  onCloseReport,
+}) {
+  const [expanded, setExpanded] = useState(false); // collapsed on load
+  const bodyId = useId();
+  const taId = useId();
+
+  const words = useMemo(() => rawSpokenWords(text), [text]);
+  const hasText = text.trim().length > 0;
+
+  // Global Ctrl+V. Ignored while focus is in a field or dialog, so normal pasting keeps working there.
+  const pasteRef = useRef(onPasteText);
+  useEffect(() => {
+    pasteRef.current = onPasteText;
+  }, [onPasteText]);
+  useEffect(() => {
+    const handler = (e) => {
+      const t = e.target instanceof Element ? e.target : document.activeElement;
+      if (t?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]') || t?.isContentEditable) return;
+      const pasted = e.clipboardData?.getData('text/plain') || '';
+      if (!pasted.trim()) return;
+      e.preventDefault();
+      pasteRef.current?.(pasted);
+    };
+    window.addEventListener('paste', handler);
+    return () => window.removeEventListener('paste', handler);
+  }, []);
+
+  return (
+    <section aria-label="Full Script Input" className="rounded-xl border border-[#27272a] bg-[#121215]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          className="vs-touch flex min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+        >
+          <Chevron open={expanded} />
+          <span className="text-base font-semibold text-zinc-100">Full Script Input</span>
+          <span className="sr-only">{expanded ? 'Collapse' : 'Expand'}</span>
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+          <Badge title="Kata yang diucapkan (tag [..] dan (..) tidak dihitung)">{words.toLocaleString()} kata</Badge>
+          <Badge title={`Estimasi durasi bicara pada ~${WPM} WPM`}>{formatRuntime(words)}</Badge>
+          {scanning && <Badge tone="busy">Scan lore…</Badge>}
+          {!scanning && loreCount > 0 && (
+            <button type="button" onClick={onReviewLore} className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+              <Badge tone="amber" title="Lore baru terdeteksi. Klik untuk lihat.">
+                {loreCount} lore baru
+              </Badge>
+            </button>
+          )}
+        </div>
+
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
+            Clear
+          </button>
+          <button type="button" onClick={onAutoStructure} disabled={!hasText || busy} className="vs-touch rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
+            {busy ? busyText || 'Menyusun…' : 'AI Auto Structure'}
+          </button>
+        </div>
+      </div>
+
+      <div id={bodyId} hidden={!expanded} className="border-t border-[#27272a] p-4">
+        <label htmlFor={taId} className="mb-2 block text-xs font-medium text-zinc-400">
+          Script lengkap. Tempel dengan Ctrl+V, di mana saja di halaman ini.
+        </label>
+        <textarea
+          id={taId}
+          value={text}
+          onChange={(e) => onTextChange(e.target.value)}
+          spellCheck={false}
+          placeholder="Tempel seluruh script (12–14 menit, ~1.500–1.850 kata) di sini…"
+          className="vs-script-text max-h-80 min-h-[12rem] w-full resize-y overflow-y-auto rounded-lg border border-[#27272a] bg-[#09090b] px-4 py-3 text-[15px] leading-7 text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40"
+        />
+      </div>
+
+      {report && (
+        <div className="px-4 pb-4">
+          <Report report={report} onClose={onCloseReport} />
+        </div>
+      )}
+    </section>
+  );
+}
