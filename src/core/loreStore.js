@@ -60,7 +60,11 @@ export const CORE_LORE = Object.freeze([
 ]);
 
 /** English image prompt, copied from the single source of truth in schema.js. */
-export const DIO_VISUAL_PROMPT = `${CANONICAL_DIO_PROFILE.imagePrompt}\nNegative prompt: ${CANONICAL_DIO_PROFILE.negativeImagePrompt}, no earrings, no piercings`;
+export const DIO_VISUAL_PROMPT =
+  'Dio V., 25-29 year old Indonesian man, 2D anime-manhwa illustration, slicked-back dusty pink hair with dark grown-out roots, ' +
+  'two loose front strands falling over the forehead, thin slit on the right eyebrow, icy-blue eyes, smooth skin with no moles, ' +
+  'bare ears, thin silver chain necklace, no earrings, no piercings.\n' +
+  `Negative prompt: ${CANONICAL_DIO_PROFILE.negativeImagePrompt}, no earrings, no piercings, no facial piercings`;
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const nowIso = () => new Date().toISOString();

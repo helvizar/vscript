@@ -4,7 +4,8 @@ import AnalyticsPanel from './components/AnalyticsPanel.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import FullScriptPastePanel from './components/FullScriptPastePanel.jsx';
 import LoreSuggestions from './components/LoreSuggestions.jsx';
-import LoreManagerModal from './components/LoreManagerModal.jsx';
+import LoreTab from './components/LoreTab.jsx';
+import SeriesTab from './components/SeriesTab.jsx';
 import './App.css';
 import {
   DEFAULT_ACT_TITLES,
@@ -511,7 +512,7 @@ function ProductionSheet({ episode, notify }) {
 
       {open && (
         <div className="space-y-6 border-t border-[#27272a] px-5 py-5">
-          {ready === 0 && <p className="text-sm text-zinc-500">Nothing here yet. Use Import SOP, or Paste Full Script & AI Auto-Structure, to fill it.</p>}
+          {ready === 0 && <p className="text-sm text-zinc-500">Nothing here yet. Use Import SOP, or paste your script into Full Script Input above and click AI Auto Structure.</p>}
 
           <section aria-label="Notion properties" className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -684,99 +685,6 @@ function SopImportModal({ open, onClose, episode, onApply }) {
           </button>
         </footer>
       </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Drawer: paste a whole script, AI splits it into 5 acts
-// ---------------------------------------------------------------------------
-
-function ArchitectDrawer({ open, onClose, episode, onRun }) {
-  const [text, setText] = useState('');
-  const [fill, setFill] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setText(episode.rawScript || '');
-    setFill(true);
-    setError('');
-    setBusy(false);
-    // Reset only when the drawer opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && !busy && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, busy, onClose]);
-
-  if (!open) return null;
-
-  const words = countWords(text);
-  const run = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await onRun(text, fill);
-      onClose();
-    } catch (e) {
-      setError(e.message);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <aside role="dialog" aria-modal="true" aria-labelledby="architect-title" className="flex h-full w-full max-w-lg flex-col border-l border-[#27272a] bg-[#121215] shadow-2xl">
-        <header className="flex items-start justify-between gap-4 border-b border-[#27272a] px-5 py-4">
-          <div>
-            <h2 id="architect-title" className="text-lg font-semibold text-zinc-100">
-              Paste full script
-            </h2>
-            <p className="mt-0.5 text-sm text-zinc-500">AI splits it into Acts 1 to 5, picks a vocal register for each part, and marks optional scenes as expansions.</p>
-          </div>
-          <button type="button" onClick={onClose} disabled={busy} className={BTN_GHOST}>
-            Close
-          </button>
-        </header>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 py-4">
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Paste your whole raw script here. Separate beats with blank lines for the best split."
-            aria-label="Full raw script"
-            className={`${INPUT} min-h-0 flex-1 resize-none leading-relaxed`}
-            disabled={busy}
-          />
-          <p className="text-xs text-zinc-500">
-            {words.toLocaleString()} words, about {(words / 105).toFixed(1)} minutes at a soft comfort pace.
-          </p>
-          <label className="flex items-start gap-2 text-sm text-zinc-300">
-            <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} className="mt-0.5 accent-amber-500" disabled={busy} />
-            <span>Also write the title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords</span>
-          </label>
-          {episode.blocks.length > 0 && (
-            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">This replaces the current acts, beats and expansions in this episode.</p>
-          )}
-          {error && (
-            <p className="text-sm text-rose-400" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <footer className="border-t border-[#27272a] px-5 py-4">
-          <button type="button" onClick={run} disabled={busy || !words} className={`${BTN_AMBER} w-full`}>
-            {busy ? 'Structuring your script...' : 'Auto-structure into 5 acts'}
-          </button>
-        </footer>
-      </aside>
     </div>
   );
 }
@@ -1131,24 +1039,12 @@ function PackagingTab({ episode, patch, notify, busy, busyText, hasKey, refImage
 // Tab: 5-Act Script and Pacing
 // ---------------------------------------------------------------------------
 
-function ScriptTab({ episode, actions, busy, busyText, openIds, onToggleOpen, onOpenArchitect, onSuggest, onOpenStudio, notify }) {
+function ScriptTab({ episode, actions, busy, busyText, openIds, onToggleOpen, onSuggest, onOpenStudio, notify }) {
   const runtime = calcRuntime(episode.blocks);
   const hasBlocks = episode.blocks.length > 0;
 
   return (
     <div className="space-y-6">
-      <div className={`${CARD} border-amber-500/30 p-5`}>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-md">
-            <h3 className="text-base font-semibold text-zinc-100">{hasBlocks ? 'Restructure from a full script' : 'Start from your full script'}</h3>
-            <p className="mt-1 text-sm text-zinc-500">Paste the whole thing. AI builds the five acts, assigns vocal registers and separates the story spine from optional scenes.</p>
-          </div>
-          <button type="button" onClick={onOpenArchitect} className={`${BTN_AMBER} px-5 py-2.5`}>
-            Paste Full Script & AI Auto-Structure
-          </button>
-        </div>
-      </div>
-
       <CutMeter runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -1216,6 +1112,8 @@ const TABS = [
   { id: 'packaging', label: 'Packaging & SEO' },
   { id: 'script', label: '5-Act Script & Pacing' },
   { id: 'analytics', label: 'Analytics' },
+  { id: 'lore', label: 'Lore' },
+  { id: 'series', label: 'Series' },
 ];
 
 function initEpisodes() {
@@ -1230,7 +1128,6 @@ export default function App() {
   const [tab, setTab] = useState('packaging');
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
-  const [architectOpen, setArchitectOpen] = useState(false);
   const [sopOpen, setSopOpen] = useState(false);
   const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | 'desc' | null
   const [busyText, setBusyText] = useState('');
@@ -1246,8 +1143,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [candidates, setCandidates] = useState([]);
   const [report, setReport] = useState(null);
-  const [loreOpen, setLoreOpen] = useState(false);
-  const [loreRev, setLoreRev] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(false); // Full Script Input starts collapsed, stays put across tab switches
   const scanSeq = useRef(0);
   const lastScanned = useRef('');
   const warnedNoKey = useRef(false);
@@ -1334,23 +1230,6 @@ export default function App() {
   };
 
   // ----- AI actions -----
-  const runArchitect = async (raw, fillPackaging) => {
-    const id = episode.id;
-    const r = await architectScript(raw, { onStatus });
-    const blocks = r.blocks.map(normalizeBlock);
-    patchEpisode(id, (e) => {
-      const next = withBlocks({ ...e, rawScript: raw }, blocks);
-      return fillPackaging ? applySeo(next, r) : next;
-    });
-    setOpenIds(new Set());
-    setBusyText('');
-    if (r.offline) {
-      notify('warn', `Basic split used: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}. Expansions are not detected without AI.`);
-    } else {
-      notify('ok', `Structured into ${new Set(blocks.map((b) => b.act)).size} acts and ${blocks.length} blocks.${r.fellBack ? ' A fallback model answered.' : ''}`);
-    }
-  };
-
   const generateThumbnailAndSeo = async () => {
     if (!episode.blocks.length) {
       notify('warn', 'Add or paste a script first. The AI writes the packaging from your script.');
@@ -1578,7 +1457,6 @@ export default function App() {
     try {
       addDiscoveredLore({ text, category, source: c.source });
       setCandidates((list) => list.filter((x) => x.id !== c.id));
-      setLoreRev((n) => n + 1);
       notify('ok', 'Masuk ke Lore Dio. Dipakai di prompt Gemini berikutnya.');
     } catch (e) {
       notify('error', e.message);
@@ -1650,9 +1528,6 @@ export default function App() {
           </button>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setLoreOpen(true)} className={BTN_GHOST}>
-              Lore Dio
-            </button>
             <button type="button" onClick={() => setStudioOpen(true)} disabled={!episode.blocks.length} className={BTN_GHOST}>
               Recording Studio
             </button>
@@ -1700,21 +1575,6 @@ export default function App() {
       </header>
 
       <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:py-8">
-        <FullScriptPastePanel
-          text={scriptText}
-          onTextChange={setScriptText}
-          onPasteText={handlePasteText}
-          onAutoStructure={runAutoStructure}
-          onClear={clearScript}
-          busy={structuring}
-          busyText={busyText}
-          scanning={scanning}
-          loreCount={candidates.length}
-          onReviewLore={() => document.getElementById('lore-suggestions')?.scrollIntoView({ block: 'nearest' })}
-          report={report}
-          onCloseReport={() => setReport(null)}
-        />
-        <LoreSuggestions candidates={candidates} onSave={saveCandidate} onDismiss={dismissCandidate} onDismissAll={() => setCandidates([])} />
         <div role="tabpanel">
         {tab === 'packaging' && (
           <PackagingTab
@@ -1735,6 +1595,24 @@ export default function App() {
           />
         )}
         {tab === 'script' && (
+          <div className="space-y-6">
+            <FullScriptPastePanel
+              text={scriptText}
+              onTextChange={setScriptText}
+              onPasteText={handlePasteText}
+              onAutoStructure={runAutoStructure}
+              onClear={clearScript}
+              busy={structuring}
+              busyText={busyText}
+              scanning={scanning}
+              loreCount={candidates.length}
+              onReviewLore={() => document.getElementById('lore-suggestions')?.scrollIntoView({ block: 'nearest' })}
+              report={report}
+              onCloseReport={() => setReport(null)}
+              expanded={panelOpen}
+              onExpandedChange={setPanelOpen}
+            />
+            <LoreSuggestions candidates={candidates} onSave={saveCandidate} onDismiss={dismissCandidate} onDismissAll={() => setCandidates([])} />
           <ScriptTab
             episode={episode}
             actions={actions}
@@ -1742,22 +1620,22 @@ export default function App() {
             busyText={busyText}
             openIds={openIds}
             onToggleOpen={toggleOpen}
-            onOpenArchitect={() => setArchitectOpen(true)}
             onSuggest={suggestExpansions}
             onOpenStudio={() => setStudioOpen(true)}
             notify={notify}
           />
+          </div>
         )}
         {tab === 'analytics' && (
           <AnalyticsPanel episode={episode} onEpisodeChange={(ep) => patchEpisode(ep.id, () => ep)} onOpenSettings={() => setIntegrationsOpen(true)} />
         )}
+        {tab === 'lore' && <LoreTab notify={notify} refreshKey={integrationsOpen} />}
+        {tab === 'series' && <SeriesTab refreshKey={integrationsOpen} />}
         </div>
       </main>
 
       <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} />
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
-      <ArchitectDrawer open={architectOpen} onClose={() => setArchitectOpen(false)} episode={episode} onRun={runArchitect} />
-      <LoreManagerModal open={loreOpen} onClose={() => setLoreOpen(false)} notify={notify} revision={loreRev} />
       <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} />
 
       {toast && (

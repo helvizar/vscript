@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { rawSpokenWords } from '../core/scriptStructurer.js';
 
 // Full Script Input: top of the workspace. Starts collapsed.
+// Rendered only inside the 5-Act Script & Pacing tab, so the Ctrl+V listener below exists only while that tab is open.
 // Ctrl+V anywhere (focus not in an input, textarea or contenteditable) stores the pasted text here,
 // updates the badges and starts a background lore scan without opening the panel.
 
@@ -114,8 +115,17 @@ export default function FullScriptPastePanel({
   onReviewLore,
   report = null,
   onCloseReport,
+  expanded: expandedProp,
+  onExpandedChange,
 }) {
-  const [expanded, setExpanded] = useState(false); // collapsed on load
+  // Collapsed on load. App can own the state so it survives tab switches; otherwise it is local.
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const expanded = expandedProp ?? localExpanded;
+  const setExpanded = (fn) => {
+    const next = typeof fn === 'function' ? fn(expanded) : fn;
+    setLocalExpanded(next);
+    onExpandedChange?.(next);
+  };
   const bodyId = useId();
   const taId = useId();
 
