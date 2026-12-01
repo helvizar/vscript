@@ -900,6 +900,33 @@ export const createContinuityPreset = (partial = {}) => normalizeContinuityPrese
 // Episodes
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Production Sheet (per-phase mix notes + SFX rows with English Pixabay keywords)
+// ---------------------------------------------------------------------------
+
+/** Phase mix: { key, eq, ambience, edited }. SFX row: { id, phaseKey, cue, keyword, lineNumber, edited, manual }. */
+export function normalizeProductionSheet(ps) {
+  const x = obj(ps);
+  const phases = (Array.isArray(x.phases) ? x.phases : [])
+    .map((p) => obj(p))
+    .filter((p) => PHASE_DEFINITIONS.some((d) => d.key === p.key))
+    .map((p) => ({ key: p.key, eq: str(p.eq), ambience: str(p.ambience), edited: p.edited === true }));
+  const sfx = (Array.isArray(x.sfx) ? x.sfx : [])
+    .map((r) => obj(r))
+    .filter((r) => str(r.cue) || str(r.keyword))
+    .slice(0, 80)
+    .map((r) => ({
+      id: str(r.id) || makeId('sfx'),
+      phaseKey: PHASE_DEFINITIONS.some((d) => d.key === r.phaseKey) ? r.phaseKey : 'immersion',
+      cue: str(r.cue),
+      keyword: str(r.keyword),
+      lineNumber: Math.max(0, Math.round(Number(r.lineNumber)) || 0),
+      edited: r.edited === true,
+      manual: r.manual === true,
+    }));
+  return { phases, sfx, source: str(x.source), generatedAt: str(x.generatedAt) };
+}
+
 function normalizeChapters(list) {
   if (!Array.isArray(list)) return [];
   return list
@@ -1003,6 +1030,8 @@ export function normalizeEpisode(e) {
     blocksSyncHash: hashBlocks(blocks),
     phasesSyncHash: hashPhases(phases),
     releasePackage: normalizeReleasePackage(x.releasePackage),
+    productionSheet: normalizeProductionSheet(x.productionSheet),
+    seriesRecap: str(x.seriesRecap), // what happened in this episode + relationship status, fed to sequels
     chapters: normalizeChapters(x.chapters),
     metrics: {
       impressions: num(metrics.impressions), // manual

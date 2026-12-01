@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchAvailableGeminiModels } from '../core/geminiService.js';
+import { parseApiKeys } from '../core/storageAdapter.js';
 import {
   exportBackup,
   importBackup,
@@ -195,8 +196,8 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
   useEffect(() => {
     if (!open) return;
     const s = loadSettings();
-    const key = s.geminiApiKey.trim();
-    setApiKey(s.geminiApiKey);
+    const key = parseApiKeys(s.geminiApiKey)[0] || '';
+    setApiKey(parseApiKeys(s.geminiApiKey).join('\n'));
     setShowKey(false);
     setClientId(s.googleClientId);
     setCustomModel(s.geminiModelOverride);
@@ -212,7 +213,7 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
   // Auto-detect models shortly after the user stops typing a key. Gemini keys are about 39 characters.
   useEffect(() => {
     if (!open) return undefined;
-    const key = apiKey.trim();
+    const key = parseApiKeys(apiKey)[0] || '';
     if (key.length < 30 || key === lastCheckedKey.current) return undefined;
     const timer = setTimeout(() => {
       lastCheckedKey.current = key;
@@ -243,7 +244,7 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
   };
 
   const handleDetectClick = () => {
-    const key = apiKey.trim();
+    const key = parseApiKeys(apiKey)[0] || '';
     if (!key) {
       setStatus({ state: 'invalid', message: 'Enter your Gemini API key first.' });
       keyInput.current?.focus();
@@ -256,7 +257,7 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
   const handleSave = () => {
     try {
       let next = saveSettings({
-        geminiApiKey: apiKey.trim(),
+        geminiApiKey: parseApiKeys(apiKey).join('\n'), // one key per line; a single old key is just one line
         googleClientId: clientId.trim(),
         geminiModelOverride: customModel.trim(),
       });
@@ -283,6 +284,7 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
     onSaved?.(s);
   };
 
+  const keyCount = parseApiKeys(apiKey).length;
   const gBadge = geminiBadge(status);
   const oBadge = googleBadge(clientId);
   const effectiveModel = customModel.trim() || selected;
@@ -326,34 +328,40 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
               <section className="space-y-4">
                 <Field
                   id="gemini-key"
-                  label="Gemini API key"
+                  label={`Gemini API keys (${keyCount} ${keyCount === 1 ? 'key' : 'keys'})`}
                   badge={gBadge}
                   hint={
                     <>
-                      Get a free key at{' '}
+                      One key per line. Get free keys at{' '}
                       <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline-offset-2 hover:underline">
                         aistudio.google.com/apikey
                       </a>
-                      , then paste it here.
+                      . Model detection uses the first key.
                     </>
                   }
                 >
-                  <div className="flex gap-2">
-                    <input
+                  <div className="flex items-start gap-2">
+                    <textarea
                       id="gemini-key"
                       ref={keyInput}
-                      type={showKey ? 'text' : 'password'}
                       value={apiKey}
                       onChange={(e) => handleKeyChange(e.target.value)}
-                      placeholder="AIza..."
+                      rows={3}
+                      wrap="off"
+                      placeholder={'AIza... (key 1)\nAIza... (key 2)'}
                       autoComplete="off"
                       spellCheck={false}
-                      className={INPUT}
+                      style={showKey ? undefined : { WebkitTextSecurity: 'disc' }}
+                      className={`${INPUT} resize-y font-mono`}
                     />
                     <button type="button" onClick={() => setShowKey((v) => !v)} className={BUTTON_GHOST} aria-pressed={showKey}>
                       {showKey ? 'Hide' : 'Show'}
                     </button>
                   </div>
+                  <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-xs leading-relaxed text-zinc-400">
+                    Google AI Studio enforces the Free Tier limits (5 requests per minute, 20 per day) per Project / Google account. Add keys from separate projects or Google accounts and VScript rotates to the next key
+                    automatically when one hits 429 or its daily limit. Requests are also spaced about 13 seconds apart so you stay under 5 per minute.
+                  </p>
                   {status.message && (status.state === 'invalid' || status.state === 'error') && (
                     <p className="text-xs text-rose-400" role="alert">
                       {status.message}

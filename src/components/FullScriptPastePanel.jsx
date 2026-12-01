@@ -51,18 +51,18 @@ function Report({ report, onClose }) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-zinc-100">Hasil AI Auto Structure</h3>
         <span className="text-xs text-zinc-500">
-          {report.lineCount} baris · {report.words} kata · {report.offline ? 'split lokal (tanpa AI)' : 'Gemini'}
+          {report.lineCount} baris · {report.words} kata · {report.manual ? 'Manual AI Bridge (0 kuota)' : report.offline ? 'split lokal (tanpa AI)' : 'Gemini'}
         </span>
         <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
           Tutup
         </button>
       </div>
 
-      {report.shortened && (
-        <p role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          Gemini memotong teks ({Math.round(report.coverage * 100)}% kata tersisa), jadi hasilnya dibuang. Script dibagi lokal supaya semua kata tetap utuh.
+      {report.warnings?.map((w) => (
+        <p key={w} role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+          {w}
         </p>
-      )}
+      ))}
       {report.error && <p className="mt-3 text-xs text-amber-300">Gemini gagal: {report.error}</p>}
 
       <div className="mt-3 flex flex-wrap gap-2 text-xs">
@@ -117,7 +117,21 @@ export default function FullScriptPastePanel({
   onCloseReport,
   expanded: expandedProp,
   onExpandedChange,
+  bridgeOpen = false,
+  onToggleBridge,
+  quotaHint = false,
 }) {
+  // Live progress from the Gemini pacer / retry / key rotation, shown while AI Auto Structure runs.
+  const [status, setStatus] = useState('');
+  const runAutoStructure = async () => {
+    setStatus('');
+    try {
+      await onAutoStructure?.({ onStatusChange: setStatus });
+    } finally {
+      setStatus('');
+    }
+  };
+  const showQuotaHint = !bridgeOpen && (quotaHint || /quota|429|503|busy|cooling|server/i.test(report?.error || ''));
   // Collapsed on load. App can own the state so it survives tab switches; otherwise it is local.
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = expandedProp ?? localExpanded;
@@ -182,11 +196,29 @@ export default function FullScriptPastePanel({
           <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
             Clear
           </button>
-          <button type="button" onClick={onAutoStructure} disabled={!hasText || busy} className="vs-touch rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" onClick={onToggleBridge} aria-pressed={bridgeOpen} className={`vs-touch rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${bridgeOpen ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'}`}>
+            Manual AI Bridge (0 Quota)
+          </button>
+          <button type="button" onClick={runAutoStructure} disabled={!hasText || busy} className="vs-touch rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? busyText || 'Menyusun…' : 'AI Auto Structure'}
           </button>
         </div>
       </div>
+
+      {(busy || status) && (
+        <p role="status" aria-live="polite" className="border-t border-[#27272a] px-4 py-2 text-xs text-sky-300">
+          {status || busyText || 'Menyusun…'}
+        </p>
+      )}
+      {showQuotaHint && (
+        <p className="border-t border-[#27272a] px-4 py-2 text-xs text-amber-300">
+          API quota or server is the problem right now.{' '}
+          <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            Open Manual AI Bridge (0 Quota)
+          </button>{' '}
+          to do the same job in a free web chat.
+        </p>
+      )}
 
       <div id={bodyId} hidden={!expanded} className="border-t border-[#27272a] p-4">
         <label htmlFor={taId} className="mb-2 block text-xs font-medium text-zinc-400">

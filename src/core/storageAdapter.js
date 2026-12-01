@@ -47,12 +47,25 @@ const newestFirst = (a, b) => String(b.updatedAt).localeCompare(String(a.updated
 // Settings
 // ---------------------------------------------------------------------------
 
+/**
+ * Multi-key support. `geminiApiKey` stays ONE string in storage: one key per line.
+ * A legacy single key is just a one-line string, so old saves keep working.
+ * Accepts a string or an array; splits on newlines, commas, semicolons and spaces; drops duplicates.
+ */
+export function parseApiKeys(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[\s,;]+/);
+  return [...new Set(list.map((k) => String(k).trim()).filter(Boolean))];
+}
+
 /** Saved settings merged over defaults. Always returns every known key. */
 export function loadSettings() {
   return normalizeSettings({ ...DEFAULT_SETTINGS, ...read(STORAGE_KEYS.settings, {}) });
 }
 
 /** Merges a partial update into saved settings and returns the result. */
+/** Every configured Gemini API key, in the order the user wrote them. */
+export const loadApiKeys = () => parseApiKeys(loadSettings().geminiApiKey);
+
 export function saveSettings(patch) {
   const next = normalizeSettings({ ...loadSettings(), ...patch });
   write(STORAGE_KEYS.settings, next);

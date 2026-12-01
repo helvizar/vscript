@@ -47,6 +47,24 @@ export function stripEditingNotes(text) {
   return out + text.slice(last);
 }
 
+/**
+ * Script text may carry HTML from older imports, e.g. <span style="color:#888888">[SFX: rain] [PAUSE 2s]</span>.
+ * The studio never shows raw tags: <br> becomes a line break, every other tag is removed, entities are decoded.
+ * Only tag-shaped text is removed (a letter or "/" right after "<"), so "I <3 you" and "a < b" survive.
+ * The [SFX ...] and [PAUSE Xs] content inside the tags is kept and rendered as muted cues by buildStudioRows.
+ */
+export function stripHtmlTags(text) {
+  return String(text || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?[a-z][^<>]*>/gi, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&');
+}
+
 // Bracket content -> pause, vocal cue, or a muted production cue (SFX and anything else in brackets).
 function classifyCue(inner) {
   const t = inner.trim();
@@ -66,7 +84,7 @@ function classifyCue(inner) {
  */
 export function buildStudioRows(text) {
   const rows = [];
-  for (const rawLine of stripEditingNotes(String(text || '')).split('\n')) {
+  for (const rawLine of stripEditingNotes(stripHtmlTags(text)).split('\n')) {
     const hadNote = rawLine.includes(MARK);
     const line = rawLine.split(MARK).join('');
     if (!line.trim()) {

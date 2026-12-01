@@ -5,9 +5,15 @@
 // descriptions, insights) is Bahasa Indonesia. Image generation prompts, visual trait notes and
 // Pixabay SFX keywords are English. Messages meant for the app UI (errors, warnings) are English.
 //
-// Reliability: 429 and 503 are retried twice (1.5 s, then 3 s). If the selected model is still failing,
-// the next discovered Flash models are tried. Every AI result carries `modelUsed` (exact model ID that
-// answered, or null when the offline fallback ran) and `fellBack` (true when it was not the first choice).
+// Free-tier guard (5 RPM / 20 RPD per Google project):
+//   - Strict model chain: gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.7-flash. No flash-lite model, ever.
+//   - Client-side pacer: at least ~13 s between ANY two outbound generateContent requests.
+//   - 503: exponential backoff with jitter (2 s, 4 s, 6 s), then the next model.
+//   - 429 / quota: rotate to the next API key (one per line in Settings), then the next model. A key that hit
+//     its daily limit is skipped until the quota resets; a per-minute limit cools down for the time Google asks.
+// Every AI result carries `modelUsed` (exact model ID that answered, or null when the offline fallback ran)
+// and `fellBack` (true when it was not the first choice). Status objects sent to onStatus always carry a
+// ready-to-show English `message`.
 
 import {
   EXPANSION_CATEGORIES,
@@ -20,21 +26,23 @@ import {
   normalizeSfxKeywords,
   splitList,
 } from './schema.js';
-import { loadLoreRules, loadSettings, saveSelectedModel } from './storageAdapter.js';
+import { loadLoreRules, loadSettings, parseApiKeys, saveSelectedModel } from './storageAdapter.js';
 import { LORE_CATEGORIES, buildLorePromptContext, discoveredLoreLines, isKnownLore, loadDiscoveredLore } from './loreStore.js';
-import { normalizeAiPhases, phasesSpokenWords, rawSpokenWords, structureOffline } from './scriptStructurer.js';
+import { assembleFromLineIndex, buildCompactPrompt, numberScript } from './scriptStructurer.js';
+import { seriesPromptBlock } from './seriesContext.js';
+import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeReleaseJson } from './releaseText.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-const FALLBACK_MODEL = 'models/gemini-2.5-flash';
+// The ONLY models VScript calls, in this order. Never add a flash-lite model here.
+export const MODEL_CHAIN = Object.freeze(['models/gemini-4-hydrogen', 'models/gemini-3.8-flash', 'models/gemini-3.7-flash']);
 const SHORT_RUNTIME_SECONDS = 600; // under 10 min -> expansions allowed
-const RETRY_DELAYS_MS = [1500, 3000]; // exponential backoff, 2 retries per model
-const MAX_FALLBACK_MODELS = 2;
-const MODEL_CACHE_MS = 10 * 60 * 1000;
+const MIN_SPACING_MS = 13000; // 5 RPM free tier = one request per 12 s, plus a safety margin
+const BACKOFF_503_MS = [2000, 4000, 6000]; // exponential backoff before moving to the next model
 const MAX_IMAGE_BASE64_CHARS = 14_000_000; // about 10 MB of image data
 const IMAGE_MIME = /^image\/(png|jpe?g|webp|heic|heif)$/i;
 
 // Models that support generateContent but are not usable for JSON text work.
-const EXCLUDED_MODELS = /embed|imagen|veo|aqa|tts|image|audio|live|robotics|computer-use|gemma|learnlm/i;
+const EXCLUDED_MODELS = /embed|imagen|veo|aqa|tts|image|audio|live|robotics|computer-use|gemma|learnlm|lite/i;
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -57,6 +65,11 @@ async function requestJson(url, init) {
     const msg = data?.error?.message || res.statusText || 'Request failed';
     const err = new Error(`Gemini ${res.status}: ${msg}`);
     err.status = res.status;
+    try {
+      err.detail = JSON.stringify(data?.error?.details || '');
+    } catch {
+      err.detail = '';
+    }
     throw err;
   }
   return data;
@@ -91,13 +104,12 @@ function scoreModel(m) {
   return score;
 }
 
-const modelCache = new Map(); // apiKey -> { at, list }
-
 /**
  * GET /v1beta/models, keep generateContent-capable text models, newest first.
  * Returns [{ name: 'models/...', displayName, description, score }]. Always fetches fresh.
  */
-export async function fetchAvailableGeminiModels(apiKey) {
+export async function fetchAvailableGeminiModels(apiKeyInput) {
+  const apiKey = parseApiKeys(apiKeyInput)[0]; // several keys may be saved; discovery only needs one
   if (!apiKey) throw new Error('Gemini API key missing.');
   const raw = [];
   let pageToken = '';
@@ -124,41 +136,25 @@ export async function fetchAvailableGeminiModels(apiKey) {
     }))
     .sort((a, b) => b.score - a.score);
 
-  modelCache.set(apiKey, { at: Date.now(), list });
   return list;
-}
-
-// Cached for 10 minutes so a fallback decision does not cost an extra request.
-async function getModelList(apiKey) {
-  const hit = modelCache.get(apiKey);
-  if (hit && Date.now() - hit.at < MODEL_CACHE_MS) return hit.list;
-  return fetchAvailableGeminiModels(apiKey);
 }
 
 /** Fetches models and saves the best one as the selected model. Use for the Settings "Detect" button. */
 export async function detectAndSaveBestModel(apiKey = loadSettings().geminiApiKey) {
+  // Detect lists what the key can see. The call chain itself is still the strict MODEL_CHAIN.
   const models = await fetchAvailableGeminiModels(apiKey);
   if (models[0]) saveSelectedModel({ name: models[0].name, displayName: models[0].displayName });
   return models;
 }
 
 /**
- * Models to try, in order: the chosen model first (explicit > manual override > saved > newest discovered),
- * then up to two other discovered Flash models, best first.
+ * Models to try, in order: always the strict MODEL_CHAIN. A preferred model (explicit > manual override > saved)
+ * only moves the chain's start when it is one of the three; anything else (including any flash-lite) is ignored.
  */
-export async function buildModelChain(apiKey, preferred) {
-  const s = loadSettings();
-  let list = [];
-  try {
-    list = await getModelList(apiKey);
-  } catch {
-    // Discovery failed: continue with the saved model and the built-in fallback.
-  }
-  const chosen = preferred || s.geminiModelOverride || s.geminiModel;
-  const first = normalizeModelName(chosen || list[0]?.name || FALLBACK_MODEL);
-  const flash = list.map((m) => m.name).filter((n) => /flash/i.test(n) && n !== first);
-  if (!flash.length && first !== FALLBACK_MODEL) flash.push(FALLBACK_MODEL);
-  return [first, ...flash.slice(0, MAX_FALLBACK_MODELS)];
+export async function buildModelChain(_apiKey, preferred) {
+  const st = loadSettings();
+  const wanted = normalizeModelName(preferred || st.geminiModelOverride || st.geminiModel || MODEL_CHAIN[0]);
+  return MODEL_CHAIN.includes(wanted) ? [wanted, ...MODEL_CHAIN.filter((m) => m !== wanted)] : [...MODEL_CHAIN];
 }
 
 /** The model that would be tried first. */
@@ -170,9 +166,10 @@ export async function resolveModel(apiKey = loadSettings().geminiApiKey) {
 // Core Gemini call: retry, then fall back to the next model
 // ---------------------------------------------------------------------------
 
-const isRetryable = (e) => e.status === 429 || e.status === 503;
 // This model cannot help (gone, empty answer, broken JSON). A different model might.
 const isModelProblem = (e) => e.status === 404 || e.kind === 'empty' || e.kind === 'parse';
+// This KEY cannot help (invalid, revoked, no permission). Another key might.
+const isKeyProblem = (e) => e.status === 401 || e.status === 403 || (e.status === 400 && /api key|API_KEY/i.test(e.message || ''));
 
 async function requestOnce(apiKey, modelName, system, parts, temperature) {
   const url = `${API_BASE}/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -209,42 +206,169 @@ async function requestOnce(apiKey, modelName, system, parts, temperature) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Free-tier guard: 5 RPM pacer + per-key cooldowns
+// ---------------------------------------------------------------------------
+
+const LS_LAST_REQUEST = 'vscript_gemini_last_request_v1';
+const LS_COOLDOWNS = 'vscript_gemini_cooldowns_v1';
+
+const lsGet = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const lsSet = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: the guard still works for this page load.
+  }
+};
+
+let lastRequestAt = Math.min(Number(lsGet(LS_LAST_REQUEST)) || 0, Date.now()); // survives a page reload
+let pacerTail = Promise.resolve();
+
 /**
- * Returns { json, modelUsed, fellBack }. Throws when every model failed, or at once for errors another
- * model cannot fix (bad key, permission, bad request, blocked prompt).
- * onStatus (optional) receives { type: 'retry', model, attempt, delayMs, status } and
- * { type: 'fallback', from, to } so the UI can show progress.
+ * Waits until at least MIN_SPACING_MS have passed since the previous outbound request, then claims the slot.
+ * Calls are queued, so two clicks in a row can never send two requests closer together than that.
+ */
+function paceRequest(onStatus) {
+  const job = pacerTail.then(async () => {
+    for (;;) {
+      const wait = lastRequestAt + MIN_SPACING_MS - Date.now();
+      if (wait <= 0) break;
+      const seconds = Math.ceil(wait / 1000);
+      onStatus?.({ type: 'wait', seconds, message: `Rate-limit guard: waiting ${seconds}s before sending...` });
+      await sleep(Math.min(wait, 1000));
+    }
+    lastRequestAt = Date.now();
+    lsSet(LS_LAST_REQUEST, String(lastRequestAt));
+  });
+  pacerTail = job.catch(() => {});
+  return job;
+}
+
+// Cooldowns are keyed by a short hash of the key (never the key itself) + model. Quota is per project AND per model.
+const keyHash = (k) => {
+  let h = 5381;
+  for (let i = 0; i < k.length; i++) h = ((h << 5) + h + k.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
+const readCooldowns = () => {
+  try {
+    const o = JSON.parse(lsGet(LS_COOLDOWNS) || '{}');
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(o).filter(([, until]) => Number(until) > now));
+  } catch {
+    return {};
+  }
+};
+const coolKey = (apiKey, model) => `${keyHash(apiKey)}|${model}`;
+const cooldownUntil = (apiKey, model) => {
+  const c = readCooldowns();
+  return Math.max(c[coolKey(apiKey, model)] || 0, c[coolKey(apiKey, '*')] || 0);
+};
+function setCooldown(apiKey, model, until) {
+  const c = readCooldowns();
+  c[coolKey(apiKey, model)] = until;
+  lsSet(LS_COOLDOWNS, JSON.stringify(c));
+}
+// The free-tier daily quota resets at midnight Pacific time. 07:00 UTC is the earlier of the two possible offsets.
+function nextQuotaReset() {
+  const d = new Date();
+  d.setUTCHours(7, 0, 0, 0);
+  if (d.getTime() <= Date.now()) d.setUTCDate(d.getUTCDate() + 1);
+  return d.getTime();
+}
+/** Cooldown deadline for a 429: until the daily reset when it is a per-day limit, else the retry delay Google gave (min 60 s). */
+function cooldownFor429(e) {
+  const text = `${e.message} ${e.detail || ''}`;
+  if (/per\s*day|perday|daily|RequestsPerDay/i.test(text)) return { until: nextQuotaReset(), daily: true };
+  const m = text.match(/retryDelay\W+(\d+(?:\.\d+)?)\s*s/i);
+  const secs = Math.max(60, m ? Math.ceil(Number(m[1])) + 1 : 0);
+  return { until: Date.now() + secs * 1000, daily: false };
+}
+
+const shortModel = (m) => m.replace('models/', '');
+
+/**
+ * Returns { json, modelUsed, fellBack }. For each model in MODEL_CHAIN, tries each configured API key:
+ *   503  -> backoff 2 s, 4 s, 6 s (with jitter) on the same key, then the next MODEL
+ *   429  -> cool that key down for this model, rotate to the next KEY, then the next MODEL
+ *   bad key (401/403/invalid) -> skip that key everywhere
+ * Every request goes through the 5 RPM pacer. Throws when nothing worked, with kind 'quota' when quota was the cause.
+ * onStatus receives objects that always carry `message` (type: wait | retry | rotate | fallback).
  */
 async function generateJson({ apiKey, model, system, parts, temperature = 0.7, onStatus }) {
+  const keys = parseApiKeys(apiKey);
+  if (!keys.length) throw new Error('Gemini API key missing.');
   const chain = await buildModelChain(apiKey, model);
   let lastError = null;
+  let sawQuota = false;
+  let attempted = 0;
 
   for (const [i, modelName] of chain.entries()) {
-    if (i > 0) onStatus?.({ type: 'fallback', from: chain[i - 1], to: modelName });
-    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      try {
-        const json = await requestOnce(apiKey, modelName, system, parts, temperature);
-        return { json, modelUsed: modelName, fellBack: i > 0 };
-      } catch (e) {
-        lastError = e;
-        if (isRetryable(e)) {
-          if (attempt < RETRY_DELAYS_MS.length) {
-            const delayMs = RETRY_DELAYS_MS[attempt];
-            onStatus?.({ type: 'retry', model: modelName, attempt: attempt + 1, delayMs, status: e.status });
-            await sleep(delayMs);
-            continue;
-          }
-          break; // retries used up, try the next model
-        }
-        if (isModelProblem(e)) break;
-        throw e;
+    if (i > 0) onStatus?.({ type: 'fallback', from: chain[i - 1], to: modelName, message: `Switching to backup model ${shortModel(modelName)}...` });
+    let keyIndex = 0;
+    for (const key of keys) {
+      keyIndex++;
+      if (cooldownUntil(key, modelName) > Date.now()) {
+        sawQuota = true;
+        continue; // already known to be out of quota
       }
+      if (attempted > 0 && keyIndex > 1) {
+        onStatus?.({ type: 'rotate', message: `Switching to backup API key ${keyIndex} of ${keys.length} (${shortModel(modelName)})...` });
+      }
+
+      let moveOn = ''; // '' = try again, 'key' = next key, 'model' = next model
+      for (let attempt = 0; !moveOn; attempt++) {
+        await paceRequest(onStatus);
+        attempted++;
+        try {
+          const json = await requestOnce(key, modelName, system, parts, temperature);
+          return { json, modelUsed: modelName, fellBack: i > 0 };
+        } catch (e) {
+          lastError = e;
+          if (e.status === 503) {
+            if (attempt < BACKOFF_503_MS.length) {
+              const base = BACKOFF_503_MS[attempt];
+              const delayMs = base + Math.round(Math.random() * base * 0.25); // jitter
+              onStatus?.({ type: 'retry', model: modelName, attempt: attempt + 1, of: BACKOFF_503_MS.length, delayMs, status: 503, message: `Gemini server busy (503), retrying (${attempt + 1}/${BACKOFF_503_MS.length})...` });
+              await sleep(delayMs);
+              continue;
+            }
+            moveOn = 'model'; // the server is overloaded for this model: another key will not help
+          } else if (e.status === 429) {
+            sawQuota = true;
+            const { until, daily } = cooldownFor429(e);
+            setCooldown(key, modelName, until);
+            e.daily = daily;
+            moveOn = 'key';
+          } else if (isKeyProblem(e)) {
+            setCooldown(key, '*', Date.now() + 60 * 60 * 1000);
+            moveOn = 'key';
+          } else if (isModelProblem(e)) {
+            moveOn = 'model';
+          } else {
+            throw e; // bad request or blocked prompt: no other key or model can fix it
+          }
+        }
+      }
+      if (moveOn === 'model') break;
     }
   }
 
-  lastError.triedModels = chain;
-  lastError.message = `${lastError.message} (tried ${chain.map((m) => m.replace('models/', '')).join(', ')})`;
-  throw lastError;
+  const err = lastError || new Error('Every API key is out of quota for now.');
+  const tried = chain.map(shortModel).join(', ');
+  err.message = lastError
+    ? `${lastError.message} (tried ${tried}${keys.length > 1 ? `, ${keys.length} keys` : ''})`
+    : `Every API key is cooling down or out of daily quota (tried ${tried}).`;
+  if (sawQuota || err.status === 429 || err.status === 503) err.kind = 'quota';
+  err.triedModels = chain;
+  throw err;
 }
 
 const textParts = (prompt) => [{ text: prompt }];
@@ -253,7 +377,7 @@ const meta = (g) => ({ modelUsed: g.modelUsed, fellBack: g.fellBack });
 // Runs the online path when a key exists, else (or on failure) the offline path.
 // Result always has `offline`. Offline results have modelUsed null; a failed online attempt also adds `error`.
 async function runOrFallback(options, online, offline) {
-  const apiKey = options.apiKey ?? loadSettings().geminiApiKey;
+  const apiKey = parseApiKeys(options.apiKey ?? loadSettings().geminiApiKey).join('\n');
   if (!apiKey) return { ...(await offline()), offline: true, modelUsed: null, fellBack: false };
   try {
     return { ...(await online(apiKey)), offline: false };
@@ -589,7 +713,7 @@ Rules:
 - Do not repeat existing scenes. Mix categories.
 - Match each module's length to its share of the missing time (about ${Math.round(missingSeconds / count)}s each at its register's speaking pace).
 - Sound effects and vocal cues go in square brackets, like [napas pelan].
-
+${seriesPromptBlock(options.seriesContext)}
 CURRENT SCRIPT:
 ${context}`;
 
@@ -1096,56 +1220,23 @@ export async function generateDescriptionParts(input, options = {}) {
 // Full-script AI Auto Structure (5 canonical phases, teleprompter lines)
 // ---------------------------------------------------------------------------
 
-const MIN_COVERAGE = 0.85; // AI output must keep at least 85% of the spoken words
-
+// ONE call per script. The AI sees numbered lines [L001]... and returns only line numbers: phase ranges, register
+// changes, cues, lore candidates, audit flags and production notes. assembleFromLineIndex() then rebuilds the
+// phases from the user's own lines, so 100% of the Indonesian text is kept untouched.
 async function structureOnline(apiKey, raw, options) {
-  const prompt = `Restructure this full Indonesian ASMR roleplay script (M4F, Dio Vesper) into VScript's 5 canonical phases.
-
-Return JSON exactly in this shape:
-{
-  "phases": [
-    { "key": "open_loop" | "immersion" | "re_hook" | "klimaks" | "outro",
-      "beatSummary": string,            // one short Bahasa Indonesia sentence
-      "lines": [ { "register": "WHISPER" | "SOFT" | "NORMAL" | "INTENSE", "cue": string, "pauseSeconds": number, "dialog": string } ] }
-  ]
-}
-
-PHASES, in this exact order, all 5 present:
-- open_loop: the first 10-second hook (about 20-30 spoken words). A question, tension or unfinished promise.
-- immersion: setup and sensory comfort.
-- re_hook: mid-script emotional or proximity shift.
-- klimaks: peak emotional payoff.
-- outro: aftercare and a callback that closes the opening loop.
-
-LINE RULES:
-- "dialog" holds ONLY spoken words: 1-2 natural sentences per line, teleprompter-ready. Never put [tags] inside dialog.
-- Keep EVERY spoken word of the original, in the original order. Only split, never summarize, paraphrase, translate or drop text.
-- "cue": sound effects as "SFX: short description", e.g. "SFX: hujan tipis". Several cues: "[SFX: a] [SFX: b]". Empty string if none.
-- "pauseSeconds": silence AFTER the line, from [PAUSE Xs] tags in the original. 0 if none.
-- "register" from tags like [WHISPER - 105 WPM] (105), [SOFT - 125 WPM], [NORMAL - 145 WPM], [INTENSE - 160 WPM]. A register stays active until the next tag. Default SOFT. If the script has no tags, choose by the emotional moment.
-- If the script already has phase headings, follow them.
-
-CANON (never contradict, never add):
-${buildLorePromptContext()}
-
-SCRIPT:
-${raw}`;
+  const numbered = numberScript(raw);
+  if (!numbered.count) throw new Error('The script has no spoken lines to structure.');
+  const prompt = buildCompactPrompt({ numbered, loreContext: buildLorePromptContext(), seriesContext: options.seriesContext });
   const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.3, onStatus: options.onStatus });
-  const phases = normalizeAiPhases(g.json);
-  const original = rawSpokenWords(raw);
-  const kept = phasesSpokenWords(phases);
-  const coverage = original ? kept / original : 1;
-  if (!kept || coverage < MIN_COVERAGE) {
-    // Gemini cut text: never apply a shortened script. Use the exact local split instead.
-    return { phases: structureOffline(raw), coverage, shortened: true, ...meta(g) };
-  }
-  return { phases, coverage, shortened: false, ...meta(g) };
+  return { ...assembleFromLineIndex(numbered, g.json, { pronounRegister: options.pronounRegister }), manual: false, ...meta(g) };
 }
 
 /**
  * Full pasted script -> { phases: [{ key, beatSummary, lines: [{ register, cue, pauseSeconds, dialog }] }] x5,
- * coverage, shortened, offline, modelUsed, fellBack, error? }.
- * Never returns fewer spoken words than the input (shortened AI output is replaced by the local split).
+ * lore: [{ id, text, category, source }], issues: [...], production: { phases, sfx, keywords },
+ * warnings, offline, modelUsed, fellBack, error? }.
+ * options: { apiKey?, model?, onStatus?, seriesContext?, pronounRegister? }
+ * No key, or every key/model failed -> exact local split (offline: true, error set when a request failed).
  */
 export async function structureFullScript(rawScript, options = {}) {
   const raw = String(rawScript || '').trim();
@@ -1153,7 +1244,7 @@ export async function structureFullScript(rawScript, options = {}) {
   return runOrFallback(
     options,
     (apiKey) => structureOnline(apiKey, raw, options),
-    () => ({ phases: structureOffline(raw), coverage: 1, shortened: false })
+    () => ({ ...assembleFromLineIndex(numberScript(raw), null, { pronounRegister: options.pronounRegister }), manual: false })
   );
 }
 
@@ -1208,4 +1299,36 @@ ${raw}`;
     },
     () => ({ candidates: [] })
   );
+}
+
+// ---------------------------------------------------------------------------
+// YouTube release package: description parts + premiere post, comment replies
+// Same pacer / key rotation / model chain as everything else. Prompts live in releaseText.js so the
+// "Copy Prompt" button sends exactly what the API call sends.
+// ---------------------------------------------------------------------------
+
+const requireKeys = (options) => {
+  const apiKey = parseApiKeys(options.apiKey ?? loadSettings().geminiApiKey).join('\n');
+  if (!apiKey) throw new Error('No Gemini API key saved. Use Copy Prompt to run this in a free web chat instead.');
+  return apiKey;
+};
+
+/**
+ * input: { title, script, regulars?: string[], seriesContext? }
+ * Returns { openingQuote, quoteFallback, synopsis, hashtags, premierePost, modelUsed, fellBack }.
+ * The opening quote is checked against the script (verbatim lines only); the premiere post is forced to lowercase.
+ */
+export async function generateReleaseText(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const prompt = buildReleasePrompt({ ...input, loreText: buildLorePromptContext() });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.6, onStatus: options.onStatus });
+  return { ...normalizeReleaseJson(g.json, input.script), ...meta(g) };
+}
+
+/** input: { comment, viewerName?, title? }. Returns { reply (100% lowercase), modelUsed, fellBack }. */
+export async function generateCommentReply(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const prompt = buildReplyPrompt({ ...input, loreText: buildLorePromptContext() });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.7, onStatus: options.onStatus });
+  return { reply: lowercaseCommunity(g.json?.reply), ...meta(g) };
 }

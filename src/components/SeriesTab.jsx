@@ -8,23 +8,10 @@ import {
   createContinuityPreset,
 } from '../core/schema.js';
 import { BUTTON_GHOST, BUTTON_PRIMARY, Badge, CARD, Field, INPUT } from './formKit.jsx';
+import { buildContinuityContext, priorSeriesEpisodes } from '../core/seriesContext.js';
 
 // Series tab: Series Continuity & Universe Presets (moved here from Settings). Changes save instantly.
 
-
-// The block the AI receives for a Part 2+ episode (Bahasa Indonesia, because it is creator content).
-function buildContinuityContext(p) {
-  const lines = [`Kontinuitas seri: ${p.seriesName || '(tanpa nama)'}`];
-  if (p.universeSetting) lines.push(`Latar semesta: ${p.universeSetting}`);
-  if (p.pillar) lines.push(`Pilar konten: ${p.pillar}`);
-  lines.push(`Kata ganti: ${p.pronounRegister}`);
-  if (p.previousEvents.length) {
-    lines.push('Kejadian di bagian sebelumnya (wajib dianggap canon):');
-    p.previousEvents.forEach((e) => lines.push(`- ${e}`));
-  }
-  if (p.activeNotes) lines.push(`Catatan aktif: ${p.activeNotes}`);
-  return lines.join('\n');
-}
 
 const toDraft = (p, isNew) => ({
   id: p.id,
@@ -96,7 +83,7 @@ function PresetCard({ preset, onEdit, onDelete }) {
   );
 }
 
-function ContinuitySection({ refreshKey }) {
+function ContinuitySection({ refreshKey, onPresetsChanged }) {
   const [presets, setPresets] = useState([]);
   const [draft, setDraft] = useState(null); // null = list view; object = create/edit form
   const [error, setError] = useState('');
@@ -140,6 +127,7 @@ function ContinuitySection({ refreshKey }) {
         activeNotes: draft.activeNotes,
       });
       setPresets(loadContinuityPresets());
+      onPresetsChanged?.();
       setDraft(null);
       setError('');
     } catch (e) {
@@ -151,6 +139,7 @@ function ContinuitySection({ refreshKey }) {
     if (!window.confirm(`Delete the continuity preset "${preset.seriesName || 'Untitled series'}"? Episodes linked to it keep their text but lose the link.`)) return;
     try {
       setPresets(deleteContinuityPreset(preset.id));
+      onPresetsChanged?.();
       setError('');
     } catch (e) {
       setError(e.message);
@@ -303,11 +292,91 @@ function ContinuitySection({ refreshKey }) {
 }
 
 
-export default function SeriesTab({ refreshKey = 0 }) {
+// Episode recaps: link an episode to a Series and write what happened + where the relationship stands.
+// That recap is added to the prompt of every LATER episode in the same Series (AI Auto Structure,
+// Manual AI Bridge, AI Suggest Expansion), so sequels keep plot and relationship continuity.
+function EpisodeSeriesSection({ episodes, presets, onEpisodeChange }) {
+  const known = new Set(presets.map((p) => p.id));
+  const linked = (e) => e.continuityPresetId && known.has(e.continuityPresetId);
+
+  if (!episodes.length) return null;
+
+  return (
+    <section aria-labelledby="series-eps-title" className="space-y-4">
+      <div>
+        <h3 id="series-eps-title" className="text-sm font-medium text-zinc-200">
+          Episode recaps
+        </h3>
+        <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+          Link an episode to a series, then write a short recap and the relationship status at the end of it (Bahasa Indonesia). Later episodes in the same series receive the recaps of the earlier ones
+          automatically. Episodes are ordered by creation date.
+        </p>
+      </div>
+
+      {presets.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-[#27272a] px-3 py-4 text-center text-sm text-zinc-500">Create a continuity preset above first, then link episodes to it here.</p>
+      ) : (
+        <ul className="space-y-3">
+          {[...episodes]
+            .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+            .map((ep) => {
+              const isLinked = linked(ep);
+              const earlier = isLinked ? priorSeriesEpisodes(ep, episodes).length : 0;
+              return (
+                <li key={ep.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-100">{ep.title || 'Untitled episode'}</span>
+                    {isLinked && <Badge tone={earlier ? 'ok' : 'idle'}>{earlier ? `${earlier} earlier ${earlier === 1 ? 'episode' : 'episodes'} feed this one` : 'First in series'}</Badge>}
+                    <select
+                      value={isLinked ? ep.continuityPresetId : ''}
+                      onChange={(e) => onEpisodeChange?.(ep.id, { continuityPresetId: e.target.value })}
+                      aria-label={`Series for ${ep.title || 'untitled episode'}`}
+                      className="min-h-[2.25rem] max-w-[14rem] rounded-lg border border-[#27272a] bg-[#121215] px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
+                    >
+                      <option value="">No series</option>
+                      {presets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.seriesName || 'Untitled series'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {isLinked && (
+                    <Field id={`recap-${ep.id}`} label="Episode recap / relationship status" hint="What happened, and where Dio and the listener stand now. Keep it short and spoiler-safe for sequels.">
+                      <textarea
+                        id={`recap-${ep.id}`}
+                        value={ep.seriesRecap || ''}
+                        onChange={(e) => onEpisodeChange?.(ep.id, { seriesRecap: e.target.value })}
+                        rows={3}
+                        placeholder="Dio menemani kamu saat demam. Kamu mulai nyaman, tapi janji hari Minggu belum ditepati. Status: dekat, masih canggung."
+                        className={`${INPUT} resize-y`}
+                      />
+                    </Field>
+                  )}
+                </li>
+              );
+            })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// episodes + onEpisodeChange(id, changes) come from App, which owns and saves the episode list.
+export default function SeriesTab({ refreshKey = 0, episodes = [], onEpisodeChange }) {
+  const [presets, setPresets] = useState(() => loadContinuityPresets());
+  const reload = () => setPresets(loadContinuityPresets());
+  useEffect(() => {
+    setPresets(loadContinuityPresets());
+  }, [refreshKey]);
+
   return (
     <div className="flex flex-col items-start gap-5">
       <div className={`${CARD} w-full p-5 sm:p-6`}>
-        <ContinuitySection refreshKey={refreshKey} />
+        <ContinuitySection refreshKey={refreshKey} onPresetsChanged={reload} />
+      </div>
+      <div className={`${CARD} w-full p-5 sm:p-6`}>
+        <EpisodeSeriesSection episodes={episodes} presets={presets} onEpisodeChange={onEpisodeChange} />
       </div>
     </div>
   );

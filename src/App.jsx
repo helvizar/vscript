@@ -6,15 +6,19 @@ import FullScriptPastePanel from './components/FullScriptPastePanel.jsx';
 import LoreSuggestions from './components/LoreSuggestions.jsx';
 import LoreTab from './components/LoreTab.jsx';
 import SeriesTab from './components/SeriesTab.jsx';
+import ManualAiBridge from './components/ManualAiBridge.jsx';
+import ReleasePackageSection from './components/ReleasePackageSection.jsx';
 import './App.css';
 import {
   DEFAULT_ACT_TITLES,
   EXPANSION_CATEGORIES,
+  PHASE_DEFINITIONS,
   SHORT_CUT_TARGET_SECONDS,
   VOCAL_REGISTERS,
   countWords,
   createEpisode,
   normalizeBlock,
+  normalizeProductionSheet,
   selectPacket,
 } from './core/schema.js';
 import {
@@ -33,14 +37,15 @@ import {
   generateDescriptionParts,
   generateExpansionModules,
   insertExpansions,
-  scanLoreCandidates,
+  MODEL_CHAIN,
   structureFullScript,
 } from './core/geminiService.js';
 import { addDiscoveredLore } from './core/loreStore.js';
-import { applyPhasesToEpisode, checkScriptCompliance, phasesSpokenWords, rawSpokenWords, withPhaseTitles } from './core/scriptStructurer.js';
+import { applyPhasesToEpisode, applyProductionToEpisode, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, withPhaseTitles } from './core/scriptStructurer.js';
+import { buildSeriesContext } from './core/seriesContext.js';
 import { applySopToEpisode, parseSopOutput } from './core/sopParser.js';
 import { isAuthenticated } from './core/youtubeService.js';
-import { deleteEpisode, loadEpisodes, loadLoreRules, loadSettings, saveEpisodes } from './core/storageAdapter.js';
+import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadLoreRules, loadSettings, parseApiKeys, saveEpisodes } from './core/storageAdapter.js';
 
 // UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
 // Dark Audio Workstation: canvas #09090b, cards #121215, borders #27272a, amber + emerald accents.
@@ -475,8 +480,26 @@ function CutMeter({ runtime, onShortCut, onFullCut }) {
 // Production Sheet: copy-ready Notion, Shorts and SFX data
 // ---------------------------------------------------------------------------
 
-function ProductionSheet({ episode, notify }) {
+const phaseTitle = (key) => PHASE_DEFINITIONS.find((d) => d.key === key)?.title || key;
+const pixabayUrl = (kw) => `https://pixabay.com/sound-effects/search/${encodeURIComponent(kw.trim())}/`;
+
+function ProductionSheet({ episode, patch, notify }) {
   const [open, setOpen] = useState(false);
+  const sheet = episode.productionSheet || { phases: [], sfx: [] };
+
+  // Every edit marks the row or phase as edited, so a later AI Auto Structure / Manual AI Bridge run keeps it.
+  const setSheet = (fn) => patch((e) => ({ ...e, productionSheet: fn(normalizeProductionSheet(e.productionSheet)) }));
+  const editMix = (key, field, value) =>
+    setSheet((ps) => ({
+      ...ps,
+      phases: ps.phases.some((p) => p.key === key)
+        ? ps.phases.map((p) => (p.key === key ? { ...p, [field]: value, edited: true } : p))
+        : [...ps.phases, { key, eq: '', ambience: '', [field]: value, edited: true }],
+    }));
+  const editSfx = (id, changes) => setSheet((ps) => ({ ...ps, sfx: ps.sfx.map((r) => (r.id === id ? { ...r, ...changes, edited: true } : r)) }));
+  const removeSfx = (id) => setSheet((ps) => ({ ...ps, sfx: ps.sfx.filter((r) => r.id !== id) }));
+  const addSfx = () => setSheet((ps) => ({ ...ps, sfx: [...ps.sfx, { id: `sfx_${Date.now().toString(36)}`, phaseKey: 'immersion', cue: 'SFX:', keyword: '', lineNumber: 0, edited: true, manual: true }] }));
+  const mixOf = (key) => sheet.phases.find((p) => p.key === key) || { eq: '', ambience: '' };
   const n = episode.notionProps;
   const s = episode.shortsCut;
 
@@ -495,7 +518,7 @@ function ProductionSheet({ episode, notify }) {
   ];
   const asText = (rows) => rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
   const sfx = episode.sfxKeywords.join(', ');
-  const ready = [...notionRows, ...shortsRows].filter(([, v]) => v).length + (sfx ? 1 : 0);
+  const ready = [...notionRows, ...shortsRows].filter(([, v]) => v).length + (sfx ? 1 : 0) + sheet.phases.length + sheet.sfx.length;
 
   return (
     <div className={CARD}>
@@ -513,6 +536,73 @@ function ProductionSheet({ episode, notify }) {
       {open && (
         <div className="space-y-6 border-t border-[#27272a] px-5 py-5">
           {ready === 0 && <p className="text-sm text-zinc-500">Nothing here yet. Use Import SOP, or paste your script into Full Script Input above and click AI Auto Structure.</p>}
+
+          <section aria-label="Audio mix and EQ by phase" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">Audio Mix & EQ by Phase</h4>
+              <CopyButton
+                value={PHASE_DEFINITIONS.map((d) => `${d.title}\nEQ: ${mixOf(d.key).eq}\nAmbience: ${mixOf(d.key).ambience}`).join('\n\n')}
+                label="Copy all"
+                notify={notify}
+              />
+            </div>
+            {sheet.phases.length === 0 && <p className="text-sm text-zinc-600">Filled automatically by AI Auto Structure or the Manual AI Bridge. You can edit every note.</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {PHASE_DEFINITIONS.map((d) => {
+                const m = mixOf(d.key);
+                return (
+                  <div key={d.key} className="space-y-1.5 rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-400">{d.title}</p>
+                    <label className="block text-xs text-zinc-500">
+                      Mixing / EQ
+                      <textarea value={m.eq} onChange={(e) => editMix(d.key, 'eq', e.target.value)} rows={3} className={`${INPUT} mt-1 resize-y`} />
+                    </label>
+                    <label className="block text-xs text-zinc-500">
+                      Ambience
+                      <textarea value={m.ambience} onChange={(e) => editMix(d.key, 'ambience', e.target.value)} rows={2} className={`${INPUT} mt-1 resize-y`} />
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section aria-label="SFX cues and Pixabay keywords" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-zinc-100">SFX Cues & English Pixabay Keywords</h4>
+              <div className="flex gap-2">
+                <button type="button" onClick={addSfx} className={BTN_SMALL}>
+                  Add SFX row
+                </button>
+                <CopyButton value={sheet.sfx.map((r) => r.keyword).filter(Boolean).join('\n')} label="Copy all keywords" notify={notify} />
+              </div>
+            </div>
+            {sheet.sfx.length === 0 ? (
+              <p className="text-sm text-zinc-600">No [SFX: ...] cues yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {sheet.sfx.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[#27272a] bg-[#09090b] p-2">
+                    <span className="w-24 shrink-0 text-xs text-zinc-500">
+                      {phaseTitle(r.phaseKey)}
+                      {r.lineNumber ? ` · line ${r.lineNumber}` : ''}
+                    </span>
+                    <input value={r.cue} onChange={(e) => editSfx(r.id, { cue: e.target.value })} aria-label="SFX cue" className={`${INPUT} min-w-[8rem] flex-1`} />
+                    <input value={r.keyword} onChange={(e) => editSfx(r.id, { keyword: e.target.value })} placeholder="english pixabay keyword" aria-label="Pixabay keyword" className={`${INPUT} min-w-[8rem] flex-1 font-mono`} />
+                    <CopyButton value={r.keyword} label="Copy" notify={notify} />
+                    {r.keyword.trim() && (
+                      <a href={pixabayUrl(r.keyword)} target="_blank" rel="noopener noreferrer" className={BTN_SMALL}>
+                        Pixabay
+                      </a>
+                    )}
+                    <button type="button" onClick={() => removeSfx(r.id)} aria-label="Remove SFX row" className={`${BTN_SMALL} hover:!text-rose-300`}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <section aria-label="Notion properties" className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -842,7 +932,7 @@ function ReferenceDropzone({ image, onPick, onClear }) {
   );
 }
 
-function PackagingTab({ episode, patch, notify, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onGenerateDescription, onUpdateTimestamps }) {
+function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onGenerateDescription, onUpdateTimestamps }) {
   const t = episode.thumbnail;
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
@@ -1016,6 +1106,9 @@ function PackagingTab({ episode, patch, notify, busy, busyText, hasKey, refImage
         <CopyBox label="SEO tags for YouTube Studio" value={episode.seoTags} notify={notify} hint="Comma-separated. Paste into the Tags field in YouTube Studio." />
       </div>
 
+      {/* YouTube Description & Community Post (7-block description, premiere post, comment replies) */}
+      <ReleasePackageSection episode={episode} patch={patch} notify={notify} seriesContext={seriesContext} />
+
       {/* Chapters */}
       <div className={`${CARD} p-5`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1039,7 +1132,7 @@ function PackagingTab({ episode, patch, notify, busy, busyText, hasKey, refImage
 // Tab: 5-Act Script and Pacing
 // ---------------------------------------------------------------------------
 
-function ScriptTab({ episode, actions, busy, busyText, openIds, onToggleOpen, onSuggest, onOpenStudio, notify }) {
+function ScriptTab({ episode, patch, actions, busy, busyText, openIds, onToggleOpen, onSuggest, onOpenStudio, notify }) {
   const runtime = calcRuntime(episode.blocks);
   const hasBlocks = episode.blocks.length > 0;
 
@@ -1058,7 +1151,7 @@ function ScriptTab({ episode, actions, busy, busyText, openIds, onToggleOpen, on
         </button>
       </div>
 
-      <ProductionSheet episode={episode} notify={notify} />
+      <ProductionSheet episode={episode} patch={patch} notify={notify} />
 
       {[1, 2, 3, 4, 5].map((act) => {
         const blocks = episode.blocks.filter((b) => b.act === act);
@@ -1140,13 +1233,11 @@ export default function App() {
   // Full Script Input panel + lore discovery
   const [scriptText, setScriptText] = useState('');
   const [structuring, setStructuring] = useState(false);
-  const [scanning, setScanning] = useState(false);
   const [candidates, setCandidates] = useState([]);
   const [report, setReport] = useState(null);
   const [panelOpen, setPanelOpen] = useState(false); // Full Script Input starts collapsed, stays put across tab switches
-  const scanSeq = useRef(0);
-  const lastScanned = useRef('');
-  const warnedNoKey = useRef(false);
+  const [bridgeOpen, setBridgeOpen] = useState(false); // Manual AI Bridge (0 Quota), shown under the Full Script Input panel
+  const [quotaHint, setQuotaHint] = useState(false);
 
   // The tab title is always "VScript". Nothing else in the app sets document.title.
   useEffect(() => {
@@ -1162,8 +1253,9 @@ export default function App() {
   }, []);
 
   // Progress text while the AI retries or switches model.
+  // Every status object from geminiService carries a ready-to-show `message` (pacer wait, 503 retry, key or model switch).
   const onStatus = useCallback((s) => {
-    setBusyText(s.type === 'retry' ? `Gemini is busy, retrying (${s.attempt} of 2)...` : `Switching to ${s.to.replace('models/', '')}...`);
+    setBusyText(s.message || 'Working...');
   }, []);
 
   // The reference image belongs to the episode being edited, so it is cleared when you switch.
@@ -1336,7 +1428,7 @@ export default function App() {
     const id = episode.id;
     setBusy('exp');
     try {
-      const r = await generateExpansionModules(episode.blocks, { onStatus });
+      const r = await generateExpansionModules(episode.blocks, { onStatus, seriesContext: currentSeriesContext() });
       if (!r.modules.length) {
         notify('warn', r.reason || 'No modules were returned. Try again.');
         return;
@@ -1355,95 +1447,77 @@ export default function App() {
     }
   };
 
-  // ----- full script panel, AI Auto Structure, lore discovery -----
-  const scanLore = useCallback(
-    async (text) => {
-      const t = text.trim();
-      if (!t || t === lastScanned.current) return;
-      lastScanned.current = t;
-      const seq = ++scanSeq.current;
-      setScanning(true);
-      try {
-        const r = await scanLoreCandidates(t);
-        if (seq !== scanSeq.current) return; // a newer scan or Clear took over
-        if (r.error) {
-          lastScanned.current = ''; // allow a retry
-          notify('warn', `Scan lore gagal: ${r.error}`);
-        } else if (r.offline) {
-          if (!warnedNoKey.current) {
-            warnedNoKey.current = true;
-            notify('warn', 'Scan lore butuh Gemini API key. Simpan key di pengaturan untuk mengaktifkannya.');
-          }
-        }
-        if (r.candidates.length) {
-          setCandidates((prev) => {
-            const known = new Set(prev.map((c) => c.text.toLowerCase()));
-            return [...prev, ...r.candidates.filter((c) => !known.has(c.text.toLowerCase()))];
-          });
-        }
-      } catch (e) {
-        lastScanned.current = '';
-        if (seq === scanSeq.current) notify('warn', `Scan lore gagal: ${e.message}`);
-      } finally {
-        if (seq === scanSeq.current) setScanning(false);
-      }
-    },
-    [notify]
-  );
+  // ----- full script panel, AI Auto Structure, Manual AI Bridge -----
+  // Lore discovery has no call of its own: the single structure call (or the pasted bridge JSON) returns the candidates.
 
-  // Ctrl+V while the panel is collapsed lands here: store the text, update badges, scan in the background.
+  // Pasting only stores the text. No API call happens until AI Auto Structure or the Manual AI Bridge runs.
   const handlePasteText = useCallback(
     (text) => {
       setScriptText(text);
       setReport(null);
-      notify('ok', `Script ditempel: ${rawSpokenWords(text).toLocaleString()} kata. Scan lore jalan di background.`);
-      scanLore(text);
+      notify('ok', `Script ditempel: ${rawSpokenWords(text).toLocaleString()} kata.`);
     },
-    [notify, scanLore]
+    [notify]
   );
 
   const clearScript = () => {
-    scanSeq.current++;
-    lastScanned.current = '';
-    setScanning(false);
     setScriptText('');
     setReport(null);
   };
 
-  const runAutoStructure = async () => {
+  // Recap of earlier episodes in the same Series (empty string when this episode has no Series).
+  const currentSeriesContext = () => buildSeriesContext(episode, episodes, loadContinuityPresets());
+
+  // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
+  const applyStructured = (r, raw) => {
+    patchEpisode(episode.id, (e) => {
+      const next = applyPhasesToEpisode(e, r.phases, raw);
+      return applyProductionToEpisode(withBlocks(next, next.blocks), r.production);
+    });
+    setOpenIds(new Set());
+    if (r.lore.length) {
+      setCandidates((prev) => {
+        const known = new Set(prev.map((c) => c.text.toLowerCase()));
+        return [...prev, ...r.lore.filter((c) => !known.has(c.text.toLowerCase()))];
+      });
+    }
+    const phases = withPhaseTitles(r.phases);
+    setReport({
+      issues: r.issues,
+      coverage: 1,
+      shortened: false,
+      offline: r.offline,
+      manual: r.manual,
+      error: r.error,
+      warnings: r.warnings,
+      words: phasesSpokenWords(r.phases),
+      lineCount: r.phases.reduce((n, p) => n + p.lines.length, 0),
+      phaseCounts: phases.map((p) => ({ key: p.key, title: p.title, lines: p.lines.length })),
+    });
+    setTab('script');
+  };
+
+  const runAutoStructure = async ({ onStatusChange } = {}) => {
     const raw = scriptText.trim();
     if (!raw) return;
     if (episode.blocks.length && !window.confirm('AI Auto Structure mengganti script 5 phase episode ini. Lanjut?')) return;
-    const id = episode.id;
     setStructuring(true);
+    setQuotaHint(false);
     setBusyText('Menyusun 5 phase…');
-    scanLore(raw); // lore scan runs alongside, results show in the suggestion card
+    const status = (s) => {
+      onStatus(s);
+      onStatusChange?.(s.message);
+    };
     try {
-      const r = await structureFullScript(raw, { onStatus });
-      const phases = withPhaseTitles(r.phases);
-      patchEpisode(id, (e) => {
-        const next = applyPhasesToEpisode(e, r.phases, raw);
-        return withBlocks(next, next.blocks);
-      });
-      setOpenIds(new Set());
-      const issues = checkScriptCompliance(phases, { pronounRegister: episode.pronounRegister });
-      setReport({
-        issues,
-        coverage: r.coverage,
-        shortened: r.shortened,
-        offline: r.offline,
-        error: r.error,
-        words: phasesSpokenWords(r.phases),
-        lineCount: r.phases.reduce((n, p) => n + p.lines.length, 0),
-        phaseCounts: phases.map((p) => ({ key: p.key, title: p.title, lines: p.lines.length })),
-      });
-      setTab('script');
-      const blocking = issues.filter((i) => i.severity === 'error').length;
+      const r = await structureFullScript(raw, { onStatus: status, seriesContext: currentSeriesContext(), pronounRegister: episode.pronounRegister });
+      applyStructured(r, raw);
+      if (r.error && /quota|429|503|busy|cooling|server/i.test(r.error)) setQuotaHint(true);
+      const blocking = r.issues.filter((i) => i.severity === 'error').length;
       notify(
         r.offline || blocking ? 'warn' : 'ok',
         r.offline
           ? `Dibagi lokal ke 5 phase: ${r.error ? `Gemini gagal (${r.error})` : 'tidak ada Gemini key'}.`
-          : `Script tersusun di 5 phase.${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
+          : `Script tersusun di 5 phase.${r.lore.length ? ` ${r.lore.length} lore baru.` : ''}${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
       );
     } catch (e) {
       notify('error', e.message);
@@ -1451,6 +1525,17 @@ export default function App() {
       setStructuring(false);
       setBusyText('');
     }
+  };
+
+  // Manual AI Bridge: JSON text from a free web chat -> the same pipeline. Throws readable errors for the bridge panel.
+  const applyBridgeJson = async (jsonText) => {
+    const raw = scriptText.trim();
+    if (!raw) throw new Error('Paste your script in Full Script Input first.');
+    if (episode.blocks.length && !window.confirm('Manual AI Bridge mengganti script 5 phase episode ini. Lanjut?')) return 'Cancelled. Nothing was changed.';
+    const r = structureFromCompactJson(raw, jsonText, { pronounRegister: episode.pronounRegister });
+    applyStructured(r, raw);
+    const rows = r.production.sfx.length;
+    return `Applied: ${r.phases.reduce((n, p) => n + p.lines.length, 0)} lines in 5 Acts, ${rows} SFX ${rows === 1 ? 'row' : 'rows'}, ${r.lore.length} lore ${r.lore.length === 1 ? 'suggestion' : 'suggestions'}, ${r.issues.length} audit ${r.issues.length === 1 ? 'flag' : 'flags'}. 0 API quota used.`;
   };
 
   const saveCandidate = (c, { text, category }) => {
@@ -1463,6 +1548,9 @@ export default function App() {
     }
   };
   const dismissCandidate = (id) => setCandidates((list) => list.filter((x) => x.id !== id));
+
+  // Series tab: link an episode to a series and edit its recap.
+  const updateEpisodeFields = useCallback((id, changes) => patchEpisode(id, (e) => ({ ...e, ...changes })), [patchEpisode]);
 
   // ----- episode list -----
   const newEpisode = () => {
@@ -1486,12 +1574,10 @@ export default function App() {
   };
 
   // ----- header status -----
-  const modelLabel = settings.geminiModelOverride || settings.geminiModelLabel || settings.geminiModel.replace('models/', '');
-  const gemini = !settings.geminiApiKey
+  const keyCount = parseApiKeys(settings.geminiApiKey).length;
+  const gemini = !keyCount
     ? { tone: 'idle', label: 'AI not set up' }
-    : modelLabel
-      ? { tone: 'ok', label: modelLabel }
-      : { tone: 'warn', label: 'Pick a model' };
+    : { tone: 'ok', label: `${MODEL_CHAIN[0].replace('models/', '')}${keyCount > 1 ? ` · ${keyCount} keys` : ''}` };
   const yt = isAuthenticated()
     ? { tone: 'ok', label: 'YouTube connected' }
     : episode.youtube.syncedAt
@@ -1581,6 +1667,7 @@ export default function App() {
             episode={episode}
             patch={patch}
             notify={notify}
+            seriesContext={currentSeriesContext()}
             busy={busy}
             busyText={busyText}
             hasKey={Boolean(settings.geminiApiKey)}
@@ -1604,17 +1691,21 @@ export default function App() {
               onClear={clearScript}
               busy={structuring}
               busyText={busyText}
-              scanning={scanning}
               loreCount={candidates.length}
               onReviewLore={() => document.getElementById('lore-suggestions')?.scrollIntoView({ block: 'nearest' })}
               report={report}
               onCloseReport={() => setReport(null)}
               expanded={panelOpen}
               onExpandedChange={setPanelOpen}
+              bridgeOpen={bridgeOpen}
+              onToggleBridge={() => setBridgeOpen((v) => !v)}
+              quotaHint={quotaHint}
             />
+            {bridgeOpen && <ManualAiBridge scriptText={scriptText} seriesContext={currentSeriesContext()} onApply={applyBridgeJson} onClose={() => setBridgeOpen(false)} />}
             <LoreSuggestions candidates={candidates} onSave={saveCandidate} onDismiss={dismissCandidate} onDismissAll={() => setCandidates([])} />
           <ScriptTab
             episode={episode}
+            patch={patch}
             actions={actions}
             busy={busy}
             busyText={busyText}
@@ -1630,7 +1721,7 @@ export default function App() {
           <AnalyticsPanel episode={episode} onEpisodeChange={(ep) => patchEpisode(ep.id, () => ep)} onOpenSettings={() => setIntegrationsOpen(true)} />
         )}
         {tab === 'lore' && <LoreTab notify={notify} refreshKey={integrationsOpen} />}
-        {tab === 'series' && <SeriesTab refreshKey={integrationsOpen} />}
+        {tab === 'series' && <SeriesTab refreshKey={integrationsOpen} episodes={episodes} onEpisodeChange={updateEpisodeFields} />}
         </div>
       </main>
 
