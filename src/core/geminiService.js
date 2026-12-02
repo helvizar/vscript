@@ -30,6 +30,8 @@ import { loadLoreRules, loadSettings, parseApiKeys, saveSelectedModel } from './
 import { LORE_CATEGORIES, buildLorePromptContext, discoveredLoreLines, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { assembleFromLineIndex, buildCompactPrompt, numberScript } from './scriptStructurer.js';
 import { seriesPromptBlock } from './seriesContext.js';
+import { buildReviewPrompt, normalizeReviewJson } from './reviewEngine.js';
+import { buildPolishPrompt, parsePolishJson } from './phasePolish.js';
 import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeReleaseJson } from './releaseText.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -246,6 +248,7 @@ function paceRequest(onStatus) {
     }
     lastRequestAt = Date.now();
     lsSet(LS_LAST_REQUEST, String(lastRequestAt));
+    onStatus?.({ type: 'send', message: 'Sending request...' });
   });
   pacerTail = job.catch(() => {});
   return job;
@@ -1331,4 +1334,32 @@ export async function generateCommentReply(input, options = {}) {
   const prompt = buildReplyPrompt({ ...input, loreText: buildLorePromptContext() });
   const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.7, onStatus: options.onStatus });
   return { reply: lowercaseCommunity(g.json?.reply), ...meta(g) };
+}
+
+// ---------------------------------------------------------------------------
+// Episode Review + Polish Phase (one request each)
+// ---------------------------------------------------------------------------
+
+/**
+ * input: { episode, rulesBlock?, seriesContext? }. ONE request. Returns { review, modelUsed, fellBack }.
+ * The caller shows progress from onStatus (pacer wait, 503 retry, key or model switch).
+ */
+export async function generateEpisodeReview(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const prompt = buildReviewPrompt(input.episode, { loreText: buildLorePromptContext(), rulesBlock: input.rulesBlock, seriesContext: input.seriesContext });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.4, onStatus: options.onStatus });
+  return { review: normalizeReviewJson(g.json, { modelUsed: g.modelUsed }), ...meta(g) };
+}
+
+/**
+ * input: { act, text, mode?: 'polish' | 'expand', pronounRegister?, seriesContext?, rulesBlock? }.
+ * ONE request for ONE phase. Returns { text, modelUsed, fellBack }. Throws when the answer has no usable text.
+ */
+export async function polishPhaseText(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const prompt = buildPolishPrompt({ ...input, loreText: buildLorePromptContext() });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.7, onStatus: options.onStatus });
+  const text = parsePolishJson(g.json);
+  if (!text) throw new Error('The AI returned no usable phase text. Try again or use Copy Prompt.');
+  return { text, ...meta(g) };
 }

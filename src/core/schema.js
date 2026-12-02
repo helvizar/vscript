@@ -617,30 +617,121 @@ export function getPhaseStats(phase) {
 
 // --- bridge: phases <-> blocks ------------------------------------------------
 
-/** phases -> flat legacy blocks (one block per line; phase N -> act N). */
+const fmtPause = (n) => String(Math.round(n * 10) / 10).replace(/\.0$/, '');
+const PAUSE_TAG_G = /\[\s*PAUSE\s*:?\s*(\d+(?:[.,]\d+)?)?\s*(?:s|sec|detik)?\s*\]/gi;
+
+/** Sum of every [PAUSE Xs] marker in a text. Cards use it to keep block.pauseSeconds in step with the text. */
+export function pauseFromText(text) {
+  let total = 0;
+  String(text || '').replace(PAUSE_TAG_G, (_, n) => {
+    total += Number(String(n || '1').replace(',', '.'));
+    return '';
+  });
+  return Math.round(total * 10) / 10;
+}
+
+const cueGroups = (cue) => {
+  const c = str(cue);
+  if (!c) return [];
+  return c.startsWith('[') ? (c.match(/\[[^\]]*\]/g) || []).map((g) => g.slice(1, -1).trim()) : [c];
+};
+const joinCue = (groups) => {
+  const g = groups.filter(Boolean);
+  return g.length > 1 ? g.map((x) => `[${x}]`).join(' ') : g[0] || '';
+};
+
+/** One phase's core lines -> ONE block. Every line, [SFX: ...] cue and [PAUSE Xs] marker lives in its text. */
+function coreBlockFromLines(phase, index, lines) {
+  const text = lines
+    .map((l) => {
+      const cue = formatCue(l.cue);
+      const d = (l.dialog || '').trim();
+      let row = cue && d ? `${cue} ${d}` : cue || d;
+      if (l.pauseSeconds > 0) row = `${row ? `${row} ` : ''}[PAUSE ${fmtPause(l.pauseSeconds)}s]`;
+      return row;
+    })
+    .join('\n');
+  // The register that carries the most spoken words speaks for the whole phase.
+  const weight = new Map();
+  lines.forEach((l) => weight.set(l.register, (weight.get(l.register) || 0) + Math.max(1, l.words)));
+  const register = [...weight.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || DEFAULT_LINE_REGISTER;
+  return normalizeBlock({
+    id: lines[0].id,
+    act: index + 1,
+    actTitle: phase.title,
+    title: phase.title,
+    text,
+    targetTime: lines[0].targetTime,
+    register,
+    kind: 'core',
+    pauseSeconds: lines.reduce((s, l) => s + l.pauseSeconds, 0),
+    retakeFlag: lines.some((l) => l.retakeFlag),
+  });
+}
+
+/**
+ * phases -> legacy blocks. ONE core block per phase (5 cards in the editor), whatever the number of lines.
+ * Expansion lines stay one block each. Phase N -> act N.
+ */
 export function blocksFromPhases(phases) {
   const out = [];
   normalizePhases(phases).forEach((phase, i) => {
-    phase.lines.forEach((line, j) => {
-      out.push(
-        normalizeBlock({
-          id: line.id,
-          act: i + 1,
-          actTitle: phase.title,
-          title: line.title || `${phase.title} ${j + 1}`,
-          text: composeLineText(line),
-          targetTime: line.targetTime,
-          register: line.register,
-          kind: line.kind,
-          isEnabled: line.isEnabled,
-          expansionCategory: line.expansionCategory,
-          pauseSeconds: line.pauseSeconds,
-          retakeFlag: line.retakeFlag,
-        })
-      );
-    });
+    const core = phase.lines.filter((l) => l.kind !== 'expansion');
+    if (core.length) out.push(coreBlockFromLines(phase, i, core));
+    phase.lines
+      .filter((l) => l.kind === 'expansion')
+      .forEach((line, j) => {
+        out.push(
+          normalizeBlock({
+            id: line.id,
+            act: i + 1,
+            actTitle: phase.title,
+            title: line.title || `${phase.title} scene ${j + 1}`,
+            text: composeLineText(line),
+            targetTime: line.targetTime,
+            register: line.register,
+            kind: line.kind,
+            isEnabled: line.isEnabled,
+            expansionCategory: line.expansionCategory,
+            pauseSeconds: line.pauseSeconds,
+            retakeFlag: line.retakeFlag,
+          })
+        );
+      });
   });
   return out;
+}
+
+/** Core block text -> phase lines. [PAUSE Xs] markers and cue-only rows are folded into the neighbouring line. */
+function linesFromCoreBlock(b) {
+  const rows = String(b.text || '').split('\n').filter((r) => r.trim());
+  const base = { register: b.register, kind: 'core', targetTime: b.targetTime };
+  const lines = [];
+  let pendingCues = [];
+  let pendingPause = 0;
+  for (const row of rows) {
+    let pause = 0;
+    const clean = row.replace(PAUSE_TAG_G, (_, n) => {
+      pause += Number(String(n || '1').replace(',', '.'));
+      return ' ';
+    });
+    const { cue, dialog } = splitLeadingCue(clean.trim());
+    if (!dialog.trim()) {
+      pendingCues.push(...cueGroups(cue));
+      if (lines.length && !pendingCues.length) lines[lines.length - 1].pauseSeconds += pause;
+      else pendingPause += pause;
+      continue;
+    }
+    lines.push({ ...base, cue: joinCue([...pendingCues, ...cueGroups(cue)]), dialog: dialog.trim(), pauseSeconds: pause + pendingPause });
+    pendingCues = [];
+    pendingPause = 0;
+  }
+  if (pendingCues.length || pendingPause) lines.push({ ...base, cue: joinCue(pendingCues), dialog: '', pauseSeconds: pendingPause });
+  if (!lines.length) lines.push({ ...base, cue: '', dialog: '', pauseSeconds: 0 });
+  // Pause the text does not mention (an old block.pauseSeconds) rides on the last line, so timing never changes.
+  const marked = lines.reduce((s, l) => s + l.pauseSeconds, 0);
+  if ((Number(b.pauseSeconds) || 0) > marked) lines[lines.length - 1].pauseSeconds += b.pauseSeconds - marked;
+  return lines.map((l, i) => ({ ...l, id: i === 0 ? b.id : `${b.id}_${i + 1}`, retakeFlag: i === 0 ? b.retakeFlag : false, title: i === 0 ? b.title : '' }));
 }
 
 function blockToLine(b) {
@@ -674,7 +765,7 @@ export function phasesFromBlocks(blocks, previous = []) {
     PHASE_DEFINITIONS.map((def, i) => {
       const mine = list.filter((b) => b.act === i + 1);
       const old = prevByKey.get(def.key);
-      const lines = mine.map(blockToLine);
+      const lines = mine.flatMap((b) => (b.kind === 'core' && /\n|\[\s*PAUSE/i.test(b.text) ? linesFromCoreBlock(b) : [blockToLine(b)]));
 
       let beatSummary = old?.beatSummary || '';
       if (!beatSummary) {
@@ -691,6 +782,13 @@ export function phasesFromBlocks(blocks, previous = []) {
     })
   );
 }
+
+/** Legacy episodes with many core beats per act -> one core block per act. Lossless for text and pauses. */
+export const unifyActBlocks = (blocks, previousPhases = []) => blocksFromPhases(phasesFromBlocks(blocks, previousPhases));
+
+/** How many acts still hold more than one core beat (the old per-line cards). */
+export const countSplitActs = (blocks) =>
+  [1, 2, 3, 4, 5].filter((a) => (Array.isArray(blocks) ? blocks : []).filter((b) => b.act === a && b.kind === 'core').length > 1).length;
 
 // Fingerprint of the blocks as last synced. If blocks change without matching phases (a legacy component
 // edited them), the fingerprint no longer matches and the blocks win.
@@ -1031,6 +1129,7 @@ export function normalizeEpisode(e) {
     phasesSyncHash: hashPhases(phases),
     releasePackage: normalizeReleasePackage(x.releasePackage),
     productionSheet: normalizeProductionSheet(x.productionSheet),
+    review: normalizeReview(x.review),
     seriesRecap: str(x.seriesRecap), // what happened in this episode + relationship status, fed to sequels
     chapters: normalizeChapters(x.chapters),
     metrics: {
@@ -1118,6 +1217,29 @@ export function migrateScriptSchema(rawEpisode) {
   const version = num(x.schemaVersion);
   if (version !== null && version >= SCHEMA_VERSION) return normalizeEpisode(x);
   return normalizeEpisode({ ...x, releasePackage: seedReleasePackage(x), schemaVersion: SCHEMA_VERSION });
+}
+
+/**
+ * Per-episode retention review (Episode Review tab). Empty until the user runs "Review Episode".
+ * rules = 3 concrete next-episode rules; they are fed into later AI prompts (see reviewEngine.buildReviewRulesBlock).
+ */
+export function normalizeReview(r) {
+  const x = obj(r);
+  const list = (v, max = 8) => (Array.isArray(v) ? v : []).map((t) => str(t)).filter(Boolean).slice(0, max);
+  const score = num(x.score);
+  return {
+    generatedAt: str(x.generatedAt),
+    modelUsed: str(x.modelUsed),
+    offline: x.offline === true,
+    score: score === null ? null : clamp(Math.round(score * 10) / 10, 0, 10),
+    hookAudit: str(x.hookAudit),
+    dropOffDiagnosis: str(x.dropOffDiagnosis),
+    packagingNote: str(x.packagingNote),
+    favoriteMoments: list(x.favoriteMoments),
+    requests: list(x.requests),
+    audioFeedback: list(x.audioFeedback),
+    rules: list(x.rules, 3),
+  };
 }
 
 /**

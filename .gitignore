@@ -1,43 +1,24 @@
-# Dependencies
-node_modules/
-.pnp
-.pnp.js
-
-# Production build & Vite cache
-dist/
-dist-ssr/
-.vite/
-*.local
-
-# Environment variables & API credentials
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-client_secret*.json
-*.pem
-
-# Archive & backup files (untuk upload prompt AI)
-*.zip
-*.rar
-*.7z
-*.tar.gz
-
 # Logs
-logs/
+logs
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+lerna-debug.log*
 
-# Editor & OS files
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea/
+.idea
 .DS_Store
-Thumbs.db
-*.swp
-*.swo
-*~
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

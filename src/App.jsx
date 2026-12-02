@@ -7,6 +7,10 @@ import LoreSuggestions from './components/LoreSuggestions.jsx';
 import LoreTab from './components/LoreTab.jsx';
 import SeriesTab from './components/SeriesTab.jsx';
 import ManualAiBridge from './components/ManualAiBridge.jsx';
+import PhaseEditor from './components/PhaseEditor.jsx';
+import EpisodeReviewPanel from './components/EpisodeReviewPanel.jsx';
+import { ContextPanel, PanelSection, PanelToggle, SideNav, isStudioView, useMediaQuery } from './components/AppShell.jsx';
+import { AuditFlagsSection, BenchmarkSections, LorePronounSection } from './components/ContextSections.jsx';
 import ReleasePackageSection from './components/ReleasePackageSection.jsx';
 import './App.css';
 import {
@@ -19,7 +23,9 @@ import {
   createEpisode,
   normalizeBlock,
   normalizeProductionSheet,
+  pauseFromText,
   selectPacket,
+  unifyActBlocks,
 } from './core/schema.js';
 import {
   applyCut,
@@ -38,8 +44,12 @@ import {
   generateExpansionModules,
   insertExpansions,
   MODEL_CHAIN,
+  polishPhaseText,
   structureFullScript,
 } from './core/geminiService.js';
+import { buildPolishPrompt } from './core/phasePolish.js';
+import { buildReviewRulesBlock, ACT_LABELS } from './core/reviewEngine.js';
+import { buildLorePromptContext } from './core/loreStore.js';
 import { addDiscoveredLore } from './core/loreStore.js';
 import { applyPhasesToEpisode, applyProductionToEpisode, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
@@ -483,8 +493,9 @@ function CutMeter({ runtime, onShortCut, onFullCut }) {
 const phaseTitle = (key) => PHASE_DEFINITIONS.find((d) => d.key === key)?.title || key;
 const pixabayUrl = (kw) => `https://pixabay.com/sound-effects/search/${encodeURIComponent(kw.trim())}/`;
 
-function ProductionSheet({ episode, patch, notify }) {
-  const [open, setOpen] = useState(false);
+function ProductionSheet({ episode, patch, notify, compact = false }) {
+  const [open, setOpen] = useState(compact); // in the narrow context panel it starts open, single column
+  const grid2 = compact ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-2';
   const sheet = episode.productionSheet || { phases: [], sfx: [] };
 
   // Every edit marks the row or phase as edited, so a later AI Auto Structure / Manual AI Bridge run keeps it.
@@ -521,20 +532,20 @@ function ProductionSheet({ episode, patch, notify }) {
   const ready = [...notionRows, ...shortsRows].filter(([, v]) => v).length + (sfx ? 1 : 0) + sheet.phases.length + sheet.sfx.length;
 
   return (
-    <div className={CARD}>
+    <div className={compact ? 'rounded-xl border border-[#27272a] bg-[#121215]' : CARD}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 rounded-xl px-5 py-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+        className={`flex w-full items-center gap-2 rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${compact ? 'px-3 py-3' : 'px-5 py-4'}`}
       >
         <Chevron open={open} />
-        <span className="text-base font-semibold text-zinc-100">Production Sheet</span>
+        <span className={`font-semibold text-zinc-100 ${compact ? 'text-sm' : 'text-base'}`}>Production Sheet & SFX Keywords</span>
         <span className="ml-auto text-xs text-zinc-500">{ready ? `${ready} items ready to copy` : 'Empty'}</span>
       </button>
 
       {open && (
-        <div className="space-y-6 border-t border-[#27272a] px-5 py-5">
+        <div className={`space-y-6 border-t border-[#27272a] ${compact ? 'px-3 py-3' : 'px-5 py-5'}`}>
           {ready === 0 && <p className="text-sm text-zinc-500">Nothing here yet. Use Import SOP, or paste your script into Full Script Input above and click AI Auto Structure.</p>}
 
           <section aria-label="Audio mix and EQ by phase" className="space-y-3">
@@ -547,7 +558,7 @@ function ProductionSheet({ episode, patch, notify }) {
               />
             </div>
             {sheet.phases.length === 0 && <p className="text-sm text-zinc-600">Filled automatically by AI Auto Structure or the Manual AI Bridge. You can edit every note.</p>}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={grid2}>
               {PHASE_DEFINITIONS.map((d) => {
                 const m = mixOf(d.key);
                 return (
@@ -609,7 +620,7 @@ function ProductionSheet({ episode, patch, notify }) {
               <h4 className="text-sm font-semibold text-zinc-100">Notion Properties</h4>
               <CopyButton value={asText(notionRows)} label="Copy all" notify={notify} />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={grid2}>
               {notionRows.map(([label, value]) => (
                 <CopyBox key={label} label={label} value={value} notify={notify} />
               ))}
@@ -621,7 +632,7 @@ function ProductionSheet({ episode, patch, notify }) {
               <h4 className="text-sm font-semibold text-zinc-100">TikTok / Shorts Cut</h4>
               <CopyButton value={asText(shortsRows)} label="Copy all" notify={notify} />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={grid2}>
               <div className="sm:col-span-2">
                 <CopyBox label="Dialogue" value={s.dialogue} notify={notify} hint="Aim for 30 to 60 seconds of speech." />
               </div>
@@ -932,7 +943,7 @@ function ReferenceDropzone({ image, onPick, onClear }) {
   );
 }
 
-function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onGenerateDescription, onUpdateTimestamps }) {
+function PackagingTab({ inlinePreview = false, episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onGenerateDescription, onUpdateTimestamps }) {
   const t = episode.thumbnail;
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
@@ -1049,10 +1060,12 @@ function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, h
             <LayerField id="thumb-bottom" label="Bottom tag" hint="Mood or ending, for example — [Slice of Life] [Sweet Ending] —." value={t.bottomTag} onChange={(v) => setThumb('bottomTag', v)} />
           </div>
           <div className="space-y-4">
-            <div>
-              <ThumbnailPreview thumbnail={t} />
-              <p className="mt-1.5 text-xs text-zinc-500">Live preview, 16:9. The right side is left open for the character.</p>
-            </div>
+            {inlinePreview && (
+              <div>
+                <ThumbnailPreview thumbnail={t} />
+                <p className="mt-1.5 text-xs text-zinc-500">Live preview, 16:9. The right side is left open for the character.</p>
+              </div>
+            )}
             {active ? (
               <div className="space-y-3">
                 <CopyBox label="Positive Prompt" value={active.positivePrompt} notify={notify} mono hint="English, for the image generator." />
@@ -1132,67 +1145,40 @@ function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, h
 // Tab: 5-Act Script and Pacing
 // ---------------------------------------------------------------------------
 
-function ScriptTab({ episode, patch, actions, busy, busyText, openIds, onToggleOpen, onSuggest, onOpenStudio, notify }) {
+function ScriptTab({ episode, actions, busy, busyText, onSuggest, onOpenStudio, polishingAct, onPolish, onCopyPolishPrompt, onMergeLegacy, undoPolish, onUndoPolish }) {
   const runtime = calcRuntime(episode.blocks);
   const hasBlocks = episode.blocks.length > 0;
 
   return (
     <div className="space-y-6">
-      <CutMeter runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} />
-
       <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto text-lg font-semibold text-zinc-100">5-Act Script & Pacing</h2>
+        {undoPolish && (
+          <button type="button" onClick={onUndoPolish} className={BTN_GHOST}>
+            Undo polish (Act {undoPolish.act})
+          </button>
+        )}
         {hasBlocks && runtime.isUnderTen && (
           <button type="button" onClick={onSuggest} disabled={busy === 'exp'} className={BTN_GHOST}>
             {busy === 'exp' ? busyText || 'Writing expansions...' : `AI Suggest Expansion (${formatDuration(runtime.missingSeconds)} short of 10:00)`}
           </button>
         )}
         <button type="button" onClick={onOpenStudio} disabled={!hasBlocks} className={BTN_GHOST}>
-          Open Recording Studio
+          Recording Studio
         </button>
       </div>
 
-      <ProductionSheet episode={episode} patch={patch} notify={notify} />
+      <CutMeter runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} />
 
-      {[1, 2, 3, 4, 5].map((act) => {
-        const blocks = episode.blocks.filter((b) => b.act === act);
-        const actSeconds = blocks.filter(isInCut).reduce((s, b) => s + b.seconds, 0);
-        return (
-          <section key={act} aria-label={`Act ${act}`} className="space-y-4 pt-2">
-            <div className="flex flex-wrap items-center gap-3 border-b border-[#27272a] pb-2">
-              <h3 className="text-base font-semibold text-zinc-100">Act {act}</h3>
-              {blocks.length > 0 ? (
-                <input
-                  value={blocks[0].actTitle}
-                  onChange={(e) => actions.setActTitle(act, e.target.value)}
-                  placeholder={DEFAULT_ACT_TITLES[act - 1]}
-                  aria-label={`Act ${act} title`}
-                  className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-zinc-300 placeholder:text-zinc-600 hover:border-[#27272a] focus:border-amber-500/60 focus:outline-none"
-                />
-              ) : (
-                <span className="flex-1 text-sm text-zinc-600">{DEFAULT_ACT_TITLES[act - 1]}</span>
-              )}
-              <span className="text-xs tabular-nums text-zinc-500">{formatDuration(actSeconds)}</span>
-            </div>
-
-            {blocks.map((b) =>
-              b.kind === 'core' ? (
-                <CoreCard key={b.id} block={b} actions={actions} />
-              ) : (
-                <ExpansionCard key={b.id} block={b} open={openIds.has(b.id)} onToggleOpen={() => onToggleOpen(b.id)} actions={actions} />
-              )
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => actions.addBlock(act, 'core')} className={BTN_GHOST}>
-                Add core beat
-              </button>
-              <button type="button" onClick={() => actions.addBlock(act, 'expansion')} className={BTN_GHOST}>
-                Add expansion module
-              </button>
-            </div>
-          </section>
-        );
-      })}
+      <PhaseEditor
+        blocks={episode.blocks}
+        actions={actions}
+        polishingAct={polishingAct}
+        anyBusy={Boolean(busy) || Boolean(polishingAct)}
+        onPolish={onPolish}
+        onCopyPrompt={onCopyPolishPrompt}
+        onMergeLegacy={onMergeLegacy}
+      />
     </div>
   );
 }
@@ -1200,14 +1186,6 @@ function ScriptTab({ episode, patch, actions, busy, busyText, openIds, onToggleO
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
-
-const TABS = [
-  { id: 'packaging', label: 'Packaging & SEO' },
-  { id: 'script', label: '5-Act Script & Pacing' },
-  { id: 'analytics', label: 'Analytics' },
-  { id: 'lore', label: 'Lore' },
-  { id: 'series', label: 'Series' },
-];
 
 function initEpisodes() {
   const list = loadEpisodes();
@@ -1218,7 +1196,12 @@ export default function App() {
   const [episodes, setEpisodes] = useState(initEpisodes);
   const [activeId, setActiveId] = useState(() => episodes[0].id);
   const [settings, setSettings] = useState(loadSettings);
-  const [tab, setTab] = useState('packaging');
+  const [view, setView] = useState('script'); // analytics | lore | series (Channel Hub), script | packaging | review (Episode Studio)
+  const [ctxDesktop, setCtxDesktop] = useState(true); // right context panel, desktop
+  const [ctxDrawer, setCtxDrawer] = useState(false); // right context panel, slide-over below 1280px
+  const drawer = useMediaQuery('(max-width: 1279.98px)');
+  const [polishingAct, setPolishingAct] = useState(null); // { act, text }
+  const [undoPolish, setUndoPolish] = useState(null); // { episodeId, blockId, act, text }
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [sopOpen, setSopOpen] = useState(false);
@@ -1325,7 +1308,7 @@ export default function App() {
   const generateThumbnailAndSeo = async () => {
     if (!episode.blocks.length) {
       notify('warn', 'Add or paste a script first. The AI writes the packaging from your script.');
-      setTab('script');
+      setView('script');
       return;
     }
     const id = episode.id;
@@ -1375,7 +1358,7 @@ export default function App() {
   const generateDescription = async () => {
     if (!episode.blocks.length) {
       notify('warn', 'Add or paste a script first. The description is built from your script and cut.');
-      setTab('script');
+      setView('script');
       return;
     }
     const id = episode.id;
@@ -1466,7 +1449,62 @@ export default function App() {
   };
 
   // Recap of earlier episodes in the same Series (empty string when this episode has no Series).
-  const currentSeriesContext = () => buildSeriesContext(episode, episodes, loadContinuityPresets());
+  const currentSeriesContext = () =>
+    [buildSeriesContext(episode, episodes, loadContinuityPresets()), buildReviewRulesBlock(episodes, episode.id)].filter(Boolean).join('\n\n');
+
+  // ----- Polish Phase: one request, one phase -----
+  const coreOfAct = (act) => episode.blocks.find((b) => b.act === act && b.kind === 'core');
+  const polishInput = (act, mode, includeSystem = false) => ({
+    act,
+    text: coreOfAct(act)?.text || '',
+    mode,
+    pronounRegister: episode.pronounRegister,
+    loreText: buildLorePromptContext(),
+    seriesContext: currentSeriesContext(),
+    includeSystem,
+  });
+  const setBlockText = (id, blockId, text) =>
+    patchEpisode(id, (e) => withBlocks(e, e.blocks.map((b) => (b.id === blockId ? normalizeBlock({ ...b, text, pauseSeconds: pauseFromText(text) }) : b))));
+
+  const polishPhase = async (act, mode) => {
+    const core = coreOfAct(act);
+    if (!core || !core.text.trim()) return;
+    const id = episode.id;
+    setPolishingAct({ act, text: 'Preparing...' });
+    try {
+      const r = await polishPhaseText(
+        { act, text: core.text, mode, pronounRegister: episode.pronounRegister, seriesContext: currentSeriesContext() },
+        { onStatus: (s) => setPolishingAct({ act, text: s.message || 'Working...' }) }
+      );
+      setUndoPolish({ episodeId: id, blockId: core.id, act, text: core.text });
+      setBlockText(id, core.id, r.text);
+      notify('ok', `${ACT_LABELS[act - 1]} ${mode === 'expand' ? 'expanded' : 'polished'}. Other phases untouched.${r.fellBack ? ' A backup model answered.' : ''}`);
+    } catch (e) {
+      notify('error', e.kind === 'quota' ? `${e.message} Use Copy Prompt (0 Quota) for this phase.` : e.message);
+    } finally {
+      setPolishingAct(null);
+    }
+  };
+
+  const copyPolishPrompt = async (act, mode) => {
+    try {
+      await navigator.clipboard.writeText(buildPolishPrompt(polishInput(act, mode, true)));
+      notify('ok', `Prompt for ${ACT_LABELS[act - 1]} copied. Paste it in a free web chat, then paste the new text into the card. 0 quota used.`);
+    } catch {
+      notify('error', 'Could not copy automatically.');
+    }
+  };
+
+  const undoLastPolish = () => {
+    if (!undoPolish) return;
+    setBlockText(undoPolish.episodeId, undoPolish.blockId, undoPolish.text);
+    setUndoPolish(null);
+  };
+
+  const mergeLegacy = () => {
+    patch((e) => withBlocks(e, unifyActBlocks(e.blocks, e.phases)));
+    notify('ok', 'Merged into one card per phase. Text and pauses kept.');
+  };
 
   // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
   const applyStructured = (r, raw) => {
@@ -1494,7 +1532,7 @@ export default function App() {
       lineCount: r.phases.reduce((n, p) => n + p.lines.length, 0),
       phaseCounts: phases.map((p) => ({ key: p.key, title: p.title, lines: p.lines.length })),
     });
-    setTab('script');
+    setView('script');
   };
 
   const runAutoStructure = async ({ onStatusChange } = {}) => {
@@ -1557,7 +1595,7 @@ export default function App() {
     const ep = createEpisode({});
     setEpisodes((list) => [ep, ...list]);
     setActiveId(ep.id);
-    setTab('packaging');
+    setView('script');
   };
 
   const removeEpisode = () => {
@@ -1586,37 +1624,70 @@ export default function App() {
         ? { tone: 'warn', label: 'Ready to sync' }
         : { tone: 'idle', label: 'YouTube not set up' };
 
-  return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100">
-      <header className="sticky top-0 z-30 border-b border-[#27272a] bg-[#09090b]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3">
-          <h1 className="mr-1 text-lg font-semibold tracking-tight text-amber-400">VScript</h1>
-          <select
-            value={episode.id}
-            onChange={(e) => setActiveId(e.target.value)}
-            aria-label="Episode"
-            className="vs-touch min-h-[2.25rem] min-w-0 max-w-[16rem] rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
-          >
-            {episodes.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title || 'Untitled episode'}
-              </option>
-            ))}
-          </select>
-          <button type="button" onClick={newEpisode} className={BTN_GHOST}>
-            New episode
-          </button>
-          <button type="button" onClick={() => setSopOpen(true)} className={BTN_GHOST}>
-            Import SOP
-          </button>
-          <button type="button" onClick={removeEpisode} className={`${BTN_GHOST} hover:!border-rose-500/50 hover:!text-rose-300`}>
-            Delete
-          </button>
+  const studio = isStudioView(view);
+  const hasPanel = studio; // Channel Hub views are full width: no right panel
+  const ctxOpen = drawer ? ctxDrawer : ctxDesktop;
+  const setCtxOpen = drawer ? setCtxDrawer : setCtxDesktop;
+  const rulesBlock = buildReviewRulesBlock(episodes, episode.id);
+  const PANEL_TITLES = { script: 'Production & Canon', packaging: 'Live Thumbnail', review: 'Review Benchmarks' };
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setStudioOpen(true)} disabled={!episode.blocks.length} className={BTN_GHOST}>
-              Recording Studio
-            </button>
+  const openReviewFor = (id) => {
+    setActiveId(id);
+    setView('review');
+  };
+
+  const panelBody = () => {
+    if (view === 'script') {
+      return (
+        <>
+          <ProductionSheet episode={episode} patch={patch} notify={notify} compact />
+          <LorePronounSection pronounRegister={episode.pronounRegister} onPronounChange={(v) => patch((e) => ({ ...e, pronounRegister: v }))} />
+          <AuditFlagsSection episode={episode} extraIssues={report?.issues || []} />
+        </>
+      );
+    }
+    if (view === 'packaging') {
+      return (
+        <PanelSection title="16:9 Preview">
+          <ThumbnailPreview thumbnail={episode.thumbnail} />
+          <p className="mt-2 text-xs text-zinc-500">Updates live while you edit the title and hook.</p>
+          {episode.title && <p className="mt-2 line-clamp-2 text-sm font-medium text-zinc-200">{episode.title}</p>}
+        </PanelSection>
+      );
+    }
+    return <BenchmarkSections episode={episode} onMetricChange={(key, value) => patch((e) => ({ ...e, metrics: { ...e.metrics, [key]: value } }))} />;
+  };
+
+  return (
+    <div className="min-h-screen bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.5rem' }}>
+      <header className="sticky top-0 z-30 h-14 border-b border-[#27272a] bg-[#09090b]/90 backdrop-blur">
+        <div className="mx-auto flex h-full max-w-[1760px] items-center gap-3 px-4">
+          <h1 className="mr-1 text-lg font-semibold tracking-tight text-amber-400">VScript</h1>
+
+          {studio ? (
+            <div className="flex min-w-0 items-center gap-2" aria-label="Episode controls">
+              <select
+                value={episode.id}
+                onChange={(e) => setActiveId(e.target.value)}
+                aria-label="Episode"
+                className="vs-touch min-h-[2.25rem] min-w-0 max-w-[16rem] rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
+              >
+                {episodes.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.title || 'Untitled episode'}
+                  </option>
+                ))}
+              </select>
+              <button type="button" onClick={newEpisode} className={BTN_GHOST}>New episode</button>
+              <button type="button" onClick={() => setSopOpen(true)} className={`${BTN_GHOST} hidden sm:inline-flex`}>Import SOP</button>
+              <button type="button" onClick={removeEpisode} className={`${BTN_GHOST} hidden hover:!border-rose-500/50 hover:!text-rose-300 sm:inline-flex`}>Delete</button>
+            </div>
+          ) : (
+            <span className="hidden rounded-full border border-[#27272a] bg-[#121215] px-3 py-1 text-xs text-zinc-400 sm:inline">Channel Hub · all episodes</span>
+          )}
+
+          <div className="ml-auto flex items-center gap-2">
+            {hasPanel && <PanelToggle open={ctxOpen} onClick={() => setCtxOpen(!ctxOpen)} label={drawer ? 'Panel' : ctxOpen ? 'Hide panel' : 'Show panel'} />}
             <button
               type="button"
               onClick={() => setIntegrationsOpen(true)}
@@ -1627,8 +1698,8 @@ export default function App() {
                 <Dot tone={gemini.tone} />
                 <span className="max-w-[10rem] truncate">{gemini.label}</span>
               </span>
-              <span className="h-4 w-px bg-[#27272a]" aria-hidden="true" />
-              <span className="flex items-center gap-1.5 text-xs text-zinc-300">
+              <span className="hidden h-4 w-px bg-[#27272a] sm:block" aria-hidden="true" />
+              <span className="hidden items-center gap-1.5 text-xs text-zinc-300 sm:flex">
                 <Dot tone={yt.tone} />
                 <span className="max-w-[9rem] truncate">{yt.label}</span>
               </span>
@@ -1639,91 +1710,97 @@ export default function App() {
             </button>
           </div>
         </div>
-
-        <div className="mx-auto max-w-5xl px-4">
-          <div role="tablist" aria-label="Episode sections" className="-mb-px flex gap-1 overflow-x-auto">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                  tab === t.id ? 'border-amber-500 text-amber-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </header>
 
-      <main className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:py-8">
-        <div role="tabpanel">
-        {tab === 'packaging' && (
-          <PackagingTab
-            episode={episode}
-            patch={patch}
-            notify={notify}
-            seriesContext={currentSeriesContext()}
-            busy={busy}
-            busyText={busyText}
-            hasKey={Boolean(settings.geminiApiKey)}
-            refImage={refImage}
-            onPickImage={setRefImage}
-            onClearImage={() => setRefImage(null)}
-            packetInfo={packetInfo}
-            onGeneratePackets={generatePackets}
-            onGenerateSeo={generateThumbnailAndSeo}
-            onGenerateDescription={generateDescription}
-            onUpdateTimestamps={updateTimestamps}
-          />
-        )}
-        {tab === 'script' && (
-          <div className="space-y-6">
-            <FullScriptPastePanel
-              text={scriptText}
-              onTextChange={setScriptText}
-              onPasteText={handlePasteText}
-              onAutoStructure={runAutoStructure}
-              onClear={clearScript}
-              busy={structuring}
-              busyText={busyText}
-              loreCount={candidates.length}
-              onReviewLore={() => document.getElementById('lore-suggestions')?.scrollIntoView({ block: 'nearest' })}
-              report={report}
-              onCloseReport={() => setReport(null)}
-              expanded={panelOpen}
-              onExpandedChange={setPanelOpen}
-              bridgeOpen={bridgeOpen}
-              onToggleBridge={() => setBridgeOpen((v) => !v)}
-              quotaHint={quotaHint}
-            />
-            {bridgeOpen && <ManualAiBridge scriptText={scriptText} seriesContext={currentSeriesContext()} onApply={applyBridgeJson} onClose={() => setBridgeOpen(false)} />}
-            <LoreSuggestions candidates={candidates} onSave={saveCandidate} onDismiss={dismissCandidate} onDismissAll={() => setCandidates([])} />
-          <ScriptTab
-            episode={episode}
-            patch={patch}
-            actions={actions}
-            busy={busy}
-            busyText={busyText}
-            openIds={openIds}
-            onToggleOpen={toggleOpen}
-            onSuggest={suggestExpansions}
-            onOpenStudio={() => setStudioOpen(true)}
-            notify={notify}
-          />
+      <div className="mx-auto flex max-w-[1760px] flex-col gap-4 px-4 md:flex-row md:gap-6">
+        <SideNav view={view} onSelect={setView} episodeTitle={episode.title || 'Untitled episode'} />
+
+        <main className="min-w-0 flex-1 py-6 sm:py-8">
+          <div role="tabpanel" className="mx-auto max-w-4xl space-y-5">
+            {view === 'packaging' && (
+              <PackagingTab
+                inlinePreview={drawer}
+                episode={episode}
+                patch={patch}
+                notify={notify}
+                seriesContext={currentSeriesContext()}
+                busy={busy}
+                busyText={busyText}
+                hasKey={Boolean(settings.geminiApiKey)}
+                refImage={refImage}
+                onPickImage={setRefImage}
+                onClearImage={() => setRefImage(null)}
+                packetInfo={packetInfo}
+                onGeneratePackets={generatePackets}
+                onGenerateSeo={generateThumbnailAndSeo}
+                onGenerateDescription={generateDescription}
+                onUpdateTimestamps={updateTimestamps}
+              />
+            )}
+            {view === 'script' && (
+              <div className="space-y-6">
+                <FullScriptPastePanel
+                  text={scriptText}
+                  onTextChange={setScriptText}
+                  onPasteText={handlePasteText}
+                  onAutoStructure={runAutoStructure}
+                  onClear={clearScript}
+                  busy={structuring}
+                  busyText={busyText}
+                  loreCount={candidates.length}
+                  onReviewLore={() => document.getElementById('lore-suggestions')?.scrollIntoView({ block: 'nearest' })}
+                  report={report}
+                  onCloseReport={() => setReport(null)}
+                  expanded={panelOpen}
+                  onExpandedChange={setPanelOpen}
+                  bridgeOpen={bridgeOpen}
+                  onToggleBridge={() => setBridgeOpen((v) => !v)}
+                  quotaHint={quotaHint}
+                />
+                {bridgeOpen && <ManualAiBridge scriptText={scriptText} seriesContext={currentSeriesContext()} onApply={applyBridgeJson} onClose={() => setBridgeOpen(false)} />}
+                <LoreSuggestions candidates={candidates} onSave={saveCandidate} onDismiss={dismissCandidate} onDismissAll={() => setCandidates([])} />
+                <ScriptTab
+                  episode={episode}
+                  actions={actions}
+                  busy={busy}
+                  busyText={busyText}
+                  onSuggest={suggestExpansions}
+                  onOpenStudio={() => setStudioOpen(true)}
+                  polishingAct={polishingAct}
+                  onPolish={polishPhase}
+                  onCopyPolishPrompt={copyPolishPrompt}
+                  onMergeLegacy={mergeLegacy}
+                  undoPolish={undoPolish && undoPolish.episodeId === episode.id ? undoPolish : null}
+                  onUndoPolish={undoLastPolish}
+                />
+              </div>
+            )}
+            {view === 'review' && (
+              <EpisodeReviewPanel
+                key={episode.id}
+                episode={episode}
+                patch={patch}
+                notify={notify}
+                seriesContext={currentSeriesContext()}
+                rulesBlock={rulesBlock}
+                hasKey={keyCount > 0}
+                onOpenAnalytics={() => setView('analytics')}
+              />
+            )}
+            {view === 'analytics' && (
+              <AnalyticsPanel episodes={episodes} onEpisodeChange={(ep) => patchEpisode(ep.id, () => ep)} onOpenSettings={() => setIntegrationsOpen(true)} onOpenReview={openReviewFor} />
+            )}
+            {view === 'lore' && <LoreTab notify={notify} refreshKey={integrationsOpen} />}
+            {view === 'series' && <SeriesTab refreshKey={integrationsOpen} episodes={episodes} onEpisodeChange={updateEpisodeFields} />}
           </div>
+        </main>
+
+        {hasPanel && (
+          <ContextPanel title={PANEL_TITLES[view]} open={ctxOpen} onOpenChange={setCtxOpen} drawer={drawer}>
+            {panelBody()}
+          </ContextPanel>
         )}
-        {tab === 'analytics' && (
-          <AnalyticsPanel episode={episode} onEpisodeChange={(ep) => patchEpisode(ep.id, () => ep)} onOpenSettings={() => setIntegrationsOpen(true)} />
-        )}
-        {tab === 'lore' && <LoreTab notify={notify} refreshKey={integrationsOpen} />}
-        {tab === 'series' && <SeriesTab refreshKey={integrationsOpen} episodes={episodes} onEpisodeChange={updateEpisodeFields} />}
-        </div>
-      </main>
+      </div>
 
       <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} />
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
