@@ -158,12 +158,13 @@ export function offlineReview(episode) {
 }
 
 /** Saved rules from other episodes that already have a review. Newest first, capped. */
-export function buildReviewRulesBlock(episodes, currentId, max = 9) {
+export function buildReviewRulesBlock(episodes, currentId, max = 9, exclude = []) {
   const rules = [];
+  const skip = new Set(exclude.map((r) => String(r).trim().toLowerCase()));
   [...episodes]
     .filter((e) => e.id !== currentId && e.review?.rules?.length)
     .sort((a, b) => String(b.review.generatedAt).localeCompare(String(a.review.generatedAt)))
-    .forEach((e) => e.review.rules.forEach((r) => rules.push(`- ${r}`)));
+    .forEach((e) => e.review.rules.filter((r) => !skip.has(String(r).trim().toLowerCase())).forEach((r) => rules.push(`- ${r}`)));
   if (!rules.length) return '';
   return `RULES LEARNED FROM PAST EPISODE REVIEWS (follow them):\n${rules.slice(0, max).join('\n')}`;
 }

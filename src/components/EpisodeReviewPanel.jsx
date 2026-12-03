@@ -4,65 +4,49 @@ import { buildLorePromptContext } from '../core/loreStore.js';
 import { parseLooseJson } from '../core/releaseText.js';
 import { analyzeRetention, formatDuration } from '../core/retentionEngine.js';
 import { ACT_LABELS, HOOK_BENCHMARK_PERCENT, buildReviewPrompt, engagementRate, localAudit, normalizeReviewJson } from '../core/reviewEngine.js';
+import { isPinnedFrom } from '../core/pinnedRules.js';
+import { connectVideoToEpisode, sameTitle, unlinkVideoFromEpisode } from '../core/videoLink.js';
+import { loadYouTubeCache } from '../core/storageAdapter.js';
 import ManualMetricFields from './ManualMetricFields.jsx';
+import { BTN, BTN_AMBER, CARD, GRID_65_35, INPUT, Panel, Pill, STICKY_COL, Stat } from './ui.jsx';
 
-// Episode Review (Episode Studio). Four blocks:
-//   1 30s Hook Audit   2 Drop-Off Timeline   3 Manual YouTube Studio inputs   4 Comment Radar + 3 next-episode rules
+// Episode Studio > Episode Review, 65% / 35%, no duplicated inputs.
+//   Left   Connect Published YouTube Video, Review Episode (+ live steps) / Copy Prompt, 4-block AI diagnosis, Pin Rules
+//   Right  ASMR Roleplay Scorecard + the single manual YouTube Studio input card (CTR, Impressions)
 // The numbers are audited locally (0 quota). One optional AI call (or a pasted answer from a free web chat) writes the diagnosis.
 
-const CARD = 'rounded-xl border border-[#27272a] bg-[#121215]';
-const BTN =
-  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
-  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
-const BTN_AMBER =
-  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 ' +
-  'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60';
 const TONES = {
-  strong: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
-  ok: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
-  weak: 'border-rose-500/30 bg-rose-500/10 text-rose-400',
-  unknown: 'border-zinc-700 bg-zinc-800/50 text-zinc-400',
+  strong: ['ok', 'On target'],
+  ok: ['warn', 'Close'],
+  weak: ['bad', 'Below target'],
+  unknown: ['idle', 'No data'],
 };
-const LABELS = { strong: 'On target', ok: 'Close', weak: 'Below target', unknown: 'No data' };
-
 const STEPS = ['Reading video metrics & comments...', 'Rate-limit guard', 'Writing episode review...'];
+const AVG_VIEW_TARGET = 50;
 
 function Block({ n, title, children, badge }) {
   return (
-    <section aria-label={title} className={`${CARD} p-5`}>
+    <section aria-label={title} className={`${CARD} p-4`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-300">{n}</span>
-        <h3 className="text-base font-semibold text-zinc-100">{title}</h3>
-        {badge}
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/15 text-[11px] font-semibold text-amber-300">{n}</span>
+        <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
+        {badge && <span className="ml-auto">{badge}</span>}
       </div>
-      <div className="mt-3 space-y-3 text-sm">{children}</div>
+      <div className="mt-2.5 space-y-2.5 text-[13px]">{children}</div>
     </section>
   );
 }
 
-const Badge = ({ tone }) => <span className={`ml-auto rounded-full border px-2 py-0.5 text-xs font-medium ${TONES[tone]}`}>{LABELS[tone]}</span>;
-
-function Stat({ label, value, sub }) {
-  return (
-    <div className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
-      <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-zinc-100">{value}</p>
-      {sub && <p className="text-xs text-zinc-500">{sub}</p>}
-    </div>
-  );
-}
-
-const AiText = ({ text }) => (text ? <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2.5 leading-relaxed text-zinc-300">{text}</p> : null);
+const StatusPill = ({ tone }) => <Pill tone={TONES[tone][0]}>{TONES[tone][1]}</Pill>;
+const AiText = ({ text }) => (text ? <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 leading-relaxed text-zinc-300">{text}</p> : null);
 
 function ListBlock({ title, items }) {
   if (!items?.length) return null;
   return (
     <div>
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
-      <ul className="mt-1.5 space-y-1 text-zinc-300">
-        {items.map((t, i) => (
-          <li key={i} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{t}</span></li>
-        ))}
+      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
+      <ul className="mt-1 space-y-1 text-zinc-300">
+        {items.map((t, i) => <li key={i} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{t}</span></li>)}
       </ul>
     </div>
   );
@@ -70,32 +54,87 @@ function ListBlock({ title, items }) {
 
 function Stepper({ step, message }) {
   return (
-    <div role="status" aria-live="polite" className={`${CARD} border-amber-500/30 p-4`}>
+    <div role="status" aria-live="polite" className={`${CARD} border-amber-500/30 p-3`}>
       <ol className="flex flex-wrap gap-2">
         {STEPS.map((label, i) => {
           const n = i + 1;
           const state = n < step ? 'done' : n === step ? 'active' : 'todo';
           return (
-            <li key={label} className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${state === 'active' ? 'border-amber-500/50 bg-amber-500/10 text-amber-300' : state === 'done' ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-600'}`}>
-              <span className="tabular-nums">{n}/3</span>
-              <span>{state === 'done' ? '✓' : state === 'active' ? '…' : ''}</span>
+            <li key={label} title={label} className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${state === 'active' ? 'border-amber-500/50 bg-amber-500/10 text-amber-300' : state === 'done' ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-600'}`}>
+              <span className="tabular-nums">{n}/3</span><span>{state === 'done' ? '✓' : state === 'active' ? '…' : ''}</span>
             </li>
           );
         })}
       </ol>
-      <p className="mt-2 text-sm text-zinc-300">{message}</p>
+      <p className="mt-1.5 text-[13px] text-zinc-300">{message}</p>
     </div>
   );
 }
 
+// Connect Published YouTube Video: picks from the last Dashboard sync. Copies stats locally, 0 AI calls.
+function ConnectVideo({ episode, episodes, patch, notify, onOpenAnalytics }) {
+  const cache = useMemo(() => {
+    const c = loadYouTubeCache();
+    return c && Array.isArray(c.data?.videos) ? c : null;
+  }, []);
+  const videos = cache?.data.videos || [];
+  const linked = episode.youtube.videoId;
+  const guess = linked || videos.find((v) => episode.title && sameTitle(v.title, episode.title))?.id || videos[0]?.id || '';
+  const [pick, setPick] = useState(guess);
+  const owner = (id) => episodes.find((e) => e.youtube.videoId === id && e.id !== episode.id);
+  const current = videos.find((v) => v.id === linked);
+
+  const connect = () => {
+    const v = videos.find((x) => x.id === pick);
+    if (!v) return;
+    patch((e) => connectVideoToEpisode(e, v, cache.data.syncedAt));
+    notify('ok', `Stats, retention and ${v.topComments?.length || 0} top comments attached. 0 AI calls used.`);
+  };
+
+  return (
+    <Panel title="Connect published YouTube video" hint="Attach this episode's live numbers in one click. Never calls Gemini.">
+      {!videos.length ? (
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-zinc-500">
+          No synced videos yet. Sync your channel in Dashboard › Analytics first.
+          <button type="button" onClick={onOpenAnalytics} className={BTN}>Go to Analytics</button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="video-pick" className="sr-only">YouTube video</label>
+          <select id="video-pick" value={pick} onChange={(e) => setPick(e.target.value)} className={`${INPUT} min-w-0 flex-1`}>
+            {videos.map((v) => {
+              const o = owner(v.id);
+              return <option key={v.id} value={v.id}>{v.title} · {new Date(v.publishedAt).toLocaleDateString()}{o ? ` (linked: ${o.title || 'untitled'})` : ''}</option>;
+            })}
+          </select>
+          <button type="button" onClick={connect} disabled={!pick || (pick === linked && Boolean(current))} className={BTN}>{linked ? 'Refresh' : 'Connect Video'}</button>
+          {linked && <button type="button" onClick={() => patch((e) => unlinkVideoFromEpisode(e))} className="text-xs text-zinc-500 underline-offset-2 hover:text-zinc-300 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">Unlink</button>}
+        </div>
+      )}
+      {linked && <p className="mt-2 text-xs text-emerald-400">Connected ✓ {current ? current.title : `video ${linked}`}{episode.youtube.syncedAt ? ` · synced ${new Date(episode.youtube.syncedAt).toLocaleDateString()}` : ''}</p>}
+    </Panel>
+  );
+}
+
+function Bench({ label, target, yours, tone }) {
+  return (
+    <li className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2">
+      <div className="flex items-baseline justify-between gap-2 text-[13px]">
+        <span className="text-zinc-300">{label}</span>
+        <StatusPill tone={tone} />
+      </div>
+      <p className="mt-1 text-xs text-zinc-500">Target <span className="font-semibold tabular-nums text-zinc-200">{target}</span> · Yours <span className="font-semibold tabular-nums text-zinc-100">{yours}</span></p>
+    </li>
+  );
+}
+
+const gapTone = (value, target) => (value === null ? 'unknown' : value >= target ? 'strong' : value >= target - 10 ? 'ok' : 'weak');
+
 /**
- * Props:
- *   episode, patch(fn), notify(kind, message)
- *   seriesContext, rulesBlock   text blocks added to the prompt
- *   hasKey                      at least one Gemini key saved
- *   onOpenAnalytics()           jump to the Channel Hub > Analytics view
+ * Props: episode, episodes, patch(fn), notify(kind, message), seriesContext, rulesBlock, hasKey,
+ *        pinned (global pinned rules or null), onPin(), onUnpin(), onOpenAnalytics()
  */
-export default function EpisodeReviewPanel({ episode, patch, notify, seriesContext = '', rulesBlock = '', hasKey, onOpenAnalytics }) {
+export default function EpisodeReviewPanel({ episode, episodes, patch, notify, seriesContext = '', rulesBlock = '', hasKey, pinned, onPin, onUnpin, onOpenAnalytics }) {
   const [step, setStep] = useState(0); // 0 = idle
   const [live, setLive] = useState('');
   const [paste, setPaste] = useState('');
@@ -106,13 +145,12 @@ export default function EpisodeReviewPanel({ episode, patch, notify, seriesConte
   const m = episode.metrics;
   const r = episode.review;
   const reviewed = Boolean(r.generatedAt);
-  const connected = Boolean(episode.youtube.videoId);
   const canReview = audit.hasData || m.ctr !== null || m.impressions !== null;
   const eng = engagementRate(m);
   const running = step > 0;
+  const isPinned = isPinnedFrom(pinned, episode);
 
   const setMetric = (key, value) => patch((e) => ({ ...e, metrics: { ...e.metrics, [key]: value } }));
-
   const promptText = () => buildReviewPrompt(episode, { loreText: buildLorePromptContext(), rulesBlock, seriesContext, includeSystem: true });
 
   const copyPrompt = async () => {
@@ -145,7 +183,7 @@ export default function EpisodeReviewPanel({ episode, patch, notify, seriesConte
     try {
       const out = await generateEpisodeReview({ episode, rulesBlock, seriesContext }, { onStatus });
       patch((e) => ({ ...e, review: out.review }));
-      notify('ok', `Review ready.${out.fellBack ? ' A backup model answered.' : ''} Your 3 next-episode rules are saved.`);
+      notify('ok', `Review ready.${out.fellBack ? ' A backup model answered.' : ''} Pin the 3 rules to carry them into your next script.`);
     } catch (e) {
       notify('error', e.kind === 'quota' ? `${e.message} Use Copy Prompt (0 Quota) to run it in a free web chat.` : e.message);
     } finally {
@@ -160,8 +198,7 @@ export default function EpisodeReviewPanel({ episode, patch, notify, seriesConte
     try {
       const json = parseLooseJson(paste);
       if (!json || typeof json !== 'object') throw new Error('No JSON found. Paste the whole answer from the web chat.');
-      const review = normalizeReviewJson(json, { modelUsed: 'manual (web chat)' });
-      patch((e) => ({ ...e, review }));
+      patch((e) => ({ ...e, review: normalizeReviewJson(json, { modelUsed: 'manual (web chat)' }) }));
       setPaste('');
       notify('ok', 'Review applied. 0 API quota used.');
     } catch (e) {
@@ -178,98 +215,115 @@ export default function EpisodeReviewPanel({ episode, patch, notify, seriesConte
   const maxDrop = Math.max(1, ...actDrops.map((a) => a.points));
 
   return (
-    <div className="space-y-4" aria-label="Episode Review">
-      <div className={`${CARD} p-5`}>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold text-zinc-100">Episode Review</h2>
-            <p className="mt-0.5 text-sm text-zinc-500">
-              {connected ? 'Video connected. Numbers below are checked locally for free.' : 'No video connected yet.'} One AI request writes the diagnosis.
-            </p>
+    <div className={GRID_65_35} aria-label="Episode Review">
+      <div className="min-w-0 space-y-3.5">
+        <ConnectVideo key={episode.id} episode={episode} episodes={episodes} patch={patch} notify={notify} onOpenAnalytics={onOpenAnalytics} />
+
+        <div className={`${CARD} p-4`}>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold text-zinc-100">AI diagnosis</h2>
+              <p className="text-xs text-zinc-500">Numbers are checked locally for free. One AI request writes the diagnosis.</p>
+            </div>
+            <button type="button" onClick={copyPrompt} disabled={!canReview} className={BTN}>Copy Prompt (0 Quota)</button>
+            <button type="button" onClick={runReview} disabled={running || !canReview || !hasKey} title={!hasKey ? 'Add a Gemini key in Settings, or use Copy Prompt.' : undefined} className={BTN_AMBER}>
+              {running ? 'Reviewing…' : reviewed ? 'Re-analyze' : 'Review Episode'}
+            </button>
           </div>
-          {!connected && <button type="button" onClick={onOpenAnalytics} className={BTN}>Go to Analytics</button>}
-          <button type="button" onClick={copyPrompt} disabled={!canReview} className={BTN}>Copy Prompt (0 Quota)</button>
-          <button type="button" onClick={runReview} disabled={running || !canReview || !hasKey} title={!hasKey ? 'Add a Gemini key in Settings, or use Copy Prompt.' : undefined} className={BTN_AMBER}>
-            {running ? 'Reviewing…' : reviewed ? 'Re-analyze' : 'Review Episode'}
-          </button>
+          {!canReview && <p className="mt-2 text-xs text-amber-400">Connect a video above, or type CTR / Impressions on the right, to review this episode.</p>}
+          {!hasKey && canReview && <p className="mt-2 text-xs text-zinc-500">No Gemini key saved. Use Copy Prompt (0 Quota) and paste the answer at the bottom.</p>}
         </div>
-        {!canReview && <p className="mt-3 text-sm text-amber-400">Connect a video in Analytics, or type CTR / Impressions below, to review this episode.</p>}
-        {!hasKey && canReview && <p className="mt-3 text-xs text-zinc-500">No Gemini key saved. Use Copy Prompt (0 Quota) and paste the answer at the bottom.</p>}
-      </div>
 
-      {running && <Stepper step={step} message={live} />}
+        {running && <Stepper step={step} message={live} />}
 
-      <Block n={1} title="30s Hook Audit" badge={<Badge tone={audit.hook.status} />}>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Stat label="Still watching at 30s" value={audit.hook.percent === null ? '—' : `${audit.hook.percent.toFixed(0)}%`} sub={`Target ${HOOK_BENCHMARK_PERCENT}%+ for ASMR roleplay`} />
-          <Stat label="Engagement rate" value={eng === null ? '—' : `${eng.toFixed(2)}%`} sub="(likes + comments) / views" />
-          <Stat label="Views" value={m.views === null ? '—' : m.views.toLocaleString()} />
-        </div>
-        <p className="text-zinc-400">{audit.hook.note}</p>
-        <AiText text={r.hookAudit} />
-      </Block>
+        <Block n={1} title="30s Hook Audit" badge={<StatusPill tone={audit.hook.status} />}>
+          <p className="text-zinc-400">{audit.hook.note}</p>
+          <AiText text={r.hookAudit} />
+        </Block>
 
-      <Block n={2} title="Drop-Off Timeline Diagnosis">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Stat label="Avg view duration" value={m.averageViewDuration === null ? '—' : formatDuration(m.averageViewDuration)} />
-          <Stat label="Video runtime" value={audit.duration.videoSec ? formatDuration(audit.duration.videoSec) : '—'} />
-          <Stat label="Listeners stay" value={audit.duration.ratio === null ? '—' : `${(audit.duration.ratio * 100).toFixed(0)}%`} sub={audit.duration.leavingAt?.label} />
-        </div>
-        {actDrops.some((a) => a.has) ? (
-          <ul className="space-y-1.5" aria-label="Audience lost per act">
-            {actDrops.map((a) => (
-              <li key={a.act} className="flex items-center gap-3 text-xs text-zinc-400">
-                <span className="w-32 shrink-0">{ACT_LABELS[a.act - 1]}</span>
-                <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#09090b]">
-                  <span className={`block h-full rounded-full ${audit.weakestAct?.act === a.act ? 'bg-rose-400' : 'bg-amber-500/70'}`} style={{ width: `${a.has ? Math.max(3, (a.points / maxDrop) * 100) : 0}%` }} />
-                </span>
-                <span className="w-14 text-right tabular-nums">{a.has ? `−${a.points.toFixed(1)} pts` : '—'}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-zinc-600">No retention curve yet. YouTube can take 24 to 48 hours to report it.</p>
-        )}
-        <p className="text-zinc-400">{audit.duration.note}</p>
-        <AiText text={r.dropOffDiagnosis} />
-      </Block>
-
-      <Block n={3} title="Manual YouTube Studio Inputs">
-        <p className="text-zinc-500">YouTube does not share these with apps. Copy them from YouTube Studio so the review can judge your thumbnail and title too. Both are optional.</p>
-        <ManualMetricFields metrics={m} resetKey={episode.id} idPrefix="review" onChange={setMetric} />
-        <AiText text={r.packagingNote} />
-      </Block>
-
-      <Block n={4} title="Comment Radar & 3 Next-Episode Rules" badge={r.score !== null ? <span className="ml-auto rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-amber-300">{r.score}/10</span> : null}>
-        {!reviewed && <p className="text-zinc-600">Run Review Episode to see favorite moments, requests, audio feedback, an honest score and 3 rules for your next script.</p>}
-        <ListBlock title="Favorite listener moments" items={r.favoriteMoments} />
-        <ListBlock title="Sequel & trope requests" items={r.requests} />
-        <ListBlock title="Audio feedback" items={r.audioFeedback} />
-        {r.rules.length > 0 && (
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-amber-400">3 rules for the next episode</h4>
-            <p className="text-xs text-zinc-500">Saved. They are added to future AI Auto Structure, Manual AI Bridge and Polish Phase prompts. Edit them if you disagree.</p>
-            <ol className="mt-2 space-y-2">
-              {r.rules.map((rule, i) => (
-                <li key={i} className="flex gap-2">
-                  <span className="mt-2 text-xs font-semibold tabular-nums text-amber-400">{i + 1}.</span>
-                  <textarea value={rule} onChange={(e) => setRule(i, e.target.value)} rows={2} aria-label={`Rule ${i + 1}`} className="w-full resize-y rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-200 focus:border-amber-500/60 focus:outline-none" />
+        <Block n={2} title="Drop-Off Timeline Diagnosis">
+          <div className="grid grid-cols-3 gap-2.5">
+            <Stat label="Avg view duration" value={m.averageViewDuration === null ? '—' : formatDuration(m.averageViewDuration)} />
+            <Stat label="Video runtime" value={audit.duration.videoSec ? formatDuration(audit.duration.videoSec) : '—'} />
+            <Stat label="Listeners stay" value={audit.duration.ratio === null ? '—' : `${(audit.duration.ratio * 100).toFixed(0)}%`} sub={audit.duration.leavingAt?.label} />
+          </div>
+          {actDrops.some((a) => a.has) ? (
+            <ul className="space-y-1" aria-label="Audience lost per act">
+              {actDrops.map((a) => (
+                <li key={a.act} className="flex items-center gap-3 text-xs text-zinc-400">
+                  <span className="w-28 shrink-0">{ACT_LABELS[a.act - 1]}</span>
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#09090b]"><span className={`block h-full rounded-full ${audit.weakestAct?.act === a.act ? 'bg-rose-400' : 'bg-amber-500/70'}`} style={{ width: `${a.has ? Math.max(3, (a.points / maxDrop) * 100) : 0}%` }} /></span>
+                  <span className="w-14 text-right tabular-nums">{a.has ? `−${a.points.toFixed(1)} pts` : '—'}</span>
                 </li>
               ))}
-            </ol>
-          </div>
-        )}
-        {reviewed && <p className="text-xs text-zinc-600">Reviewed {new Date(r.generatedAt).toLocaleString()}{r.modelUsed ? ` · ${r.modelUsed.replace('models/', '')}` : ''}</p>}
-      </Block>
+            </ul>
+          ) : (
+            <p className="text-zinc-600">No retention curve yet. YouTube can take 24 to 48 hours to report it.</p>
+          )}
+          <p className="text-zinc-400">{audit.duration.note}</p>
+          <AiText text={r.dropOffDiagnosis} />
+        </Block>
 
-      <details className={`${CARD} p-5`}>
-        <summary className="cursor-pointer text-sm font-medium text-zinc-300">Paste an AI answer from a free web chat (0 quota)</summary>
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-zinc-500">Copy Prompt (0 Quota), run it in Gemini or Claude web chat, paste the JSON answer here.</p>
-          <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={5} placeholder='{ "hookAudit": "...", "rules": ["...", "...", "..."] }' aria-label="Pasted review JSON" className="w-full resize-y rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none" />
-          <button type="button" onClick={applyPasted} disabled={!paste.trim()} className={BTN}>Apply review</button>
-        </div>
-      </details>
+        <Block n={3} title="Comment Radar" badge={r.score !== null ? <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-300">{r.score}/10</span> : null}>
+          {!reviewed && <p className="text-zinc-600">Run Review Episode to see favorite moments, requests, audio feedback and an honest score.</p>}
+          <AiText text={r.packagingNote} />
+          <ListBlock title="Favorite listener moments" items={r.favoriteMoments} />
+          <ListBlock title="Sequel & trope requests" items={r.requests} />
+          <ListBlock title="Audio feedback" items={r.audioFeedback} />
+          {reviewed && <p className="text-xs text-zinc-600">Reviewed {new Date(r.generatedAt).toLocaleString()}{r.modelUsed ? ` · ${r.modelUsed.replace('models/', '')}` : ''}</p>}
+        </Block>
+
+        <Block
+          n={4}
+          title="3 Next-Episode Rules"
+          badge={<button type="button" onClick={isPinned ? onUnpin : onPin} disabled={!r.rules.length} className={isPinned ? BTN : BTN_AMBER}>{isPinned ? 'Pinned ✓ Unpin' : 'Pin Rules to Next Episode'}</button>}
+        >
+          {r.rules.length === 0 ? (
+            <p className="text-zinc-600">Run Review Episode to get 3 rules for your next script.</p>
+          ) : (
+            <>
+              <p className="text-xs text-zinc-500">Pinning saves them in the studio. Every new or next script (AI Auto Structure, Manual AI Bridge, Polish Phase) receives them automatically. Edit them if you disagree.</p>
+              <ol className="space-y-1.5">
+                {r.rules.map((rule, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="mt-1.5 text-xs font-semibold tabular-nums text-amber-400">{i + 1}.</span>
+                    <textarea value={rule} onChange={(e) => setRule(i, e.target.value)} rows={2} aria-label={`Rule ${i + 1}`} className={`${INPUT} resize-y`} />
+                  </li>
+                ))}
+              </ol>
+              {pinned && !isPinned && pinned.episodeId === episode.id && <p className="text-xs text-amber-400">Rules changed since pinning. Pin again to update.</p>}
+            </>
+          )}
+        </Block>
+
+        <details className={`${CARD} p-4`}>
+          <summary className="cursor-pointer text-[13px] font-medium text-zinc-300">Paste an AI answer from a free web chat (0 quota)</summary>
+          <div className="mt-2.5 space-y-2">
+            <p className="text-xs text-zinc-500">Copy Prompt (0 Quota), run it in Gemini or Claude web chat, paste the JSON answer here.</p>
+            <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder='{ "hookAudit": "...", "rules": ["...", "...", "..."] }' aria-label="Pasted review JSON" className={`${INPUT} resize-y font-mono text-xs`} />
+            <button type="button" onClick={applyPasted} disabled={!paste.trim()} className={BTN}>Apply review</button>
+          </div>
+        </details>
+      </div>
+
+      <aside className={STICKY_COL} aria-label="Scorecard and manual inputs">
+        <Panel title="ASMR Roleplay Scorecard" hint="Benchmarks for voice-acted M4F roleplay">
+          <ul className="space-y-2">
+            <Bench label="Still watching at 30s" target={`${HOOK_BENCHMARK_PERCENT}%+`} yours={audit.hook.percent === null ? '—' : `${audit.hook.percent.toFixed(0)}%`} tone={audit.hook.status} />
+            <Bench label="Average view percentage" target={`${AVG_VIEW_TARGET}%+`} yours={m.averageViewPercentage === null ? '—' : `${m.averageViewPercentage.toFixed(0)}%`} tone={gapTone(m.averageViewPercentage, AVG_VIEW_TARGET)} />
+          </ul>
+          <div className="mt-2.5 rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2">
+            <div className="flex items-baseline justify-between"><span className="text-[13px] text-zinc-300">Engagement rate</span><span className="text-lg font-semibold tabular-nums text-zinc-100">{eng === null ? '—' : `${eng.toFixed(2)}%`}</span></div>
+            <p className="font-mono text-[11px] text-zinc-500">(likes + comments) ÷ views × 100</p>
+            <p className="mt-1 text-xs text-zinc-500">{m.views === null ? 'Connect a video to see views.' : `${m.views.toLocaleString()} views`}</p>
+          </div>
+        </Panel>
+
+        <Panel title="YouTube Studio inputs" hint="YouTube does not share these with apps. Copy them from Studio. Both optional.">
+          <ManualMetricFields metrics={m} resetKey={episode.id} idPrefix="review" onChange={setMetric} />
+          <p className="mt-2 text-xs text-zinc-500">CTR target 5%+. Under 2% is weak.</p>
+        </Panel>
+      </aside>
     </div>
   );
 }

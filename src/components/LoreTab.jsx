@@ -7,10 +7,8 @@ import {
   restoreDefaultLoreRule,
   updateLoreRule,
 } from '../core/storageAdapter.js';
-import { CANONICAL_DIO_PROFILE, DEFAULT_LORE_RULES } from '../core/schema.js';
+import { CANONICAL_DIO_PROFILE, DEFAULT_LORE_RULES, PRONOUN_REGISTERS } from '../core/schema.js';
 import {
-  CORE_LORE,
-  DIO_VISUAL_PROMPT,
   LORE_CATEGORIES,
   addDiscoveredLore,
   deleteDiscoveredLore,
@@ -19,16 +17,15 @@ import {
   loadDiscoveredLore,
   updateDiscoveredLore,
 } from '../core/loreStore.js';
-import { BUTTON_GHOST, BUTTON_PRIMARY, Badge, CARD, CopyButton, INPUT } from './formKit.jsx';
+import { BUTTON_GHOST, BUTTON_PRIMARY, Badge, CopyButton, INPUT } from './formKit.jsx';
+import LoreSuggestions from './LoreSuggestions.jsx';
+import { GRID_50_50, Panel } from './ui.jsx';
 
-// Lore tab (inline, top-aligned). One card with a fixed header bar (title, counts, Export/Import JSON),
-// a fixed sub-tab bar, and a panel with a constant min-height, so switching sub-tabs never moves or resizes
-// the layout, even when Discovered Lore is empty.
-//   Core Lore       built-in canon (read-only) + 1-click visual prompt copy
-//   Discovered Lore user-approved facts (add / edit / delete)
-//   Canon Rules     editable rule sentences the AI receives (moved here from Settings)
+// Dashboard > Lore, balanced 50% / 50%.
+//   Left   Core Canon (read-only profile + editable canon rules) and Pronoun Registers
+//   Right  Discovered lore candidates (approve / dismiss), Quick Add form, approved lore list, Export / Import JSON
 
-// ---------------------------------------------------------------------------
+// -----------------------------------------------------------------------
 // Canon Rules (moved from Settings: Character & Lore)
 // ---------------------------------------------------------------------------
 
@@ -55,7 +52,7 @@ function profileRows(p) {
 function DioProfileCard() {
   const p = CANONICAL_DIO_PROFILE;
   return (
-    <div className="rounded-lg border border-amber-500/20 bg-[#09090b] p-4">
+    <div className="rounded-lg border border-amber-500/20 bg-[#09090b] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-zinc-100">Canonical profile: {p.name}</h4>
         <Badge tone="warn">Read-only reference</Badge>
@@ -150,7 +147,7 @@ function RuleRow({ rule, onSave, onDelete, onRestore }) {
 }
 
 // Character & Lore rules. Unlike the key fields, every change here is saved immediately.
-function CanonRulesSection({ refreshKey }) {
+function CanonRulesSection({ refreshKey, showAdd = true }) {
   const [rules, setRules] = useState([]);
   const [newText, setNewText] = useState('');
   const [error, setError] = useState('');
@@ -188,7 +185,7 @@ function CanonRulesSection({ refreshKey }) {
   const earringRuleMissing = !rules.some((r) => r.id === 'lore_no_earrings');
 
   return (
-    <section aria-labelledby="lore-rules-title" className="space-y-4">
+    <section aria-labelledby="lore-rules-title" className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 id="lore-rules-title" className="text-sm font-medium text-zinc-200">
@@ -203,8 +200,6 @@ function CanonRulesSection({ refreshKey }) {
           Reset all to defaults
         </button>
       </div>
-
-      <DioProfileCard />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-medium text-zinc-200">Active rules</h4>
@@ -222,7 +217,7 @@ function CanonRulesSection({ refreshKey }) {
       {rules.length === 0 ? (
         <p className="rounded-lg border border-dashed border-[#27272a] px-3 py-4 text-center text-sm text-zinc-500">No active rules. Add one below or restore a default.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="space-y-1.5">
           {rules.map((r) => (
             <RuleRow
               key={`${r.id}:${r.text}`}
@@ -253,19 +248,21 @@ function CanonRulesSection({ refreshKey }) {
         </div>
       )}
 
+      {showAdd && (
       <div className="flex gap-2">
-        <input
-          value={newText}
-          onChange={(e) => setNewText(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
-          placeholder="Add a rule in Bahasa, for example: Dio tidak pernah memakai jam tangan"
-          aria-label="New lore rule"
-          className={INPUT}
-        />
-        <button type="button" onClick={add} disabled={!newText.trim()} className={BUTTON_GHOST}>
-          Add rule
-        </button>
-      </div>
+          <input
+            value={newText}
+            onChange={(e) => setNewText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && add()}
+            placeholder="Add a rule in Bahasa, for example: Dio tidak pernah memakai jam tangan"
+            aria-label="New lore rule"
+            className={INPUT}
+          />
+          <button type="button" onClick={add} disabled={!newText.trim()} className={BUTTON_GHOST}>
+            Add rule
+          </button>
+        </div>
+      )}
 
       {error && (
         <p className="text-xs text-rose-400" role="alert">
@@ -277,77 +274,23 @@ function CanonRulesSection({ refreshKey }) {
 }
 
 // ---------------------------------------------------------------------------
-// Core Lore
-// ---------------------------------------------------------------------------
-
-function CoreLorePanel() {
-  return (
-    <ul className="w-full space-y-3">
-      {CORE_LORE.map((c) => {
-        const isVisual = c.id === 'core_appearance';
-        return (
-          <li key={c.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-zinc-100">{c.label}</h3>
-              <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-xs text-zinc-500">{c.category}</span>
-              <span className="rounded-full border border-emerald-500/30 px-2 py-0.5 text-xs text-emerald-400">Built-in</span>
-              {isVisual && <CopyButton text={DIO_VISUAL_PROMPT} label="Copy Prompt" className="ml-auto" />}
-            </div>
-            <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">{c.text}</p>
-            {isVisual && (
-              <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[#27272a] bg-[#121215] p-3 text-xs leading-relaxed text-zinc-400">
-                {DIO_VISUAL_PROMPT}
-              </pre>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Discovered Lore
 // ---------------------------------------------------------------------------
 
-function DiscoveredPanel({ list, commit }) {
-  const [draft, setDraft] = useState({ text: '', category: LORE_CATEGORIES[0] });
+function DiscoveredList({ list, commit }) {
   const [editId, setEditId] = useState(null);
   const [editDraft, setEditDraft] = useState({ text: '', category: LORE_CATEGORIES[0] });
 
   return (
-    <div className="w-full space-y-4">
-      <form
-        className="space-y-3 rounded-lg border border-[#27272a] bg-[#09090b] p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (commit(() => addDiscoveredLore({ ...draft, source: 'Manual' }), 'Lore ditambahkan.')) setDraft((d) => ({ ...d, text: '' }));
-        }}
-      >
-        <h3 className="text-sm font-semibold text-zinc-100">Tambah lore manual</h3>
-        <div>
-          <label htmlFor="lore-new-text" className="mb-1 block text-xs font-medium text-zinc-400">Fakta lore</label>
-          <textarea id="lore-new-text" value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder="Contoh: Dio selalu ngopi hitam tanpa gula." className={`${INPUT} resize-y`} />
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="lore-new-cat" className="mb-1 block text-xs font-medium text-zinc-400">Kategori</label>
-            <select id="lore-new-cat" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} className={INPUT}>
-              {LORE_CATEGORIES.map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
-          </div>
-          <button type="submit" disabled={!draft.text.trim()} className={BUTTON_PRIMARY}>Tambah</button>
-        </div>
-      </form>
-
+    <div className="w-full space-y-2">
       {list.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-[#27272a] p-6 text-center text-sm text-zinc-500">
-          Belum ada lore tambahan. Tempel script di tab 5-Act Script & Pacing, lalu setujui saran lore yang muncul. Atau tambah manual di atas.
+        <p className="rounded-lg border border-dashed border-[#27272a] p-4 text-center text-sm text-zinc-500">
+          Belum ada lore tambahan. Setujui saran lore dari AI Auto Structure, atau tambah manual lewat Quick Add.
         </p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="max-h-[22rem] space-y-1.5 overflow-y-auto pr-0.5">
           {list.map((d) => (
-            <li key={d.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+            <li key={d.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-2.5">
               {editId === d.id ? (
                 <div className="space-y-3">
                   <textarea aria-label="Edit fact" value={editDraft.text} onChange={(e) => setEditDraft({ ...editDraft, text: e.target.value })} rows={2} className={`${INPUT} resize-y`} />
@@ -381,19 +324,73 @@ function DiscoveredPanel({ list, commit }) {
   );
 }
 
-// ---------------------------------------------------------------------------
+// -----------------------------------------------------------------------
+// Pronoun registers
+// -----------------------------------------------------------------------
+
+const REGISTER_NOTES = {
+  'aku - kamu': 'Default. Comfort, safe place, militer. Warm and close.',
+  'gue - lu': 'SMA, playful, enemies-to-lovers. Casual street talk.',
+  'saya - kamu': 'Boss kantor, CEO. Formal-intimate, "tidak" is allowed.',
+  'anda - saya': 'Fully formal. Strangers, clients, ceremony.',
+};
+
+function PronounRegisters() {
+  return (
+    <Panel title="Pronoun Registers" hint="Pick one per episode in Script HUD. The auditor flags mixed pronouns.">
+      <ul className="space-y-1.5">
+        {PRONOUN_REGISTERS.map((r) => (
+          <li key={r} className="flex items-baseline gap-3 rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-[13px]">
+            <code className="w-24 shrink-0 font-semibold text-amber-300">{r.replace(/\s/g, '')}</code>
+            <span className="text-zinc-400">{REGISTER_NOTES[r] || 'Custom register.'}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+// -----------------------------------------------------------------------
+// Quick Add
+// -----------------------------------------------------------------------
+
+function QuickAdd({ onAddRule, onAddLore }) {
+  const [text, setText] = useState('');
+  const [target, setTarget] = useState('rule');
+  const submit = (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    const ok = target === 'rule' ? onAddRule(text) : onAddLore({ text, category: target });
+    if (ok) setText('');
+  };
+  return (
+    <Panel title="Quick Add Lore" hint="Canon rules are always sent to the AI. Discovered lore is a categorized fact.">
+      <form onSubmit={submit} className="space-y-2">
+        <label htmlFor="quick-lore" className="sr-only">Lore text</label>
+        <textarea id="quick-lore" value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Contoh: Dio selalu ngopi hitam tanpa gula." className={`${INPUT} resize-y`} />
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Add as" className={`${INPUT} !w-auto`}>
+            <option value="rule">Canon rule</option>
+            {LORE_CATEGORIES.map((k) => <option key={k} value={k}>Lore: {k}</option>)}
+          </select>
+          <button type="submit" disabled={!text.trim()} className={`${BUTTON_PRIMARY} !py-1.5`}>Add</button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+// -----------------------------------------------------------------------
 // Tab
-// ---------------------------------------------------------------------------
+// -----------------------------------------------------------------------
 
-const SUBTABS = [
-  ['core', 'Core Lore'],
-  ['discovered', 'Discovered Lore'],
-  ['rules', 'Canon Rules'],
-];
-
-export default function LoreTab({ notify, refreshKey = 0 }) {
-  const [sub, setSub] = useState('core');
+/**
+ * Props: notify, refreshKey, candidates (lore found by AI Auto Structure),
+ *        onSaveCandidate(c, {text, category}), onDismissCandidate(id), onDismissAll()
+ */
+export default function LoreTab({ notify, refreshKey = 0, candidates = [], onSaveCandidate, onDismissCandidate, onDismissAll }) {
   const [discovered, setDiscovered] = useState(loadDiscoveredLore);
+  const [rulesKey, setRulesKey] = useState(0); // bumps when Quick Add adds a canon rule, so the left list reloads
   const fileRef = useRef(null);
 
   // Reload when Settings closes (a backup import there can change lore rules).
@@ -406,6 +403,18 @@ export default function LoreTab({ notify, refreshKey = 0 }) {
     try {
       setDiscovered(fn());
       if (okMessage) notify?.('ok', okMessage);
+      return true;
+    } catch (e) {
+      notify?.('error', e.message);
+      return false;
+    }
+  };
+
+  const addRule = (text) => {
+    try {
+      addLoreRule(text);
+      setRulesKey((k) => k + 1);
+      notify?.('ok', 'Canon rule ditambahkan.');
       return true;
     } catch (e) {
       notify?.('error', e.message);
@@ -431,52 +440,45 @@ export default function LoreTab({ notify, refreshKey = 0 }) {
       const r = importLoreJson(await file.text());
       setDiscovered(r.list);
       notify?.('ok', `Import selesai: ${r.added} baru, ${r.skipped} dilewati (sudah ada).`);
-      setSub('discovered');
     } catch (err) {
       notify?.('error', err.message);
     }
   };
 
   return (
-    <div className="flex flex-col items-start gap-5">
-      <section aria-label="Lore Dio" className={`${CARD} w-full`}>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[#27272a] px-5 py-4 sm:px-6">
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-zinc-100">Lore Dio</h2>
-            <p className="text-xs text-zinc-500">{CORE_LORE.length} core · {discovered.length} discovered</p>
+    <div className={GRID_50_50} aria-label="Lore">
+      <div className="min-w-0 space-y-3.5">
+        <Panel title="Core Canon" hint="Dio Vesper's fixed look and habits. Editable rules below are what the AI receives as canon.">
+          <div className="space-y-3">
+            <DioProfileCard />
+            <CanonRulesSection refreshKey={`${refreshKey}:${rulesKey}`} showAdd={false} />
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button type="button" onClick={download} className={BUTTON_GHOST}>Export JSON</button>
-            <button type="button" onClick={() => fileRef.current?.click()} className={BUTTON_GHOST}>Import JSON</button>
-            <input ref={fileRef} type="file" accept="application/json,.json" onChange={onImport} className="hidden" aria-label="Import lore JSON file" />
-          </div>
-        </div>
+        </Panel>
+        <PronounRegisters />
+      </div>
 
-        <div role="tablist" aria-label="Lore sections" className="flex gap-1 overflow-x-auto border-b border-[#27272a] px-3 sm:px-4">
-          {SUBTABS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`lore-tab-${id}`}
-              aria-selected={sub === id}
-              aria-controls="lore-panel"
-              onClick={() => setSub(id)}
-              className={`vs-touch -mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-                sub === id ? 'border-amber-500 text-amber-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              {id === 'discovered' ? `${label} (${discovered.length})` : label}
-            </button>
-          ))}
-        </div>
-
-        <div id="lore-panel" role="tabpanel" aria-labelledby={`lore-tab-${sub}`} className="min-h-[34rem] w-full px-5 py-5 sm:px-6">
-          {sub === 'core' && <CoreLorePanel />}
-          {sub === 'discovered' && <DiscoveredPanel list={discovered} commit={commit} />}
-          {sub === 'rules' && <CanonRulesSection refreshKey={refreshKey} />}
-        </div>
-      </section>
+      <div className="min-w-0 space-y-3.5">
+        {candidates.length > 0 ? (
+          <LoreSuggestions candidates={candidates} onSave={onSaveCandidate} onDismiss={onDismissCandidate} onDismissAll={onDismissAll} />
+        ) : (
+          <Panel title="Discovered lore candidates" hint="New facts the AI finds in your script appear here. Approve or dismiss each one.">
+            <p className="rounded-lg border border-dashed border-[#27272a] px-3 py-3 text-center text-sm text-zinc-500">Nothing waiting. Run AI Auto Structure in Episode Studio to scan a script.</p>
+          </Panel>
+        )}
+        <QuickAdd onAddRule={addRule} onAddLore={({ text, category }) => commit(() => addDiscoveredLore({ text, category, source: 'Manual' }), 'Lore ditambahkan.')} />
+        <Panel
+          title={`Approved lore (${discovered.length})`}
+          action={
+            <span className="flex gap-2">
+              <button type="button" onClick={download} className={`${BUTTON_GHOST} !px-2.5 !py-1 text-xs`}>Export JSON</button>
+              <button type="button" onClick={() => fileRef.current?.click()} className={`${BUTTON_GHOST} !px-2.5 !py-1 text-xs`}>Import JSON</button>
+              <input ref={fileRef} type="file" accept="application/json,.json" onChange={onImport} className="hidden" aria-label="Import lore JSON file" />
+            </span>
+          }
+        >
+          <DiscoveredList list={discovered} commit={commit} />
+        </Panel>
+      </div>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   createContinuityPreset,
 } from '../core/schema.js';
 import { BUTTON_GHOST, BUTTON_PRIMARY, Badge, CARD, Field, INPUT } from './formKit.jsx';
+import { GRID_50_50 } from './ui.jsx';
 import { buildContinuityContext, priorSeriesEpisodes } from '../core/seriesContext.js';
 
 // Series tab: Series Continuity & Universe Presets (moved here from Settings). Changes save instantly.
@@ -362,7 +363,52 @@ function EpisodeSeriesSection({ episodes, presets, onEpisodeChange }) {
   );
 }
 
-// episodes + onEpisodeChange(id, changes) come from App, which owns and saves the episode list.
+const statusOf = (recap) => {
+  const text = String(recap || '').trim();
+  if (!text) return '';
+  const m = text.match(/status\s*[:\-]\s*([^\n]+)/i);
+  return (m ? m[1] : text).trim().slice(0, 120);
+};
+
+// Relationship arc: one vertical timeline per series, one dot per linked episode, with its status line.
+function RelationshipArc({ episodes, presets }) {
+  const arcs = presets
+    .map((p) => ({ preset: p, eps: episodes.filter((e) => e.continuityPresetId === p.id).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))) }))
+    .filter((a) => a.eps.length);
+  return (
+    <section aria-labelledby="arc-title" className="space-y-3">
+      <div>
+        <h3 id="arc-title" className="text-sm font-medium text-zinc-200">Relationship arc</h3>
+        <p className="mt-0.5 text-xs text-zinc-500">How Dio and the listener move from part to part. Taken from each recap&apos;s status line.</p>
+      </div>
+      {!arcs.length ? (
+        <p className="rounded-lg border border-dashed border-[#27272a] px-3 py-3 text-center text-sm text-zinc-500">Link episodes to a series to see the arc.</p>
+      ) : (
+        arcs.map(({ preset, eps }) => (
+          <div key={preset.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
+            <p className="text-[13px] font-semibold text-zinc-100">{preset.seriesName || 'Untitled series'}</p>
+            <ol className="mt-2 space-y-2 border-l border-[#27272a] pl-3">
+              {eps.map((ep, i) => (
+                <li key={ep.id} className="relative text-xs">
+                  <span className="absolute -left-[17px] top-1 h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+                  <p className="text-zinc-300">Part {i + 1}: {ep.title || 'Untitled episode'}</p>
+                  <p className={statusOf(ep.seriesRecap) ? 'text-zinc-500' : 'text-zinc-700'}>{statusOf(ep.seriesRecap) || 'No recap yet'}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+/**
+ * Dashboard > Series, balanced 50% / 50%.
+ *   Left   Series & Universe Presets manager
+ *   Right  Relationship arc tracker + episode continuity recaps
+ * episodes + onEpisodeChange(id, changes) come from App, which owns and saves the episode list.
+ */
 export default function SeriesTab({ refreshKey = 0, episodes = [], onEpisodeChange }) {
   const [presets, setPresets] = useState(() => loadContinuityPresets());
   const reload = () => setPresets(loadContinuityPresets());
@@ -371,12 +417,17 @@ export default function SeriesTab({ refreshKey = 0, episodes = [], onEpisodeChan
   }, [refreshKey]);
 
   return (
-    <div className="flex flex-col items-start gap-5">
-      <div className={`${CARD} w-full p-5 sm:p-6`}>
+    <div className={GRID_50_50} aria-label="Series">
+      <div className={`${CARD} min-w-0 p-4`}>
         <ContinuitySection refreshKey={refreshKey} onPresetsChanged={reload} />
       </div>
-      <div className={`${CARD} w-full p-5 sm:p-6`}>
-        <EpisodeSeriesSection episodes={episodes} presets={presets} onEpisodeChange={onEpisodeChange} />
+      <div className="min-w-0 space-y-3.5">
+        <div className={`${CARD} p-4`}>
+          <RelationshipArc episodes={episodes} presets={presets} />
+        </div>
+        <div className={`${CARD} p-4`}>
+          <EpisodeSeriesSection episodes={episodes} presets={presets} onEpisodeChange={onEpisodeChange} />
+        </div>
       </div>
     </div>
   );

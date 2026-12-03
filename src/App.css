@@ -1,34 +1,29 @@
-/* VScript workspace polish.
-   Long-form Indonesian ASMR scripts (12-14 min, ~1,500-1,850 spoken words): comfortable reading and editing.
+/* VScript workspace polish (v1.4.0 compact layout).
+   Long-form Indonesian ASMR scripts (10-14 min, ~1,300-1,850 spoken words): comfortable reading and editing.
    Tokens come from index.css (:root). Tailwind utilities do the layout; this file holds the shared details. */
 
-/* Script text areas: reading-friendly measure, size and rhythm. */
+/* Script text areas: reading-friendly size and rhythm, slightly tighter than before. */
 .vs-script-text,
 .vs-block textarea {
-  font-size: 15px;
-  line-height: 1.75;
+  font-size: 14.5px;
+  line-height: 1.7;
   letter-spacing: 0.005em;
   tab-size: 2;
 }
 
-/* Cards: even rhythm between beat cards inside an act. */
-.vs-block + .vs-block { margin-top: 0; }
-.vs-block textarea { min-height: 5.5rem; }
-
-/* Sticky header must not hide anchor targets (lore suggestions, act sections). */
-section[id],
-[id='lore-suggestions'] { scroll-margin-top: 7.5rem; }
-
-/* Header: tidy wrap on narrow screens, keep controls aligned on one baseline. */
-header .vs-touch { align-self: center; }
+/* Anchor targets stay clear of the sticky top bar. */
+section[id] { scroll-margin-top: 4.5rem; }
 
 /* Number readouts line up vertically. */
-.vs-block .tabular-nums,
+.tabular-nums,
 header .tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* Sticky right columns: slim scrollbar so the 35% rail never looks heavy. */
+aside::-webkit-scrollbar { width: 6px; }
+aside::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
 
 /* Hidden panel bodies must stay hidden even if a display utility is added later. */
 [hidden] { display: none !important; }
 
-@media (prefers-reduced-motion: reduce) {
-  * { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
+/* Native <details> marker: keep the default arrow but tighten it. */
+details > summary { list-style-position: inside; }

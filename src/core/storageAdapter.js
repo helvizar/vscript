@@ -308,6 +308,27 @@ export function deleteLiveStreamDeck(id) {
  * non-secret settings. The Gemini API key is never included. The YouTube cache is not included
  * (it is re-created by syncing).
  */
+/** Director rules pinned from an Episode Review: { rules, episodeId, episodeTitle, pinnedAt } or null. */
+export function loadPinnedRules() {
+  const v = read(STORAGE_KEYS.pinnedRules, null);
+  if (!v || typeof v !== 'object' || !Array.isArray(v.rules)) return null;
+  const rules = v.rules.map((r) => String(r).trim()).filter(Boolean).slice(0, 3);
+  return rules.length ? { rules, episodeId: String(v.episodeId || ''), episodeTitle: String(v.episodeTitle || ''), pinnedAt: String(v.pinnedAt || '') } : null;
+}
+
+export function savePinnedRules(pinned) {
+  if (!pinned) {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.pinnedRules);
+    } catch {
+      // blocked storage: nothing to clear
+    }
+    return null;
+  }
+  write(STORAGE_KEYS.pinnedRules, pinned);
+  return loadPinnedRules();
+}
+
 export function exportBackup() {
   const { geminiApiKey, ...safeSettings } = loadSettings();
   return JSON.stringify(
@@ -319,6 +340,7 @@ export function exportBackup() {
       loreRules: loadLoreRules(),
       continuityPresets: loadContinuityPresets(),
       liveStreamDecks: loadLiveStreamDecks(),
+      pinnedRules: loadPinnedRules(),
       settings: safeSettings,
     },
     null,
@@ -350,6 +372,7 @@ export function importBackup(json, { mode = 'merge' } = {}) {
   saveEpisodes([...incoming, ...kept]);
 
   if (Array.isArray(data.loreRules)) saveLoreRules(data.loreRules);
+  if (data.pinnedRules) savePinnedRules(data.pinnedRules);
   if (data.settings && typeof data.settings === 'object') {
     const { geminiApiKey, ...rest } = data.settings;
     saveSettings(rest);

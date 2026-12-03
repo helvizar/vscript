@@ -178,7 +178,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
   const replyPrompt = () => buildReplyPrompt({ comment: comment.trim(), viewerName: viewer.trim(), title: episode.title, loreText: buildLorePromptContext(), includeSystem: true });
 
   return (
-    <section aria-label="YouTube description and community post" className={`${CARD} space-y-6 p-5`}>
+    <section aria-label="YouTube description and community post" className={`${CARD} space-y-4 p-4`}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold text-zinc-100">YouTube Description & Community Post</h3>
@@ -218,7 +218,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
       )}
 
       {/* The 7 blocks, in order */}
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div className="space-y-1.5">
           <BlockHeader n={1} title="Opening Quote" hint="2-3 verbatim teaser lines from the script." />
           <textarea value={d.openingQuote} onChange={(e) => setDesc({ openingQuote: e.target.value })} rows={3} className={INPUT} aria-label="Opening quote" />

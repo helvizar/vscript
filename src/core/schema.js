@@ -19,7 +19,12 @@ export const STORAGE_KEYS = Object.freeze({
   continuity: 'vscript_continuity_v2',
   liveStream: 'vscript_livestream_v2',
   discoveredLore: 'vscript_lore_discovered_v1',
+  pinnedRules: 'vscript_pinned_rules_v1',
 });
+
+/** Production status of an episode, shown as a badge in the Episode Studio sub-bar. */
+export const EPISODE_STATUSES = Object.freeze(['draft', 'ready', 'published']);
+export const EPISODE_STATUS_LABELS = Object.freeze({ draft: 'Draft', ready: 'Ready to Record', published: 'Published' });
 
 /** Episodes below this version are upgraded by migrateScriptSchema(). */
 export const SCHEMA_VERSION = 3;
@@ -1107,6 +1112,7 @@ export function normalizeEpisode(e) {
     id: str(x.id) || makeId('ep'),
     schemaVersion: Math.round(num(x.schemaVersion) ?? 2),
     title: str(x.title),
+    status: EPISODE_STATUSES.includes(x.status) ? x.status : str(yt.videoId) ? 'published' : 'draft',
     fileName: str(x.fileName), // for example ASMR_Dio_...
     description: str(x.description),
     hashtags: str(x.hashtags), // "#asmr #roleplay"
