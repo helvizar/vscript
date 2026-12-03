@@ -20,12 +20,14 @@ export const SOCIAL_LINKS = [
 export const DISCLAIMER_TEXT =
   'Ini adalah karya fiksi audio roleplay M4F. Seluruh cerita dan karakter bersifat fiktif, dan seluruh suara 100% akting suara manusia (human voice acting), bukan AI.';
 
+// v1.6.0: always MM:SS ("00:00", "02:15"); H:MM:SS from one hour.
 const clock = (sec) => {
   const t = Math.max(0, Math.round(sec));
   const h = Math.floor(t / 3600);
   const m = Math.floor((t % 3600) / 60);
   const s = t % 60;
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  const p = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
 };
 
 /**
@@ -40,15 +42,30 @@ export function buildActTimestamps(blocks) {
     const inAct = active.filter((b) => b.act === act);
     if (!inAct.length) continue;
     const title = inAct.find((b) => b.actTitle)?.actTitle || DEFAULT_ACT_TITLES[act - 1] || `Act ${act}`;
-    out.push({ act, seconds: out.length ? Math.round(elapsed) : 0, time: out.length ? clock(elapsed) : '0:00', title });
-    elapsed += inAct.reduce((s, b) => s + (b.seconds || 0), 0);
+    out.push({ act, seconds: out.length ? Math.round(elapsed) : 0, time: out.length ? clock(elapsed) : '00:00', title });
+    const seconds = inAct.reduce((s, b) => s + (b.seconds || 0), 0);
+    out[out.length - 1].words = inAct.reduce((s, b) => s + (b.words || 0), 0);
+    out[out.length - 1].length = Math.round(seconds);
+    elapsed += seconds;
   }
   return out;
 }
 
+/** Auto-Chapters: one start timestamp per Act, from each Act's spoken words over its WPM plus pauses. Alias of buildActTimestamps. */
+export const buildAutoChapters = buildActTimestamps;
+
+/** Plain-English YouTube chapter warnings: needs 3+ chapters, each at least 10 seconds. */
+export function chapterWarnings(blocks) {
+  const rows = buildActTimestamps(blocks);
+  const w = [];
+  if (rows.length && rows.length < 3) w.push('YouTube needs at least 3 chapters. Write more Acts.');
+  if (rows.some((r) => r.length < 10)) w.push('Each chapter must be at least 10 seconds long.');
+  return w;
+}
+
 export const timestampText = (blocks) => {
   const rows = buildActTimestamps(blocks);
-  return rows.length ? rows.map((r) => `${r.time} ${r.title}`).join('\n') : '0:00 Pembukaan';
+  return rows.length ? rows.map((r) => `${r.time} ${r.title}`).join('\n') : '00:00 Pembukaan';
 };
 
 /** Hashtags -> "#a #b" with 3-5 items. Accepts an array or a string. */

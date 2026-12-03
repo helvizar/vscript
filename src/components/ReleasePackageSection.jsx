@@ -232,7 +232,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
           <input value={d.headphoneNote} onChange={(e) => setDesc({ headphoneNote: e.target.value })} className={INPUT} aria-label="Headphone note" />
         </div>
         <div className="space-y-1.5">
-          <BlockHeader n={4} title="Chapter Timestamps" hint="Synced live to the current 5-Act durations in the editor." />
+          <BlockHeader n={4} title="Chapter Timestamps" hint="Auto-Chapters (MM:SS), synced live to the current 5-Act durations in the editor." />
           <pre className="whitespace-pre-wrap rounded-lg border border-[#27272a] bg-[#09090b] p-3 text-sm text-zinc-300">{parts.timestamps}</pre>
         </div>
         <div className="space-y-1.5">

@@ -1,4 +1,4 @@
-# VScript `v1.5.0`
+# VScript `v1.6.0`
 
 **Dark Audio Workstation & Retention Showrunner** built for the production of `@diovesper`, an M4F Indonesian ASMR roleplay channel. VScript takes a finished Bahasa Indonesia script and turns it into a paced 5-Act episode, a thumbnail and SEO package, a release kit, and a retention review of the published video.
 
@@ -9,6 +9,7 @@ The interface is English. Creator content (scripts, titles, descriptions, lore) 
 ### Dashboard (global, all episodes)
 - **Analytics** (60/40): KPI cards, a channel videos table, a **Last 10 videos performance** bar chart (Views and 30s hook retention), Top Performers and Channel Content Insights.
 - **Lore** (50/50): Dio Vesper's core canon, pronoun registers, discovered-lore approval and a Quick Add form.
+- **Idea Vault**: viewer comments saved from Episode Review, with optional tag, delete and **Turn into Episode** (creates a Draft seeded with the idea).
 - **Series** (50/50 + footer): Series & Universe presets, episode recaps, the relationship arc, **Quick-Start Series Templates** (Militer Arc, Boyfriend POV, Comfort Slice-of-Life) and a Part 1 to Part 2 continuity guide.
 
 ### Episode Studio (per episode, 65/35)
@@ -16,11 +17,13 @@ The interface is English. Creator content (scripts, titles, descriptions, lore) 
   - Collapsible Full Script Input with three ways to structure a script: `AI Auto Structure`, `Quick Split (0 Quota)` and `Manual AI Bridge (0 Quota)`.
   - **Deterministic `FASE = ACT` parser**: `FASE 1-5`, `ACT 1-5` or `BABAK 1-5` headers lock each phase 1:1 to `Act 1: Open Loop` ... `Act 5: Outro`. The script title fills the Episode Title, phase headers become Act subtitle badges, and `(Catatan Editing: ...)` notes move to the Production Sheet `EQ / mix` field.
   - **AI Script Doctor**: polishes tongue-twisters, long sentences and story gaps; replaces stiff `tidak` and banned poetic words; keeps each phase within +-10% of its raw length. The **AI Polish Log** and **Revert to Raw Script** sit in the right HUD.
-  - Five phase cards (auto-expanded when they contain text), `Preview Cues` with inline amber/rose highlighting of stiff and banned words, `10:00` pacing bar, Live Script HUD, **Quick Cue Toolbar** and a Production Sheet with English Pixabay SFX keywords and a `n/N SFX Ready` download checklist.
+  - Five phase cards (auto-expanded when they contain text), `Preview Cues` with inline amber/rose highlighting of stiff and banned words, `10:00` pacing bar, Live Script HUD, **Quick Cue Toolbar** (vocal tags `[DEEP]` `[WARM]` `[WHISPER]` `[SOFT]` `[LOW VOICE]` plus pauses and SFX) and a Production Sheet with English Pixabay SFX keywords and a `n/N SFX Ready` download checklist.
 - **Packaging & SEO**: title, character reference with 3 A/B packets, 3-layer thumbnail editor, live 16:9 preview, YouTube home feed mockup, Packaging & Canon checklist and the Release Package Generator (7-block description, lowercase Community Premiere Post, comment replies).
+- **TikTok & IG Studio** (60/40): standalone 15-60s short-form scripts with 4 modes (`Mini POV & Banter Receh`, `Skit Balas Komentar`, `Hook Pendamping Sound Trend`, `Teaser Cliffhanger YouTube`), each with AI, `Local Template (0 Quota)` and `Manual AI Bridge (0 Quota)`. 4-part Output Card (3-second hook, script body, caption + hashtags, pinned comment), live 9:16 preview, duration meter and `Send to Recording Studio`.
 - **Episode Review**: connect the published video, see its top comments live in **Comment Radar**, run the 4-block retention diagnosis and pin the 3 rules for the next script.
+- **Auto-Chapters** (`MM:SS` from each Act's words, WPM and pauses) synced into the YouTube description, with `Copy Chapters`, and **Copy for Notion** (Markdown block).
 - **Export Episode** (`.md` / `.txt`): title, status, voiceover script, Notion properties, SFX/EQ sheet and the YouTube description.
-- **Recording Studio**: full-screen teleprompter with compact spacing, non-spoken headers shown as dim dividers (never read, never counted), and `Merge Legacy Blocks` for old episodes split into 100+ blocks.
+- **Recording Studio**: pre-record audio checklist, `Mark Retake (M)` timestamp marker with a Retake Log and `Copy Retake List`, vocal register pills, full-screen teleprompter with compact spacing, non-spoken headers shown as dim dividers (never read, never counted), and `Merge Legacy Blocks` for old episodes split into 100+ blocks.
 - Production status per episode: `Draft`, `Ready to Record`, `Published`.
 
 ### Dio Vesper visual canon (v1.5.0)
@@ -30,6 +33,9 @@ Slicked-back dusty pink hair with dark grown-out roots and two front bangs, a th
 - Client-side **5-RPM rate guard** with `13s` spacing, backoff on `503`, and multi-key rotation across the model chain (no `flash-lite`).
 - A locked `FASE` script needs **one** AI request (the Script Doctor). An unlabeled script needs two (split, then Doctor).
 - Every AI action has a zero-quota twin (`Quick Split`, `Manual AI Bridge`, `Copy Prompt`).
+
+### Workspace backup
+Settings > **Workspace Backup & Restore**: `Export Full Backup (.json)` (`vscript-backup-YYYY-MM-DD.json`, never includes the API key, records `Last backed up`) and `Import Backup (.json)` (validates, shows counts, merge or replace, then reloads the workspace).
 
 ## Tech stack
 

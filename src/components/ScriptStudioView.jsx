@@ -31,6 +31,16 @@ function PinnedBanner({ pinned, onUnpin }) {
   );
 }
 
+function IdeaSeedBanner({ seed }) {
+  return (
+    <div role="note" className="rounded-xl border border-sky-500/30 bg-sky-500/5 px-4 py-3">
+      <h3 className="text-sm font-semibold text-sky-300">Idea from the Idea Vault</h3>
+      <p className="mt-1 text-sm text-zinc-200">“{seed.text}”</p>
+      <p className="mt-0.5 text-[13px] text-zinc-500">{seed.author || 'Unknown viewer'}{seed.videoTitle ? ` on ${seed.videoTitle}` : ''}. Sent to every AI prompt for this episode.</p>
+    </div>
+  );
+}
+
 /** Props: see App. `paste` groups the Full Script Input props, `ai` the polish / expansion handlers. */
 export default function ScriptStudioView({ episode, patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange }) {
   const runtime = calcRuntime(episode.blocks);
@@ -60,6 +70,7 @@ export default function ScriptStudioView({ episode, patch, notify, actions, pinn
   return (
     <div className={GRID_65_35}>
       <div className="min-w-0 space-y-3.5">
+        {episode.ideaSeed && <IdeaSeedBanner seed={episode.ideaSeed} />}
         {pinned && <PinnedBanner pinned={pinned} onUnpin={onUnpin} />}
 
         <FullScriptPastePanel {...paste} />

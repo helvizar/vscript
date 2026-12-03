@@ -1,8 +1,9 @@
-// VScript v1.5.0 - Export Episode (.md / .txt). Pure text building plus one small download helper.
+// VScript v1.6.0 - Export Episode (.md / .txt) and Copy for Notion. Pure text building plus one small download helper.
 // Bundle: title, status, clean voiceover script, Notion properties, SFX / EQ sheet, 7-block YouTube description.
 
 import { EPISODE_STATUS_LABELS, PHASE_DEFINITIONS, normalizeProductionSheet, phasesFromBlocks } from './schema.js';
-import { composeDescription } from './releaseText.js';
+import { composeDescription, timestampText } from './releaseText.js';
+import { calcRuntime, formatDuration, isInCut } from './retentionEngine.js';
 
 const fmtPause = (n) => String(Math.round(n * 10) / 10).replace(/\.0$/, '');
 const clean = (s) => String(s || '').replace(/<\/?[a-z][^<>]*>/gi, '').trim();
@@ -21,6 +22,46 @@ function voiceover(episode) {
       .filter(Boolean);
     return { act: i + 1, title: PHASE_DEFINITIONS[i].title, key: p.key, rows };
   });
+}
+
+/** EQ / mix rows and SFX checklist of the Production Sheet as plain Markdown bullets. */
+function sheetText(episode) {
+  const sheet = normalizeProductionSheet(episode.productionSheet);
+  const mix = PHASE_DEFINITIONS.map((d, i) => {
+    const m = sheet.phases.find((x) => x.key === d.key);
+    return m && (m.eq || m.ambience) ? `- Act ${i + 1} · EQ / mix: ${m.eq || '-'} · Ambience: ${m.ambience || '-'}` : '';
+  }).filter(Boolean);
+  const ready = sheet.sfx.filter((r) => r.downloaded).length;
+  const sfx = sheet.sfx.map((r) => {
+    const act = PHASE_DEFINITIONS.findIndex((d) => d.key === r.phaseKey) + 1;
+    return `- [${r.downloaded ? 'x' : ' '}] Act ${act} · ${r.cue.replace(/^SFX:\s*/i, '')}${r.keyword ? ` -> ${r.keyword}` : ''}`;
+  });
+  return [mix.length ? mix.join('\n') : '', sfx.length ? `SFX ready: ${ready}/${sheet.sfx.length}\n${sfx.join('\n')}` : '(no SFX rows)'].filter(Boolean).join('\n\n');
+}
+
+/**
+ * v1.6.0 Copy for Notion: one Markdown block with Episode Title, Production Status, Series / Universe Preset,
+ * Pronoun Register, Total Words, Estimated Runtime, Auto-Chapters and the SFX / EQ Production Sheet.
+ * presets = continuity presets from storage (used to turn continuityPresetId into a name).
+ */
+export function buildNotionMarkdown(episode, presets = []) {
+  const cut = (episode.blocks || []).filter(isInCut);
+  const words = cut.reduce((n, b) => n + (b.words || 0), 0);
+  const runtime = calcRuntime(episode.blocks || []).totalSeconds;
+  const preset = presets.find((p) => p.id === episode.continuityPresetId);
+  const props = [
+    ['Production Status', EPISODE_STATUS_LABELS[episode.status] || episode.status],
+    ['Series / Universe Preset', preset ? [preset.seriesName, preset.universeSetting].filter(Boolean).join(' / ') || 'Unnamed preset' : 'None'],
+    ['Pronoun Register', episode.pronounRegister],
+    ['Total Words', words.toLocaleString('en-US')],
+    ['Estimated Runtime', formatDuration(runtime)],
+  ];
+  return [
+    `# ${episode.title || 'Untitled episode'}`,
+    props.map(([k, v]) => `- **${k}:** ${v}`).join('\n'),
+    `## Auto-Chapters\n${timestampText(episode.blocks)}`,
+    `## SFX & EQ Production Sheet\n${sheetText(episode)}`,
+  ].join('\n\n') + '\n';
 }
 
 /** format: 'md' | 'txt'. */
@@ -56,18 +97,8 @@ export function buildEpisodeExport(episode, format = 'md') {
   out.push(h(2, 'Notion properties'));
   out.push(notion.length ? notion.join('\n') : '(none)');
 
-  const sheet = normalizeProductionSheet(episode.productionSheet);
-  const mix = PHASE_DEFINITIONS.map((d, i) => {
-    const m = sheet.phases.find((x) => x.key === d.key);
-    return m && (m.eq || m.ambience) ? bullet(`Act ${i + 1} · EQ / mix: ${m.eq || '-'} · Ambience: ${m.ambience || '-'}`) : '';
-  }).filter(Boolean);
-  const ready = sheet.sfx.filter((r) => r.downloaded).length;
-  const sfx = sheet.sfx.map((r) => {
-    const act = PHASE_DEFINITIONS.findIndex((d) => d.key === r.phaseKey) + 1;
-    return `- [${r.downloaded ? 'x' : ' '}] Act ${act} · ${r.cue.replace(/^SFX:\s*/i, '')}${r.keyword ? ` -> ${r.keyword}` : ''}`;
-  });
   out.push(h(2, 'SFX & EQ sheet'));
-  out.push([mix.length ? mix.join('\n') : '', sfx.length ? `SFX ready: ${ready}/${sheet.sfx.length}\n${sfx.join('\n')}` : '(no SFX rows)'].filter(Boolean).join('\n\n'));
+  out.push(sheetText(episode));
 
   out.push(h(2, 'YouTube description'));
   out.push(composeDescription(episode.releasePackage.step4Description, episode.blocks) || '(empty)');

@@ -9,6 +9,8 @@
 // message when storage is full or blocked, so callers should wrap saves in try/catch.
 // Unknown settings keys are preserved.
 
+import { normalizeIdeaVault } from './ideaVault.js';
+import { normalizeShortDraft } from './shortForm.js';
 import {
   STORAGE_KEYS,
   SCHEMA_VERSION,
@@ -331,18 +333,48 @@ export function savePinnedRules(pinned) {
   return loadPinnedRules();
 }
 
+// v1.6.0: Comment-to-Idea Vault, TikTok & IG Studio draft, backup timestamp.
+export const loadIdeaVault = () => normalizeIdeaVault(read(STORAGE_KEYS.ideaVault, []));
+
+export function saveIdeaVault(list) {
+  const clean = normalizeIdeaVault(list);
+  write(STORAGE_KEYS.ideaVault, clean);
+  return clean;
+}
+
+export const loadShortDraft = () => normalizeShortDraft(read(STORAGE_KEYS.shortDraft, null));
+export const saveShortDraft = (draft) => write(STORAGE_KEYS.shortDraft, normalizeShortDraft(draft));
+
+/** ISO time of the last Export Full Backup, or ''. */
+export function loadLastBackup() {
+  const v = read(STORAGE_KEYS.backupMeta, null);
+  return v && typeof v.lastBackupAt === 'string' ? v.lastBackupAt : '';
+}
+
+export function recordBackupTime(iso = new Date().toISOString()) {
+  write(STORAGE_KEYS.backupMeta, { lastBackupAt: iso });
+  return iso;
+}
+
+/**
+ * v1.6.0 full workspace backup: episodes, Character & Lore rules, discovered lore, series presets, live decks,
+ * Idea Vault, pinned rules, TikTok & IG draft and non-secret settings. The Gemini API key is never included.
+ */
 export function exportBackup() {
   const { geminiApiKey, ...safeSettings } = loadSettings();
   return JSON.stringify(
     {
       app: 'VScript',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       episodes: loadEpisodes(),
       loreRules: loadLoreRules(),
+      discoveredLore: loadDiscoveredLoreRaw(),
       continuityPresets: loadContinuityPresets(),
       liveStreamDecks: loadLiveStreamDecks(),
+      ideaVault: loadIdeaVault(),
       pinnedRules: loadPinnedRules(),
+      shortDraft: loadShortDraft(),
       settings: safeSettings,
     },
     null,
@@ -350,12 +382,29 @@ export function exportBackup() {
   );
 }
 
+/** Reads a backup string WITHOUT touching storage. Returns { exportedAt, version, counts } or throws a readable Error. */
+export function inspectBackup(json) {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error('Backup file is not valid JSON.');
+  }
+  if (!data || data.app !== 'VScript' || !Array.isArray(data.episodes)) throw new Error('This file is not a VScript backup.');
+  const n = (v) => (Array.isArray(v) ? v.length : 0);
+  return {
+    exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
+    version: Number(data.version) || 0,
+    counts: { episodes: n(data.episodes), lore: n(data.loreRules), series: n(data.continuityPresets), ideas: n(data.ideaVault), pinned: data.pinnedRules ? 1 : 0 },
+  };
+}
+
 /**
  * Imports a backup made by exportBackup (any version). mode 'merge' (default) keeps existing episodes,
  * presets and decks and lets the imported one win on the same id; 'replace' discards the existing ones first.
  * Older episodes are upgraded on the way in. Lore rules in the file replace the current rules.
  * Presets and decks are only touched if the file contains them. Backup settings never overwrite the saved API key.
- * Returns { imported, total, continuityPresets, liveStreamDecks }.
+ * Returns { imported, total, continuityPresets, liveStreamDecks, ideas }.
  */
 export function importBackup(json, { mode = 'merge' } = {}) {
   let data;
@@ -375,6 +424,16 @@ export function importBackup(json, { mode = 'merge' } = {}) {
 
   if (Array.isArray(data.loreRules)) saveLoreRules(data.loreRules);
   if (data.pinnedRules) savePinnedRules(data.pinnedRules);
+  if (Array.isArray(data.discoveredLore)) saveDiscoveredLoreRaw(data.discoveredLore);
+  let ideas = 0;
+  if (Array.isArray(data.ideaVault)) {
+    const incomingIdeas = normalizeIdeaVault(data.ideaVault);
+    const ideaIds = new Set(incomingIdeas.map((i) => i.id));
+    const keptIdeas = mode === 'replace' ? [] : loadIdeaVault().filter((i) => !ideaIds.has(i.id));
+    saveIdeaVault([...incomingIdeas, ...keptIdeas]);
+    ideas = incomingIdeas.length;
+  }
+  if (data.shortDraft) saveShortDraft(data.shortDraft);
   if (data.settings && typeof data.settings === 'object') {
     const { geminiApiKey, ...rest } = data.settings;
     saveSettings(rest);
@@ -391,5 +450,5 @@ export function importBackup(json, { mode = 'merge' } = {}) {
   const continuityPresets = importList(STORAGE_KEYS.continuity, normalizeContinuityPreset, data.continuityPresets);
   const liveStreamDecks = importList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, data.liveStreamDecks);
 
-  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks };
+  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks, ideas };
 }

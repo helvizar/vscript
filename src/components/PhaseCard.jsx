@@ -3,6 +3,7 @@ import { VOCAL_REGISTERS, pauseFromText } from '../core/schema.js';
 import { formatDuration } from '../core/retentionEngine.js';
 import { buildStudioRows } from './TeleprompterModal.jsx';
 import { flagSegments } from '../core/scriptStructurer.js';
+import { vocalCueOf } from '../core/cues.js';
 
 // ONE card per phase (Act 1 to Act 5). All lines, [SFX: ...] cues and [PAUSE Xs] cues of the phase live in one text.
 // Extra "scenes" (expansion blocks) sit inside the same card.
@@ -21,7 +22,16 @@ const Chevron = ({ open }) => (
 );
 
 /** Muted stage-direction badge. Used instead of raw [SFX: ...] / <span> text. */
-function CueBadge({ children }) {
+function CueBadge({ children, cue }) {
+  // v1.6.0: vocal register tags ([DEEP] [WARM] [WHISPER] [SOFT] [LOW VOICE]) get a subtle colored pill. Direction only, never counted as words.
+  const v = cue ? vocalCueOf(cue.label) : null;
+  if (v) {
+    return (
+      <span title={`Vocal register: ${v.key}`} className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium" style={{ color: v.hex, borderColor: `${v.hex}66`, backgroundColor: `${v.hex}14` }}>
+        {v.key}
+      </span>
+    );
+  }
   return <span className="inline-flex items-center rounded-full border border-zinc-700/60 px-2 py-0.5 text-xs text-zinc-500">{children}</span>;
 }
 
@@ -56,13 +66,13 @@ export function CuePreview({ text, hex, formal = false }) {
         if (r.type === 'cues') {
           return (
             <div key={i} className="flex flex-wrap gap-1.5">
-              {r.cues.map((c, j) => <CueBadge key={j}>{c.label}</CueBadge>)}
+              {r.cues.map((c, j) => <CueBadge key={j} cue={c}>{c.label}</CueBadge>)}
             </div>
           );
         }
         return (
           <p key={i} className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
-            {r.cues.map((c, j) => <CueBadge key={j}>{c.label}</CueBadge>)}
+            {r.cues.map((c, j) => <CueBadge key={j} cue={c}>{c.label}</CueBadge>)}
             <span style={{ borderLeft: `2px solid ${hex}66`, paddingLeft: 8 }}><Flagged text={r.text} formal={formal} /></span>
           </p>
         );

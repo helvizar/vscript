@@ -5,6 +5,7 @@ import EpisodeReviewPanel from './components/EpisodeReviewPanel.jsx';
 import IntegrationsModal from './components/IntegrationsModal.jsx';
 import PackagingTab from './components/PackagingTab.jsx';
 import ScriptStudioView from './components/ScriptStudioView.jsx';
+import ShortFormStudio from './components/ShortFormStudio.jsx';
 import SopImportModal from './components/SopImportModal.jsx';
 import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
@@ -12,7 +13,8 @@ import TopBar from './components/TopBar.jsx';
 import './App.css';
 import { SHORT_CUT_TARGET_SECONDS, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
 import { mergeLegacyBlocks } from './core/legacyMerge.js';
-import { buildEpisodeExport, downloadText, exportFileName } from './core/episodeExport.js';
+import { buildEpisodeExport, buildNotionMarkdown, downloadText, exportFileName } from './core/episodeExport.js';
+import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf } from './core/ideaVault.js';
 import { applyCut, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
 import { analyzeReferenceImageAndGenerateThumbnailPackets, architectScript, generateExpansionModules, insertExpansions, MODEL_CHAIN, polishPhaseText, structureFullScript } from './core/geminiService.js';
 import { buildPolishPrompt } from './core/phasePolish.js';
@@ -25,9 +27,9 @@ import { buildSeriesContext } from './core/seriesContext.js';
 import { applySopToEpisode } from './core/sopParser.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
-import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadLoreRules, loadPinnedRules, loadSettings, parseApiKeys, saveEpisodes, savePinnedRules } from './core/storageAdapter.js';
+import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLoreRules, loadPinnedRules, loadSettings, loadShortDraft, parseApiKeys, saveEpisodes, saveIdeaVault, savePinnedRules, saveShortDraft } from './core/storageAdapter.js';
 
-// VScript v1.5.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
+// VScript v1.6.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
 // Layout: top bar (Dashboard | Episode Studio). Dashboard is global; Episode Studio is per episode.
 // This file owns state and AI calls. Every screen lives in src/components.
 
@@ -47,8 +49,11 @@ export default function App() {
   const [activeId, setActiveId] = useState(() => episodes[0].id);
   const [settings, setSettings] = useState(loadSettings);
   const [mode, setMode] = useState('dashboard'); // dashboard | studio
-  const [dashTab, setDashTab] = useState('analytics'); // analytics | lore | series
-  const [studioTab, setStudioTab] = useState('script'); // script | packaging | review
+  const [dashTab, setDashTab] = useState('analytics'); // analytics | lore | series | ideas
+  const [studioTab, setStudioTab] = useState('script'); // script | packaging | review | short
+  const [ideaVault, setIdeaVault] = useState(loadIdeaVault); // Comment-to-Idea Vault (v1.6.0)
+  const [shortDraft, setShortDraft] = useState(loadShortDraft); // TikTok & IG Studio draft (v1.6.0)
+  const [shortRecording, setShortRecording] = useState(null); // short-form script sent to the Recording Studio
   const [pinned, setPinned] = useState(loadPinnedRules); // global pinned next-episode director rules
   const [polishingAct, setPolishingAct] = useState(null); // { act, text }
   const [undoPolish, setUndoPolish] = useState(null); // { episodeId, blockId, act, text }
@@ -103,6 +108,19 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
   }, [episodes, notify]);
+
+  // Idea Vault and the TikTok & IG draft: saved 400 ms after the last change.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        saveIdeaVault(ideaVault);
+        saveShortDraft(shortDraft);
+      } catch (e) {
+        notify('error', e.message);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [ideaVault, shortDraft, notify]);
 
   // Patch by id so slow AI answers still land on the episode they were started for.
   const patchEpisode = useCallback((id, fn) => {
@@ -236,6 +254,7 @@ export default function App() {
     [
       buildSeriesContext(episode, episodes, loadContinuityPresets()),
       buildPinnedRulesBlock(pinned, episode.id),
+      buildIdeaSeedBlock(episode),
       buildReviewRulesBlock(episodes, episode.id, 9, pinned?.rules || []),
     ]
       .filter(Boolean)
@@ -312,6 +331,63 @@ export default function App() {
   const exportEpisode = (format) => {
     downloadText(exportFileName(episode, format), buildEpisodeExport(episode, format), format === 'md' ? 'text/markdown' : 'text/plain');
     notify('ok', `Exported ${exportFileName(episode, format)}.`);
+  };
+
+  // v1.6.0 Copy for Notion: one Markdown block (title, status, series, pronouns, words, runtime, chapters, SFX / EQ sheet).
+  const copyForNotion = async () => {
+    const text = buildNotionMarkdown(episode, loadContinuityPresets());
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = Boolean(document.execCommand?.('copy'));
+      ta.remove();
+      if (!ok) return notify('error', 'Could not copy automatically.');
+    }
+    notify('ok', 'Copied for Notion. Paste it into a Notion page: headings, bullets and the SFX checklist keep their format.');
+  };
+
+  // ----- Comment-to-Idea Vault -----
+  const saveIdea = (input) => {
+    const r = addIdea(ideaVault, input);
+    if (!r.idea) return;
+    if (!r.added) return notify('warn', 'This comment is already in the Idea Vault.');
+    setIdeaVault(r.list);
+    notify('ok', 'Saved to the Idea Vault (Dashboard > Idea Vault).');
+  };
+  const deleteIdea = (id) => setIdeaVault((l) => l.filter((i) => i.id !== id));
+  const noteIdea = (id, note) => setIdeaVault((l) => l.map((i) => (i.id === id ? { ...i, note } : i)));
+  const turnIdeaIntoEpisode = (idea) => {
+    const ep = createEpisode({
+      title: ideaEpisodeTitle(idea),
+      status: 'draft',
+      ideaSeed: ideaSeedOf(idea),
+      notionProps: { hook: idea.text.slice(0, 160), mainPoints: `Ide penonton${idea.author ? ` (${idea.author})` : ''}: ${idea.text}` },
+    });
+    setEpisodes((list) => [ep, ...list]);
+    setActiveId(ep.id);
+    setIdeaVault((l) => l.map((i) => (i.id === idea.id ? { ...i, usedEpisodeId: ep.id } : i)));
+    setStudioTab('script');
+    setMode('studio');
+    notify('ok', 'New Draft episode created from the idea. It is open in Episode Studio.');
+  };
+
+  // A backup restore wrote to localStorage: reload everything the app keeps in state.
+  const reloadWorkspace = () => {
+    const list = loadEpisodes();
+    const next = list.length ? list : [createEpisode({})];
+    setEpisodes(next);
+    setActiveId(next[0].id);
+    setIdeaVault(loadIdeaVault());
+    setShortDraft(loadShortDraft());
+    setPinned(loadPinnedRules());
+    setSettings(loadSettings());
+    notify('ok', 'Backup restored. Episodes, lore, series, Idea Vault and pinned rules are reloaded.');
   };
 
   // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
@@ -519,6 +595,7 @@ export default function App() {
             refreshKey={integrationsOpen}
             onOpenSettings={() => setIntegrationsOpen(true)}
             lore={{ candidates, onSave: saveCandidate, onDismiss: dismissCandidate, onDismissAll: () => setCandidates([]) }}
+            vault={{ ideas: ideaVault, onDelete: deleteIdea, onNote: noteIdea, onTurn: turnIdeaIntoEpisode }}
           />
         ) : (
           <>
@@ -534,6 +611,7 @@ export default function App() {
               recordingDisabled={!episode.blocks.length}
               onRecording={() => setStudioOpen(true)}
               onExport={exportEpisode}
+              onCopyNotion={copyForNotion}
             />
             <SubTabs tabs={STUDIO_TABS} value={studioTab} onChange={setStudioTab} label="Episode Studio sections" />
 
@@ -597,6 +675,7 @@ export default function App() {
                   packetInfo={packetInfo}
                   onGeneratePackets={generatePackets}
                   onGenerateSeo={generateThumbnailAndSeo}
+                  onCopyNotion={copyForNotion}
                 />
               )}
               {studioTab === 'review' && (
@@ -613,7 +692,11 @@ export default function App() {
                   onPin={pinRules}
                   onUnpin={unpinRules}
                   onOpenAnalytics={() => goDashboard('analytics')}
+                  vault={{ ideas: ideaVault, has: (idea) => hasIdea(ideaVault, idea), onSave: saveIdea }}
                 />
+              )}
+              {studioTab === 'short' && (
+                <ShortFormStudio draft={shortDraft} setDraft={setShortDraft} episode={episode} notify={notify} hasKey={keyCount > 0} onSendToRecording={setShortRecording} />
               )}
             </div>
           </>
@@ -622,9 +705,10 @@ export default function App() {
 
       <footer className="mx-auto w-[96%] max-w-[1760px] pb-6 pt-2 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
 
-      <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} />
+      <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} onRestored={reloadWorkspace} />
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
       <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />
+      <TeleprompterModal open={Boolean(shortRecording)} onClose={() => setShortRecording(null)} episode={shortRecording} />
 
       {toast && (
         <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>

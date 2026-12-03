@@ -4,6 +4,9 @@ import { parseApiKeys } from '../core/storageAdapter.js';
 import {
   exportBackup,
   importBackup,
+  inspectBackup,
+  loadLastBackup,
+  recordBackupTime,
   loadSettings,
   saveSelectedModel,
   saveSettings,
@@ -87,6 +90,8 @@ function Field({ id, label, badge, hint, children }) {
 function BackupSection({ onImported }) {
   const [mode, setMode] = useState('merge');
   const [message, setMessage] = useState({ kind: 'idle', text: '' });
+  const [pending, setPending] = useState(null); // { text, info, name } waiting for the user to confirm
+  const [lastBackup, setLastBackup] = useState(loadLastBackup);
   const fileInput = useRef(null);
 
   const handleExport = () => {
@@ -100,45 +105,65 @@ function BackupSection({ onImported }) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMessage({ kind: 'ok', text: 'Backup downloaded. It includes episodes, lore rules, continuity presets and live decks, never your API key.' });
+      setLastBackup(recordBackupTime());
+      setMessage({ kind: 'ok', text: 'Full backup downloaded: episodes, lore, series presets, Idea Vault and pinned rules. Your API key is never included.' });
     } catch (e) {
       setMessage({ kind: 'error', text: e.message });
     }
   };
 
+  // Step 1: read and validate the file without changing anything.
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // lets the same file be picked again
     if (!file) return;
-    if (mode === 'replace' && !window.confirm('Replace mode deletes your current episodes, presets and decks before importing. Continue?')) return;
     try {
-      const result = importBackup(await file.text(), { mode });
+      const text = await file.text();
+      setPending({ text, info: inspectBackup(text), name: file.name });
+      setMessage({ kind: 'idle', text: '' });
+    } catch (err) {
+      setPending(null);
+      setMessage({ kind: 'error', text: err.message });
+    }
+  };
+
+  // Step 2: the user confirmed.
+  const confirmImport = () => {
+    if (!pending) return;
+    try {
+      const result = importBackup(pending.text, { mode });
       setMessage({
         kind: 'ok',
-        text: `Imported ${result.imported} episodes (${result.total} in total), ${result.continuityPresets} continuity presets and ${result.liveStreamDecks} live decks.`,
+        text: `Restored ${result.imported} episodes (${result.total} in total), ${result.continuityPresets} series presets, ${result.liveStreamDecks} live decks and ${result.ideas} saved ideas.`,
       });
+      setPending(null);
       onImported?.();
     } catch (err) {
       setMessage({ kind: 'error', text: err.message });
     }
   };
 
+  const c = pending?.info.counts;
+
   return (
     <section aria-labelledby="backup-title" className="space-y-3">
       <div>
         <h3 id="backup-title" className="text-sm font-medium text-zinc-200">
-          JSON backup
+          Workspace Backup &amp; Restore
         </h3>
         <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
-          Everything lives in this browser, so export a backup before clearing site data or switching computers.
+          Everything lives in this browser, so export a backup before clearing site data or switching computers. The file holds episodes, lore, series presets, the Idea Vault and pinned rules.
+        </p>
+        <p className="mt-1 text-[13px] text-zinc-400" aria-live="polite">
+          Last backed up: <span className={lastBackup ? 'text-emerald-400' : 'text-amber-400'}>{lastBackup ? new Date(lastBackup).toLocaleString() : 'never'}</span>
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={handleExport} className={BUTTON_GHOST}>
-          Export backup
+          Export Full Backup (.json)
         </button>
         <button type="button" onClick={() => fileInput.current?.click()} className={BUTTON_GHOST}>
-          Import backup
+          Import Backup (.json)
         </button>
         <label className="flex items-center gap-2 text-[13px] text-zinc-500">
           <span>Import mode</span>
@@ -149,6 +174,30 @@ function BackupSection({ onImported }) {
         </label>
         <input ref={fileInput} type="file" accept="application/json,.json" onChange={handleFile} className="hidden" aria-label="Backup file" />
       </div>
+
+      {pending && (
+        <div role="alertdialog" aria-label="Confirm backup import" className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+          <p className="text-sm text-zinc-200">
+            <b>{pending.name}</b>
+            {pending.info.exportedAt ? ` · exported ${new Date(pending.info.exportedAt).toLocaleString()}` : ''}
+          </p>
+          <p className="text-[13px] text-zinc-400">
+            {c.episodes} episodes · {c.lore} lore rules · {c.series} series presets · {c.ideas} saved ideas · {c.pinned} pinned rule set
+          </p>
+          <p className={`text-[13px] ${mode === 'replace' ? 'text-rose-300' : 'text-zinc-500'}`}>
+            {mode === 'replace' ? 'Replace mode deletes your current episodes, presets, decks and ideas first.' : 'Merge keeps your current data. The file wins when the same episode or idea exists in both.'}
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={confirmImport} className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+              {mode === 'replace' ? 'Replace and restore' : 'Restore backup'}
+            </button>
+            <button type="button" onClick={() => setPending(null)} className={BUTTON_GHOST}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       {message.text && (
         <p className={`text-[13px] ${message.kind === 'ok' ? 'text-emerald-400' : 'text-rose-400'}`} role={message.kind === 'error' ? 'alert' : 'status'}>
           {message.text}
@@ -162,7 +211,7 @@ function BackupSection({ onImported }) {
 // Modal
 // ---------------------------------------------------------------------------
 
-export default function IntegrationsModal({ open, onClose, onSaved }) {
+export default function IntegrationsModal({ open, onClose, onSaved, onRestored }) {
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [clientId, setClientId] = useState('');
@@ -282,6 +331,7 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
       setModels((prev) => (prev.some((m) => m.name === s.geminiModel) ? prev : [{ name: s.geminiModel, displayName: s.geminiModelLabel || s.geminiModel }, ...prev]));
     }
     onSaved?.(s);
+    onRestored?.(); // App reloads episodes, Idea Vault and pinned rules from storage
   };
 
   const keyCount = parseApiKeys(apiKey).length;

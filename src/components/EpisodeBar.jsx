@@ -11,7 +11,7 @@ const STATUS_TONE = {
   published: 'bg-emerald-500 text-zinc-950',
 };
 
-export default function EpisodeBar({ episodes, episode, onSelect, onStatus, onNew, onImport, onDelete, showRecording, recordingDisabled, onRecording, onExport }) {
+export default function EpisodeBar({ episodes, episode, onSelect, onStatus, onNew, onImport, onDelete, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion }) {
   return (
     <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2`} aria-label="Episode context">
       <label className="sr-only" htmlFor="episode-select">Active episode</label>
@@ -48,6 +48,7 @@ export default function EpisodeBar({ episodes, episode, onSelect, onStatus, onNe
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <button type="button" onClick={onNew} className={BTN}>+ New Episode</button>
         <button type="button" onClick={onImport} className={BTN}>Import SOP</button>
+        <button type="button" onClick={onCopyNotion} title="Copies title, status, runtime, auto-chapters and the SFX / EQ sheet as Markdown" className={BTN}>Copy for Notion</button>
         <div role="group" aria-label="Export Episode" className="inline-flex items-center overflow-hidden rounded-lg border border-[#27272a]">
           <span className="bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-300">Export Episode</span>
           {['md', 'txt'].map((f) => (

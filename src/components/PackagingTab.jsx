@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { countWords, selectPacket } from '../core/schema.js';
 import { withPackaging } from '../core/episodeHelpers.js';
+import { buildAutoChapters, chapterWarnings, timestampText } from '../core/releaseText.js';
 import PackagingSide from './PackagingSide.jsx';
 import ReferenceDropzone from './ReferenceDropzone.jsx';
 import ReleasePackageSection from './ReleasePackageSection.jsx';
@@ -32,7 +33,7 @@ function LayerField({ id, label, hint, value, onChange, warn }) {
 }
 
 /** Props: episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo */
-export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo }) {
+export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onCopyNotion }) {
   const t = episode.thumbnail;
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
@@ -40,12 +41,14 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
   const titleCls = episode.title.length > 100 ? 'text-rose-400' : episode.title.length > 70 ? 'text-amber-400' : 'text-zinc-600';
   const chapterText = episode.chapters.map((c) => `${c.time} ${c.title}`).join('\n');
   const setThumb = (key, value) => patch((e) => withPackaging(e, { thumbnail: { [key]: value } }));
+  const autoChapters = buildAutoChapters(episode.blocks);
+  const chapterWarn = chapterWarnings(episode.blocks);
   const info = packetInfo && packetInfo.episodeId === episode.id ? packetInfo : null;
 
   return (
     <div className={GRID_65_35}>
       <div className="min-w-0 space-y-3.5">
-        <Panel title="Episode title" action={<span className={`text-[13px] tabular-nums ${titleCls}`}>{episode.title.length} / 100</span>}>
+        <Panel title="Episode title" action={<span className="flex items-center gap-2.5"><span className={`text-[13px] tabular-nums ${titleCls}`}>{episode.title.length} / 100</span><button type="button" onClick={onCopyNotion} title="Title, status, series, pronouns, words, runtime, auto-chapters and SFX / EQ sheet as Markdown" className={BTN_AMBER}>Copy for Notion</button></span>}>
           <label htmlFor="ep-title" className="sr-only">Title</label>
           <input id="ep-title" value={episode.title} onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))} placeholder="Any format works. Bahasa Indonesia titles are recommended." className={INPUT} />
           <p className="mt-1 text-[13px] text-zinc-500">Under 70 characters shows fully in the feed.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
@@ -106,6 +109,29 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
                 <CopyBox label="Font style" value={active.fontStyle} notify={notify} />
               </div>
             </div>
+          )}
+        </Panel>
+
+        <Panel
+          title="YouTube auto-chapters"
+          hint="Start times from each Act's spoken words, WPM pacing and pauses. Synced into block 4 of the description below."
+          action={<CopyButton value={timestampText(episode.blocks)} label="Copy Chapters" notify={notify} />}
+        >
+          {autoChapters.length === 0 ? (
+            <p className="text-[13px] text-zinc-500">No script yet. Write or structure the 5 Acts to get chapters.</p>
+          ) : (
+            <>
+              <ol className="divide-y divide-[#27272a] rounded-lg border border-[#27272a] bg-[#09090b]" aria-label="Auto-chapters">
+                {autoChapters.map((c) => (
+                  <li key={c.act} className="flex items-baseline gap-3 px-3 py-2 text-sm">
+                    <span className="w-14 shrink-0 font-mono font-semibold tabular-nums text-amber-300">{c.time}</span>
+                    <span className="min-w-0 flex-1 text-zinc-200">{c.title}</span>
+                    <span className="shrink-0 text-[13px] tabular-nums text-zinc-500">{c.words.toLocaleString()} words · {Math.floor(c.length / 60)}:{String(c.length % 60).padStart(2, '0')}</span>
+                  </li>
+                ))}
+              </ol>
+              {chapterWarn.map((w) => <p key={w} className="mt-2 text-[13px] text-amber-400">{w}</p>)}
+            </>
           )}
         </Panel>
 

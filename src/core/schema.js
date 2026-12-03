@@ -22,6 +22,9 @@ export const STORAGE_KEYS = Object.freeze({
   liveStream: 'vscript_livestream_v2',
   discoveredLore: 'vscript_lore_discovered_v1',
   pinnedRules: 'vscript_pinned_rules_v1',
+  ideaVault: 'vscript_idea_vault_v1',
+  shortDraft: 'vscript_short_draft_v1',
+  backupMeta: 'vscript_backup_meta_v1',
 });
 
 /** Production status of an episode, shown as a badge in the Episode Studio sub-bar. */
@@ -1072,7 +1075,19 @@ function normalizeComments(list) {
   return list
     .filter((c) => c && typeof c.text === 'string' && c.text.trim())
     .slice(0, 30)
-    .map((c) => ({ text: c.text.trim().slice(0, 300), likes: Number(c.likes) || 0 }));
+    .map((c) => ({
+      text: c.text.trim().slice(0, 300),
+      likes: Number(c.likes) || 0,
+      author: typeof c.author === 'string' ? c.author.trim().slice(0, 80) : '',
+      publishedAt: typeof c.publishedAt === 'string' ? c.publishedAt : '',
+    }));
+}
+
+/** v1.6.0: { text, author, videoTitle, ideaId, seededAt } or null. */
+function normalizeIdeaSeed(v) {
+  const x = obj(v);
+  const text = str(x.text);
+  return text ? { text: text.slice(0, 600), author: str(x.author), videoTitle: str(x.videoTitle), ideaId: str(x.ideaId), seededAt: str(x.seededAt) } : null;
 }
 
 function normalizeCurve(list) {
@@ -1208,6 +1223,7 @@ export function normalizeEpisode(e) {
     phaseHeaders: normalizePhaseHeaders(x.phaseHeaders), // v1.5.0: "FASE 1: ... (00:00 - 02:15)" shown as the Act subtitle badge
     polish: normalizePolish(x.polish), // v1.5.0: AI Script Doctor log + raw snapshot for "Revert to Raw Script"
     structuredAt: str(x.structuredAt),
+    ideaSeed: normalizeIdeaSeed(x.ideaSeed), // v1.6.0: viewer comment from the Idea Vault this episode is built from
     phases,
     blocks,
     blocksSyncHash: hashBlocks(blocks),

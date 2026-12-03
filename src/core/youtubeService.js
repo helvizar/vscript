@@ -188,6 +188,8 @@ export async function fetchTopComments(accessToken, videoId, maxResults = 50) {
     return (data.items || []).map((t) => ({
       text: t.snippet.topLevelComment.snippet.textDisplay,
       likes: Number(t.snippet.topLevelComment.snippet.likeCount || 0),
+      author: t.snippet.topLevelComment.snippet.authorDisplayName || '',
+      publishedAt: t.snippet.topLevelComment.snippet.publishedAt || '',
     }));
   } catch (e) {
     if (e.reason === 'commentsDisabled') return [];

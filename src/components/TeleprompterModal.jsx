@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDuration, isInCut } from '../core/retentionEngine.js';
 import { countSpokenWords, countSplitActs } from '../core/schema.js';
 import { isTitleLine, parsePhaseHeader } from '../core/phaseParser.js';
+import { vocalCueOf } from '../core/cues.js';
+import { RETAKE_TAGS, formatRetakeList, makeMark, mmss, sortMarks } from '../core/retakes.js';
 
 // Recording Studio. Dark Audio Workstation tokens: canvas #09090b, cards #121215, borders #27272a.
 // (File name kept as TeleprompterModal.jsx so existing imports keep working.)
@@ -14,6 +16,9 @@ const READ_LINE = 0.38; // where the voice "is", as a fraction of the screen hei
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const STAGE_DIRECTION = /^(\([^)]*\)|\[[^\]]*\])$/;
 const MARK = '\u0000';
+const PREFLIGHT = ['OBS & VB-Cable mic routing active', 'Mic gain & distance checked', 'Do Not Disturb / silence room'];
+// Retake marks survive closing and re-opening the studio (kept per episode while the page is open).
+const RETAKE_STORE = new Map();
 
 // ---------------------------------------------------------------------------
 // Reading layer: what the voice actor sees
@@ -72,6 +77,8 @@ function classifyCue(inner) {
   const t = inner.trim();
   const pause = t.match(/^PAUSE\b\s*:?\s*(\d+(?:[.,]\d+)?)?/i);
   if (pause) return { type: 'pause', seconds: pause[1] ? Number(pause[1].replace(',', '.')) : 1 };
+  const reg = vocalCueOf(t); // v1.6.0: [DEEP] [WARM] [WHISPER] [SOFT] [LOW VOICE]
+  if (reg) return { type: 'cue', kind: 'register', label: reg.key, hex: reg.hex };
   const vocal = t.match(/^VOCAL\s*[:/-]?\s*(.*)$/i);
   if (vocal) return { type: 'cue', kind: 'vocal', label: vocal[1] || 'Vocal' };
   return { type: 'cue', kind: 'sfx', label: t };
@@ -151,6 +158,13 @@ function StageText({ text }) {
 }
 
 function CuePill({ cue, hex }) {
+  if (cue.kind === 'register') {
+    return (
+      <span title="Vocal register (not spoken)" className="rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-wide" style={{ color: cue.hex, borderColor: `${cue.hex}66`, backgroundColor: `${cue.hex}14` }}>
+        {cue.label}
+      </span>
+    );
+  }
   if (cue.kind === 'vocal') {
     return (
       <span
@@ -208,6 +222,16 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
   const [showSfx, setShowSfx] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [index, setIndex] = useState(0);
+
+  // v1.6.0 Pre-record checklist + Retake Timestamp Marker
+  const [checks, setChecks] = useState([false, false, false]);
+  const [preOpen, setPreOpen] = useState(true);
+  const [marks, setMarks] = useState([]);
+  const [take, setTake] = useState(1);
+  const [logOpen, setLogOpen] = useState(false);
+  const [flash, setFlash] = useState('');
+  const flashTimer = useRef(null);
+  const storeKey = episode?.id || 'none';
 
   const scroller = useRef(null);
   const blockEls = useRef([]);
@@ -269,6 +293,12 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
   // Reset to the top each time the studio opens.
   useEffect(() => {
     if (!open) return;
+    const saved = RETAKE_STORE.get(storeKey);
+    setMarks(saved?.marks || []);
+    setTake(saved?.take || 1);
+    setChecks([false, false, false]);
+    setPreOpen(true);
+    setLogOpen(false);
     setPlaying(false);
     indexRef.current = 0;
     setIndex(0);
@@ -276,6 +306,48 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
     // Only on open; seek changes with the episode and must not reset playback mid-read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  useEffect(() => {
+    if (open) RETAKE_STORE.set(storeKey, { marks, take });
+  }, [open, storeKey, marks, take]);
+
+  // All 3 pre-flight checks done: fold the bar away (it can be re-opened).
+  useEffect(() => {
+    if (checks.every(Boolean)) setPreOpen(false);
+  }, [checks]);
+
+  // Mark Retake: stores the exact elapsed recording time (paused with the teleprompter, back to 00:00 on Restart).
+  const markRetake = useCallback(() => {
+    const mark = makeMark(elapsedRef.current, take);
+    setMarks((list) => [...list, mark]);
+    setLogOpen(true);
+    clearTimeout(flashTimer.current);
+    setFlash(`Retake marked at ${mmss(mark.sec)}`);
+    flashTimer.current = setTimeout(() => setFlash(''), 2200);
+  }, [take]);
+
+  const restart = () => {
+    if (marks.some((m) => m.take === take)) setTake((t) => t + 1); // a new pass: timestamps start from 00:00 again
+    seek(0);
+  };
+
+  const setNote = (id, note) => setMarks((list) => list.map((m) => (m.id === id ? { ...m, note } : m)));
+  const tagLatest = (tag) =>
+    setMarks((list) => {
+      if (!list.length) return list;
+      const last = list.reduce((a, b) => (b.take > a.take || (b.take === a.take && b.sec >= a.sec) ? b : a));
+      return list.map((m) => (m.id === last.id ? { ...m, note: m.note ? (m.note.includes(tag) ? m.note : `${m.note} / ${tag}`) : tag } : m));
+    });
+  const copyRetakes = async () => {
+    try {
+      await navigator.clipboard.writeText(formatRetakeList(episode?.title, marks));
+      setFlash('Retake list copied');
+    } catch {
+      setFlash('Could not copy. Select the list and copy it by hand.');
+    }
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(''), 2200);
+  };
 
   // Text size, SFX visibility, reading mode or a changed cut all move the layout: re-align.
   useEffect(() => {
@@ -318,6 +390,13 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
         onClose?.();
         return;
       }
+      // M = Mark Retake. Ignored while typing in a text field and with Ctrl / Cmd / Alt.
+      if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+        e.preventDefault();
+        if (!e.repeat) markRetake();
+        return;
+      }
       // Buttons and sliders handle their own Space and arrow keys.
       if (e.target.closest?.('button, input')) return;
       if (e.key === ' ') {
@@ -331,7 +410,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, timeline, seek]);
+  }, [open, onClose, timeline, seek, markRetake]);
 
   if (!open) return null;
 
@@ -365,7 +444,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
       );
     }
 
-    const cues = row.cues.filter((c) => c.kind === 'vocal' || showSfx);
+    const cues = row.cues.filter((c) => c.kind === 'vocal' || c.kind === 'register' || showSfx);
     const pills = cues.length > 0 && (
       <div className={`flex flex-wrap gap-1.5 ${row.type === 'line' ? 'mb-1' : 'mb-1.5'}`}>
         {cues.map((c, k) => (
@@ -415,8 +494,20 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
         >
           {playing ? 'Pause' : 'Play'}
         </button>
-        <button type="button" onClick={() => seek(0)} className={BUTTON}>
+        <button type="button" onClick={restart} className={BUTTON}>
           Restart
+        </button>
+        <button
+          type="button"
+          onClick={markRetake}
+          disabled={!studio.length}
+          title="Hotkey M. Stores the current recording time."
+          className="rounded-lg bg-rose-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-50"
+        >
+          Mark Retake (M)
+        </button>
+        <button type="button" onClick={() => setLogOpen((v) => !v)} aria-expanded={logOpen} className={`${BUTTON} ${logOpen ? 'border-rose-500/50 text-rose-300' : ''}`}>
+          Retake Log ({marks.length})
         </button>
 
         <div role="group" aria-label="Reading mode" className="flex overflow-hidden rounded-lg border border-[#27272a]">
@@ -458,12 +549,37 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
         </button>
       </div>
 
+      {/* Pre-record audio checklist */}
+      <div className="border-b border-[#27272a] bg-[#0d0d10] px-4 py-2" role="group" aria-label="Pre-record audio checklist">
+        {preOpen ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Pre-flight</span>
+            {PREFLIGHT.map((label, i) => (
+              <label key={label} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-[13px] transition-colors ${checks[i] ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] text-zinc-300 hover:border-zinc-600'}`}>
+                <input type="checkbox" checked={checks[i]} onChange={() => setChecks((c) => c.map((v, k) => (k === i ? !v : v)))} className="accent-emerald-500" />
+                {label}
+              </label>
+            ))}
+            <button type="button" onClick={() => setPreOpen(false)} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+              Collapse
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setPreOpen(true)} aria-expanded="false" className="flex items-center gap-2 text-[13px] text-zinc-400 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            <span className={checks.every(Boolean) ? 'text-emerald-400' : 'text-amber-400'}>{checks.filter(Boolean).length}/3</span>
+            Pre-flight checklist {checks.every(Boolean) ? 'done' : 'collapsed'}
+            <span className="text-zinc-600">(show)</span>
+          </button>
+        )}
+      </div>
+
       {/* Progress */}
       <div className="h-1 bg-[#27272a]" aria-hidden="true">
         <div className="h-full bg-amber-500" style={{ width: total ? `${(elapsed / total) * 100}%` : '0%' }} />
       </div>
 
       {/* Reading area. The wrapper mirrors the view for glass prompters; scroll math stays unflipped. */}
+      <div className="flex min-h-0 flex-1">
       <div className="relative min-h-0 flex-1" style={{ transform: mirror ? 'scaleX(-1)' : undefined }}>
         <div ref={scroller} onScroll={updateSpotlight} className="relative h-full overflow-y-auto px-6">
           {!studio.length ? (
@@ -490,6 +606,51 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
             </div>
           )}
         </div>
+      </div>
+
+      {logOpen && (
+        <aside className="flex w-80 shrink-0 flex-col border-l border-[#27272a] bg-[#121215]" aria-label="Retake log">
+          <div className="flex items-center gap-2 border-b border-[#27272a] px-3 py-2.5">
+            <h3 className="text-sm font-semibold text-zinc-100">Retake Log</h3>
+            <span className="text-xs text-zinc-500">Take {take}</span>
+            <button type="button" onClick={() => setLogOpen(false)} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+              Close
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 border-b border-[#27272a] px-3 py-2" role="group" aria-label="Tag the latest retake">
+            {RETAKE_TAGS.map((t) => (
+              <button key={t} type="button" onClick={() => tagLatest(t)} disabled={!marks.length} className="rounded-full border border-[#27272a] px-2.5 py-0.5 text-xs text-zinc-300 hover:border-rose-500/50 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:opacity-40">
+                {t}
+              </button>
+            ))}
+          </div>
+          <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
+            {!marks.length && <li className="text-[13px] text-zinc-500">No marks yet. Press M or click Mark Retake whenever you slip. Then tag it with a chip above.</li>}
+            {sortMarks(marks).map((m) => (
+              <li key={m.id} className="flex items-center gap-2 rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5">
+                <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-rose-300">{mmss(m.sec)}</span>
+                {marks.some((x) => x.take !== m.take) && <span className="shrink-0 rounded border border-zinc-700 px-1 text-[11px] text-zinc-500">T{m.take}</span>}
+                <input value={m.note} onChange={(e) => setNote(m.id, e.target.value)} placeholder="Note (optional)" aria-label={`Note for ${mmss(m.sec)}`} className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-zinc-200 placeholder:text-zinc-600 focus:border-amber-500/50 focus:outline-none" />
+                <button type="button" onClick={() => setMarks((l) => l.filter((x) => x.id !== m.id))} aria-label={`Delete mark ${mmss(m.sec)}`} className="shrink-0 rounded px-1.5 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-2 border-t border-[#27272a] p-3">
+            <button type="button" onClick={copyRetakes} disabled={!marks.length} className="w-full rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50">
+              Copy Retake List
+            </button>
+            <button type="button" onClick={() => { if (marks.length && window.confirm('Clear every retake mark?')) { setMarks([]); setTake(1); } }} disabled={!marks.length} className={`${BUTTON} w-full`}>
+              Clear all
+            </button>
+          </div>
+        </aside>
+      )}
+      </div>
+
+      <div role="status" aria-live="polite" className={`pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full border border-rose-500/40 bg-[#121215] px-4 py-1.5 text-sm text-rose-200 shadow-xl transition-opacity ${flash ? 'opacity-100' : 'opacity-0'}`}>
+        {flash}
       </div>
     </div>
   );

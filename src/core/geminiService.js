@@ -34,6 +34,7 @@ import { DIO_ACCESSORY_PROMPT, enforceDioPrompts } from './dioCanon.js';
 import { seriesPromptBlock } from './seriesContext.js';
 import { buildReviewPrompt, normalizeReviewJson } from './reviewEngine.js';
 import { buildPolishPrompt, parsePolishJson } from './phasePolish.js';
+import { buildShortPrompt, normalizeShortJson } from './shortForm.js';
 import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeReleaseJson } from './releaseText.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -1348,6 +1349,18 @@ export async function generateReleaseText(input, options = {}) {
   const prompt = buildReleasePrompt({ ...input, loreText: buildLorePromptContext() });
   const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.6, onStatus: options.onStatus });
   return { ...normalizeReleaseJson(g.json, input.script), ...meta(g) };
+}
+
+/**
+ * v1.6.0 TikTok & IG Studio. input: { mode, register, topic, comment, tone, soundStyle, cliffhanger, promote, episodeTitle }.
+ * ONE request through the same 5-RPM pacer, key rotation and model chain (no flash-lite).
+ * Returns { hook, body, caption, hashtags, pinned, mode, modelUsed, fellBack }.
+ */
+export async function generateShortForm(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const prompt = buildShortPrompt({ ...input, loreText: buildLorePromptContext() });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.85, onStatus: options.onStatus });
+  return { ...normalizeShortJson(g.json, { mode: input.mode }), ...meta(g) };
 }
 
 /** input: { comment, viewerName?, title? }. Returns { reply (100% lowercase), modelUsed, fellBack }. */

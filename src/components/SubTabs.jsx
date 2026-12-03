@@ -1,4 +1,4 @@
-// Underline sub-tab bar for Dashboard (Analytics / Lore / Series) and Episode Studio (Script / Packaging / Review).
+// Underline sub-tab bar for Dashboard (Analytics / Lore / Series / Idea Vault) and Episode Studio (Script / Packaging / Review / TikTok & IG Studio).
 // Props: tabs [{id,label}], value, onChange(id), label (aria), right (optional node)
 
 export default function SubTabs({ tabs, value, onChange, label, right }) {
@@ -17,6 +17,7 @@ export default function SubTabs({ tabs, value, onChange, label, right }) {
             }`}
           >
             {t.label}
+            {t.count > 0 && <span className="ml-1.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs tabular-nums text-amber-300">{t.count}</span>}
           </button>
         ))}
       </div>
@@ -29,10 +30,12 @@ export const DASHBOARD_TABS = Object.freeze([
   { id: 'analytics', label: 'Analytics' },
   { id: 'lore', label: 'Lore' },
   { id: 'series', label: 'Series' },
+  { id: 'ideas', label: 'Idea Vault' },
 ]);
 
 export const STUDIO_TABS = Object.freeze([
   { id: 'script', label: '5-Act Script & Pacing' },
   { id: 'packaging', label: 'Packaging & SEO' },
   { id: 'review', label: 'Episode Review' },
+  { id: 'short', label: 'TikTok & IG Studio' },
 ]);

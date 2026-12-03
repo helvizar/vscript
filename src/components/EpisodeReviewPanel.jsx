@@ -53,7 +53,7 @@ function ListBlock({ title, items }) {
 }
 
 // Live YouTube comments: shown the moment a video is connected. No AI call needed.
-function LiveComments({ youtube }) {
+function LiveComments({ youtube, vault, videoTitle, episodeId }) {
   const list = youtube.topComments || [];
   if (!youtube.videoId) return <p className="text-zinc-500">Connect a published video above to see its top viewer comments here.</p>;
   return (
@@ -69,8 +69,22 @@ function LiveComments({ youtube }) {
         <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1" aria-label="Top YouTube comments">
           {list.map((c, i) => (
             <li key={i} className="flex gap-3 rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2">
-              <p className="min-w-0 flex-1 break-words text-zinc-200">{c.text}</p>
-              <span className="shrink-0 self-start rounded-full border border-[#27272a] px-2 py-0.5 text-xs tabular-nums text-zinc-400" title="Likes">♥ {c.likes}</span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-zinc-200">{c.text}</p>
+                {c.author && <p className="mt-0.5 text-xs text-zinc-500">{c.author}</p>}
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1.5 self-start">
+                <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-xs tabular-nums text-zinc-400" title="Likes">♥ {c.likes}</span>
+                {vault && (() => {
+                  const idea = { videoId: youtube.videoId, episodeId, videoTitle, text: c.text, author: c.author, likes: c.likes, commentedAt: c.publishedAt };
+                  const saved = vault.has(idea);
+                  return (
+                    <button type="button" disabled={saved} onClick={() => vault.onSave(idea)} className="rounded-md border border-[#27272a] px-2 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:text-emerald-400 disabled:opacity-80">
+                      {saved ? 'Saved ✓' : '+ Save to Idea Vault'}
+                    </button>
+                  );
+                })()}
+              </div>
             </li>
           ))}
         </ul>
@@ -161,7 +175,7 @@ const gapTone = (value, target) => (value === null ? 'unknown' : value >= target
  * Props: episode, episodes, patch(fn), notify(kind, message), seriesContext, rulesBlock, hasKey,
  *        pinned (global pinned rules or null), onPin(), onUnpin(), onOpenAnalytics()
  */
-export default function EpisodeReviewPanel({ episode, episodes, patch, notify, seriesContext = '', rulesBlock = '', hasKey, pinned, onPin, onUnpin, onOpenAnalytics }) {
+export default function EpisodeReviewPanel({ episode, episodes, patch, notify, seriesContext = '', rulesBlock = '', hasKey, pinned, onPin, onUnpin, onOpenAnalytics, vault }) {
   const [step, setStep] = useState(0); // 0 = idle
   const [live, setLive] = useState('');
   const [paste, setPaste] = useState('');
@@ -292,7 +306,7 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
         </Block>
 
         <Block n={3} title="Comment Radar" badge={r.score !== null ? <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[13px] font-semibold tabular-nums text-amber-300">{r.score}/10</span> : null}>
-          <LiveComments youtube={episode.youtube} />
+          <LiveComments youtube={episode.youtube} vault={vault} episodeId={episode.id} videoTitle={loadYouTubeCache()?.data?.videos?.find((v) => v.id === episode.youtube.videoId)?.title || episode.title} />
           {!reviewed && <p className="text-zinc-600">Run Review Episode to add the thematic summary, favorite moments, requests, audio feedback and an honest score on top of the live comments.</p>}
           <AiText text={r.packagingNote} />
           <ListBlock title="Favorite listener moments" items={r.favoriteMoments} />

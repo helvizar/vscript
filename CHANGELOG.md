@@ -3,6 +3,23 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-04
+
+**TikTok & IG Studio, Retake Marker, Vocal Register Cues, Auto-Chapters, Idea Vault, Full Workspace Backup**
+
+### Added
+- **Episode Studio > `TikTok & IG Studio`** (60/40, fourth sub-tab). Works without a 5-Act script. Modes: `Mini POV & Banter Receh` (15-30s), `Skit Balas Komentar`, `Hook Pendamping Sound Trend` (15-20s), `Teaser Cliffhanger YouTube` (45-60s, 115-130 words, never uses Act 5). Each mode has AI (`generateShortForm`, same 5-RPM pacer, key rotation, no `flash-lite`), `Local Template (0 Quota)` and `Manual AI Bridge (0 Quota)`. Optional `Pull Cliffhanger from Active Episode` (Act 1 or Act 4). 4-part Output Card: 3-second hook, script body, caption + hashtags, pinned comment. Right column: live 9:16 preview, 15s-60s duration meter, `Send to Recording Studio`. Output is cleaned: no em-dashes, no stiff `tidak`, no banned poetic words; checks flag singing and ear jewelry.
+- **Recording Studio**: pre-record checklist bar (collapsible, auto-collapses when all 3 are checked); `Mark Retake (M)` button and `M` hotkey (ignored in text fields) tied to the teleprompter's elapsed time; per-mark note and quick tag chips; Retake Log with delete and `Copy Retake List` (`03:42 - Keseleo / noise motor`). `Restart` returns time to 00:00 and starts a new take number.
+- **Vocal register cues** `[DEEP]`, `[WARM]`, `[WHISPER]`, `[SOFT]`, `[LOW VOICE]` in the Quick Cue Toolbar (5-Act and TikTok & IG Studio). Colored pills in `Preview Cues` and the teleprompter. They are direction only: not counted as words and not turned into SFX rows.
+- **Auto-Chapters**: `MM:SS` start times per Act (`00:00`, `02:15`), shown in a Packaging & SEO panel with `Copy Chapters`, synced into block 4 of the description, with YouTube validity hints.
+- **`Copy for Notion`** in the Episode Studio header and Packaging & SEO: title, status, series preset, pronoun register, total words, runtime, auto-chapters, SFX/EQ sheet.
+- **Idea Vault**: `+ Save to Idea Vault` on every Comment Radar comment (duplicates blocked), `Dashboard > Idea Vault` with tags, delete and `Turn into Episode` (new Draft with an `ideaSeed` banner; the seed is sent to every AI prompt of that episode). Synced comments now keep `author` and `publishedAt`.
+- **Settings > `Workspace Backup & Restore`**: `Export Full Backup (.json)` (adds Idea Vault, discovered lore and the short-form draft; records `Last backed up`), `Import Backup (.json)` with validation, a counts preview, merge or replace, and an automatic workspace reload.
+
+### Changed
+- Chapter timestamps are always padded `MM:SS`.
+- Backup file format is `version: 4`. Older backups still import.
+
 ## [1.5.0] - 2026-12-03
 
 **Deterministic FASE = Act Parser, AI Script Doctor, Dio Vesper Ear Stud & Silver Ring Canon, Wide-Screen Workstation**

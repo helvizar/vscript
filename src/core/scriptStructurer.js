@@ -18,6 +18,7 @@ import {
 } from './schema.js';
 import { LORE_CATEGORIES, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { seriesPromptBlock } from './seriesContext.js';
+import { isVocalCue } from './cues.js';
 import { extractEditingNotes, parsePhaseHeader, preprocessScript } from './phaseParser.js';
 
 const PAUSE_RE = /^(?:pause|jeda)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|second|seconds|detik|dtk)?$/i;
@@ -622,6 +623,7 @@ export function buildProductionSheet(phases, ai = {}, notesByKey = {}) {
 
     phase.lines.forEach((line, idx) => {
       for (const g of cueGroupsOf(line.cue)) {
+        if (isVocalCue(g)) continue; // [DEEP] [WARM] [LOW VOICE] ... are direction cues, not SFX
         const cue = asSfx(g);
         const id = `${phase.key}|${normCue(cue)}`;
         if (!normCue(cue) || seen.has(id)) continue;
