@@ -24,7 +24,7 @@ function NumberField({ id, label, suffix, max, value, resetKey, onCommit }) {
   };
   return (
     <div>
-      <label htmlFor={id} className="text-xs font-medium text-zinc-300">{label}</label>
+      <label htmlFor={id} className="text-[13px] font-medium text-zinc-300">{label}</label>
       <div className="relative mt-1">
         <input id={id} type="number" inputMode="decimal" min="0" max={max} step="any" value={text} onChange={change} placeholder="Optional" className={INPUT} />
         {suffix && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-zinc-500">{suffix}</span>}

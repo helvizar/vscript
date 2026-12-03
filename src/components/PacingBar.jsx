@@ -18,7 +18,7 @@ export default function PacingBar({ runtime, onShortCut, onFullCut }) {
     <div className={`${CARD} p-3.5`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="text-2xl font-semibold tabular-nums text-zinc-100">{formatDuration(runtime.totalSeconds)}</span>
-        <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${status.cls}`}>{status.text}</span>
+        <span className={`rounded-full border px-2 py-0.5 text-[13px] font-medium ${status.cls}`}>{status.text}</span>
         <div className="ml-auto flex gap-2">
           <button type="button" onClick={onShortCut} disabled={!runtime.expansionCount} className={BTN}>Short cut (~8 min)</button>
           <button type="button" onClick={onFullCut} disabled={!runtime.expansionCount} className={BTN}>Full cut</button>
@@ -29,7 +29,7 @@ export default function PacingBar({ runtime, onShortCut, onFullCut }) {
         <div className="absolute inset-y-0 bg-emerald-500" style={{ left: pct(runtime.coreSeconds), width: pct(runtime.enabledExpansionSeconds) }} />
         <div className="absolute inset-y-0 w-px bg-zinc-300" style={{ left: pct(600) }} />
       </div>
-      <p className="mt-1.5 text-[11px] text-zinc-500">
+      <p className="mt-1.5 text-xs text-zinc-500">
         <span className="text-amber-400">Core {formatDuration(runtime.coreSeconds)}</span> · <span className="text-emerald-400">expansions {formatDuration(runtime.enabledExpansionSeconds)}</span> ({runtime.enabledExpansionCount}/{runtime.expansionCount}) · white line = 10:00
       </p>
     </div>

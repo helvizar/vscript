@@ -4,6 +4,7 @@
 // This file must not import geminiService.js (geminiService imports this file).
 
 import { CANONICAL_DIO_PROFILE, makeId } from './schema.js';
+import { DIO_ACCESSORY_PROMPT } from './dioCanon.js';
 import { loadDiscoveredLoreRaw, saveDiscoveredLoreRaw } from './storageAdapter.js';
 
 export const LORE_CATEGORIES = Object.freeze([
@@ -43,13 +44,13 @@ export const CORE_LORE = Object.freeze([
     'core_appearance',
     'Appearance',
     'Visual kanon (2D anime-manhwa)',
-    'Rambut slicked-back pink dusty dengan akar gelap yang tumbuh, dua helai poni depan lepas, sayatan tipis di alis kanan, mata biru es, kulit mulus tanpa tahi lalat, kalung rantai perak tipis.'
+    'Rambut slicked-back pink dusty dengan akar gelap yang tumbuh, dua helai poni depan lepas, sayatan tipis di alis kanan, mata biru es, kulit mulus tanpa tahi lalat, kalung rantai perak tipis, dan cincin perak minimalis (minimalist silver rings).'
   ),
   core(
-    'core_no_earrings',
+    'core_ear_stud',
     'Appearance',
-    'Larangan visual',
-    'Telinga polos. DILARANG anting, tindik telinga, atau tindik wajah (no earrings, no piercings).'
+    'Tindik telinga (stud)',
+    'Telinga: Dio hanya memakai satu tindik stud titik hitam kecil minimalis di daun telinga (single tiny black dot stud piercing on the earlobe). DILARANG dangling earrings, hoop earrings, atau perhiasan telinga mencolok (flashy ear jewelry).'
   ),
   core(
     'core_pronouns',
@@ -63,8 +64,8 @@ export const CORE_LORE = Object.freeze([
 export const DIO_VISUAL_PROMPT =
   'Dio V., 25-29 year old Indonesian man, 2D anime-manhwa illustration, slicked-back dusty pink hair with dark grown-out roots, ' +
   'two loose front strands falling over the forehead, thin slit on the right eyebrow, icy-blue eyes, smooth skin with no moles, ' +
-  'bare ears, thin silver chain necklace, no earrings, no piercings.\n' +
-  `Negative prompt: ${CANONICAL_DIO_PROFILE.negativeImagePrompt}, no earrings, no piercings, no facial piercings`;
+  `${DIO_ACCESSORY_PROMPT}.\n` +
+  `Negative prompt: ${CANONICAL_DIO_PROFILE.negativeImagePrompt}`;
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const nowIso = () => new Date().toISOString();

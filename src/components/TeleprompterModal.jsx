@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDuration, isInCut } from '../core/retentionEngine.js';
+import { countSpokenWords, countSplitActs } from '../core/schema.js';
+import { isTitleLine, parsePhaseHeader } from '../core/phaseParser.js';
 
 // Recording Studio. Dark Audio Workstation tokens: canvas #09090b, cards #121215, borders #27272a.
 // (File name kept as TeleprompterModal.jsx so existing imports keep working.)
@@ -81,6 +83,7 @@ function classifyCue(inner) {
  *   { type: 'cues',  cues: [...] }         cues with no dialogue after them
  *   { type: 'pause', seconds }             [PAUSE 1s] style breathing pause
  *   { type: 'gap' }                        blank line
+ *   { type: 'header', text }               script title / FASE n header: NOT spoken, not counted
  */
 export function buildStudioRows(text) {
   const rows = [];
@@ -90,6 +93,12 @@ export function buildStudioRows(text) {
     if (!line.trim()) {
       if (hadNote) continue; // the line held only a removed note
       if (rows.length && rows[rows.length - 1].type !== 'gap') rows.push({ type: 'gap' });
+      continue;
+    }
+
+    // Structural headers (script title, FASE/ACT/BABAK n) are never read aloud: they become dimmed dividers.
+    if (parsePhaseHeader(line) || (!rows.length && isTitleLine(line))) {
+      rows.push({ type: 'header', text: line.trim().replace(/^[#>*_\-–—=\s]+|[*_=\s]+$/g, '') });
       continue;
     }
 
@@ -161,7 +170,7 @@ function CuePill({ cue, hex }) {
  * Auto-scroll follows each block's duration (from its vocal register WPM) plus its [PAUSE] time.
  * Keys: Space play or pause, Left or Right previous or next block, Esc close.
  */
-export default function TeleprompterModal({ open, onClose, episode }) {
+export default function TeleprompterModal({ open, onClose, episode, onMergeLegacy }) {
   const blocks = useMemo(() => (episode ? episode.blocks.filter(isInCut) : []), [episode]);
 
   const studio = useMemo(
@@ -169,7 +178,11 @@ export default function TeleprompterModal({ open, onClose, episode }) {
       blocks.map((block) => {
         const rows = buildStudioRows(block.text);
         const pause = rows.filter((r) => r.type === 'pause').reduce((s, r) => s + r.seconds, 0);
-        return { block, rows, pause };
+        // Headers were counted by the block's word count; take their time out so they never add runtime.
+        const headerWords = rows.filter((r) => r.type === 'header').reduce((n, r) => n + countSpokenWords(r.text), 0);
+        const seconds = Math.max(0, block.seconds - (block.wpm ? (headerWords / block.wpm) * 60 : 0));
+        const words = Math.max(0, block.words - headerWords);
+        return { block, rows, pause, seconds, words };
       }),
     [blocks]
   );
@@ -177,12 +190,14 @@ export default function TeleprompterModal({ open, onClose, episode }) {
   // Recording time: speaking time from WPM, plus the pauses written into the script.
   const timeline = useMemo(() => {
     let t = 0;
-    return studio.map(({ block, pause }) => {
+    return studio.map(({ seconds, pause }) => {
       const startSec = t;
-      t += block.seconds + pause;
+      t += seconds + pause;
       return { startSec, endSec: t };
     });
   }, [studio]);
+  const spokenWords = studio.reduce((n, x) => n + x.words, 0);
+  const legacy = episode ? countSplitActs(episode.blocks) > 0 || blocks.filter((b) => b.kind === 'core').length > 5 : false;
   const total = timeline.length ? timeline[timeline.length - 1].endSec : 0;
 
   const [playing, setPlaying] = useState(false);
@@ -326,12 +341,23 @@ export default function TeleprompterModal({ open, onClose, episode }) {
     }`;
 
   const renderRow = (row, i, hex) => {
-    if (row.type === 'gap') return <div key={i} className="h-5" aria-hidden="true" />;
+    if (row.type === 'gap') return <div key={i} className="h-1.5" aria-hidden="true" />;
+
+    if (row.type === 'header') {
+      if (!showSfx) return null; // markers off: structural headers disappear completely
+      return (
+        <div key={i} data-row className="my-2 flex items-center gap-3 text-xs uppercase tracking-wide text-zinc-600 transition-opacity duration-200" aria-label="Not spoken">
+          <span className="h-px flex-1 bg-zinc-800" aria-hidden="true" />
+          <span className="max-w-[80%] truncate">{row.text}</span>
+          <span className="h-px flex-1 bg-zinc-800" aria-hidden="true" />
+        </div>
+      );
+    }
 
     if (row.type === 'pause') {
       const s = Number.isInteger(row.seconds) ? row.seconds : row.seconds.toFixed(1);
       return (
-        <div key={i} data-row className="my-6 flex items-center justify-center gap-3 text-sm text-zinc-500 transition-opacity duration-200">
+        <div key={i} data-row className="my-2.5 flex items-center justify-center gap-3 text-sm text-zinc-500 transition-opacity duration-200">
           <span className="h-px w-10 bg-zinc-700" aria-hidden="true" />
           <span>Breathe {s}s</span>
           <span className="h-px w-10 bg-zinc-700" aria-hidden="true" />
@@ -341,7 +367,7 @@ export default function TeleprompterModal({ open, onClose, episode }) {
 
     const cues = row.cues.filter((c) => c.kind === 'vocal' || showSfx);
     const pills = cues.length > 0 && (
-      <div className={`flex flex-wrap gap-1.5 ${row.type === 'line' ? 'mb-1.5' : 'mb-3'}`}>
+      <div className={`flex flex-wrap gap-1.5 ${row.type === 'line' ? 'mb-1' : 'mb-1.5'}`}>
         {cues.map((c, k) => (
           <CuePill key={k} cue={c} hex={hex} />
         ))}
@@ -357,7 +383,7 @@ export default function TeleprompterModal({ open, onClose, episode }) {
     }
 
     return (
-      <div key={i} data-row className="mb-4 transition-opacity duration-200">
+      <div key={i} data-row className="mb-2 transition-opacity duration-200">
         {pills}
         <p className="whitespace-pre-wrap font-medium leading-snug text-zinc-100" style={{ fontSize }}>
           <StageText text={row.text} />
@@ -374,7 +400,7 @@ export default function TeleprompterModal({ open, onClose, episode }) {
           <p className="text-xs font-medium text-amber-400">Recording Studio</p>
           <p className="truncate text-sm font-semibold text-zinc-100">{episode?.title || 'Untitled episode'}</p>
           <p className="text-xs tabular-nums text-zinc-500">
-            {formatDuration(elapsed)} of {formatDuration(total)}, block {studio.length ? index + 1 : 0} of {studio.length}
+            {formatDuration(elapsed)} of {formatDuration(total)} · {spokenWords.toLocaleString()} spoken words · block {studio.length ? index + 1 : 0} of {studio.length}
           </p>
         </div>
 
@@ -422,6 +448,11 @@ export default function TeleprompterModal({ open, onClose, episode }) {
         <button type="button" onClick={() => setMirror((m) => !m)} aria-pressed={mirror} className={`${BUTTON} ${mirror ? 'border-emerald-500/50 text-emerald-400' : ''}`}>
           Mirror
         </button>
+        {legacy && onMergeLegacy && (
+          <button type="button" onClick={onMergeLegacy} title="Fold all legacy blocks into the 5 Act cards. No dialogue is lost." className={`${BUTTON} border-amber-500/50 text-amber-300`}>
+            Merge Legacy Blocks
+          </button>
+        )}
         <button type="button" onClick={onClose} className={BUTTON}>
           Close
         </button>
@@ -446,9 +477,9 @@ export default function TeleprompterModal({ open, onClose, episode }) {
                     blockEls.current[i] = el;
                   }}
                   onClick={() => seek(timeline[i].startSec)}
-                  className="mb-14 cursor-pointer"
+                  className="mb-7 cursor-pointer"
                 >
-                  <p data-row className="mb-3 flex flex-wrap items-center gap-2 text-sm transition-opacity duration-200" style={{ color: b.hex }}>
+                  <p data-row className="mb-1.5 flex flex-wrap items-center gap-2 text-sm transition-opacity duration-200" style={{ color: b.hex }}>
                     <span className="font-semibold">{b.register}</span>
                     <span className="text-zinc-500">{b.wpm} WPM</span>
                     {b.kind === 'expansion' && <span className="rounded-full border border-emerald-500/30 px-2 py-0.5 text-xs text-emerald-400">{b.expansionCategory}</span>}

@@ -10,7 +10,9 @@ import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import TopBar from './components/TopBar.jsx';
 import './App.css';
-import { SHORT_CUT_TARGET_SECONDS, createEpisode, normalizeBlock, pauseFromText, unifyActBlocks } from './core/schema.js';
+import { SHORT_CUT_TARGET_SECONDS, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
+import { mergeLegacyBlocks } from './core/legacyMerge.js';
+import { buildEpisodeExport, downloadText, exportFileName } from './core/episodeExport.js';
 import { applyCut, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
 import { analyzeReferenceImageAndGenerateThumbnailPackets, architectScript, generateExpansionModules, insertExpansions, MODEL_CHAIN, polishPhaseText, structureFullScript } from './core/geminiService.js';
 import { buildPolishPrompt } from './core/phasePolish.js';
@@ -18,14 +20,14 @@ import { buildReviewRulesBlock, ACT_LABELS } from './core/reviewEngine.js';
 import { buildPinnedRulesBlock, makePinned } from './core/pinnedRules.js';
 import { buildLorePromptContext, addDiscoveredLore } from './core/loreStore.js';
 import { actTitleOf, applySeo, withBlocks } from './core/episodeHelpers.js';
-import { applyPhasesToEpisode, applyProductionToEpisode, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, withPhaseTitles } from './core/scriptStructurer.js';
+import { applyPhasesToEpisode, applyProductionToEpisode, buildProductionSheet, mergeProductionSheet, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
 import { applySopToEpisode } from './core/sopParser.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
 import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadLoreRules, loadPinnedRules, loadSettings, parseApiKeys, saveEpisodes, savePinnedRules } from './core/storageAdapter.js';
 
-// VScript v1.4.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
+// VScript v1.5.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
 // Layout: top bar (Dashboard | Episode Studio). Dashboard is global; Episode Studio is per episode.
 // This file owns state and AI calls. Every screen lives in src/components.
 
@@ -288,16 +290,56 @@ export default function App() {
     setUndoPolish(null);
   };
 
+  // Merge Legacy Blocks: dozens of one-line blocks -> 5 Act cards. Headers, notes and the title leave the dialogue.
   const mergeLegacy = () => {
-    patch((e) => withBlocks(e, unifyActBlocks(e.blocks, e.phases)));
-    notify('ok', 'Merged into one card per phase. Text and pauses kept.');
+    const r = mergeLegacyBlocks(episode.blocks, episode.phases);
+    patch((e) => {
+      let next = withBlocks(e, r.blocks);
+      next = { ...next, phaseHeaders: normalizePhaseHeaders({ ...next.phaseHeaders, ...r.headers }), structuredAt: new Date().toISOString() };
+      if (r.title && (!e.title.trim() || e.title.trim() === 'Untitled episode')) next = { ...next, title: r.title };
+      const sheet = normalizeProductionSheet(next.productionSheet);
+      for (const [key, list] of Object.entries(r.notes)) {
+        const eq = list.join(' · ');
+        sheet.phases = sheet.phases.some((p) => p.key === key)
+          ? sheet.phases.map((p) => (p.key === key ? { ...p, eq, edited: true } : p))
+          : [...sheet.phases, { key, eq, ambience: '', edited: true }];
+      }
+      return { ...next, productionSheet: sheet };
+    });
+    notify('ok', `Merged ${r.before} blocks into ${r.after} Act cards. Every spoken line kept.`);
+  };
+
+  const exportEpisode = (format) => {
+    downloadText(exportFileName(episode, format), buildEpisodeExport(episode, format), format === 'md' ? 'text/markdown' : 'text/plain');
+    notify('ok', `Exported ${exportFileName(episode, format)}.`);
   };
 
   // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
   const applyStructured = (r, raw) => {
+    const now = new Date().toISOString();
     patchEpisode(episode.id, (e) => {
       const next = applyPhasesToEpisode(e, r.phases, raw);
-      return applyProductionToEpisode(withBlocks(next, next.blocks), r.production);
+      let ep = applyProductionToEpisode(withBlocks(next, next.blocks), r.production);
+      ep = { ...ep, phaseHeaders: normalizePhaseHeaders(r.headers), structuredAt: now };
+      if (r.title && (!e.title.trim() || e.title.trim() === 'Untitled episode')) ep = { ...ep, title: r.title };
+      if (r.polish && r.rawPhases) {
+        // Snapshot of the raw 5-phase split + its production sheet, for "Revert to Raw Script".
+        const rawSheet = buildProductionSheet(r.rawPhases, {}, r.notes || {});
+        ep = {
+          ...ep,
+          polish: normalizePolish({
+            applied: r.polish.applied,
+            polishedAt: now,
+            modelUsed: r.polish.modelUsed || r.modelUsed || '',
+            log: [...r.polish.log, ...r.polish.warnings],
+            stats: r.polish.stats,
+            snapshot: { phases: r.rawPhases, productionSheet: { ...rawSheet, source: 'local' }, sfxKeywords: rawSheet.keywords },
+          }),
+        };
+      } else {
+        ep = { ...ep, polish: normalizePolish({}) };
+      }
+      return ep;
     });
     setOpenIds(new Set());
     if (r.lore.length) {
@@ -311,6 +353,8 @@ export default function App() {
       issues: r.issues,
       coverage: 1,
       shortened: false,
+      locked: r.locked,
+      polish: r.polish || null,
       offline: r.offline,
       manual: r.manual,
       error: r.error,
@@ -329,7 +373,7 @@ export default function App() {
     if (episode.blocks.length && !window.confirm('AI Auto Structure mengganti script 5 phase episode ini. Lanjut?')) return;
     setStructuring(true);
     setQuotaHint(false);
-    setBusyText('Menyusun 5 phase…');
+    setBusyText('Mengunci 5 phase & AI Script Doctor…');
     const status = (s) => {
       onStatus(s);
       onStatusChange?.(s.message);
@@ -339,11 +383,12 @@ export default function App() {
       applyStructured(r, raw);
       if (r.error && /quota|429|503|busy|cooling|server/i.test(r.error)) setQuotaHint(true);
       const blocking = r.issues.filter((i) => i.severity === 'error').length;
+      const lockNote = r.locked ? 'FASE = Act terkunci 1:1. ' : '';
       notify(
-        r.offline || blocking ? 'warn' : 'ok',
-        r.offline
-          ? `Dibagi lokal ke 5 phase: ${r.error ? `Gemini gagal (${r.error})` : 'tidak ada Gemini key'}.`
-          : `Script tersusun di 5 phase.${r.lore.length ? ` ${r.lore.length} lore baru.` : ''}${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
+        r.offline || blocking || !r.polish ? 'warn' : 'ok',
+        r.polish
+          ? `${lockNote}AI Script Doctor selesai: ${r.polish.polishedCount}/5 phase dipolish.${r.lore.length ? ` ${r.lore.length} lore baru.` : ''}${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
+          : `${lockNote}Dibagi ke 5 phase tanpa polish: ${r.error ? `Gemini gagal (${r.error})` : 'tidak ada Gemini key'}.`
       );
     } catch (e) {
       notify('error', e.message);
@@ -351,6 +396,32 @@ export default function App() {
       setStructuring(false);
       setBusyText('');
     }
+  };
+
+  // Quick Split (0 Quota): FASE/ACT headers locked 1:1 locally, or the proportional local split. No AI call.
+  const runQuickSplit = () => {
+    const raw = scriptText.trim();
+    if (!raw) return;
+    if (episode.blocks.length && !window.confirm('Quick Split mengganti script 5 phase episode ini. Lanjut?')) return;
+    try {
+      const r = structureLocally(raw, { pronounRegister: episode.pronounRegister });
+      applyStructured(r, raw);
+      notify('ok', `${r.locked ? 'FASE = Act terkunci 1:1. ' : ''}Quick Split selesai. 0 quota dipakai.`);
+    } catch (e) {
+      notify('error', e.message);
+    }
+  };
+
+  const revertPolish = () => {
+    const snap = episode.polish.snapshot;
+    if (!snap) return;
+    patch((e) => {
+      const next = applyPhasesToEpisode(e, snap.phases, e.rawScript);
+      let ep = withBlocks(next, next.blocks);
+      ep = { ...ep, productionSheet: mergeProductionSheet(e.productionSheet, snap.productionSheet), structuredAt: new Date().toISOString() };
+      return { ...ep, polish: { ...e.polish, applied: false, revertedAt: new Date().toISOString() } };
+    });
+    notify('ok', 'Reverted to the raw 5-phase split.');
   };
 
   // Manual AI Bridge: JSON text from a free web chat -> the same pipeline. Throws readable errors for the bridge panel.
@@ -436,7 +507,7 @@ export default function App() {
     <div className="min-h-screen bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.25rem' }}>
       <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={() => setIntegrationsOpen(true)} />
 
-      <main className="mx-auto max-w-[1440px] space-y-3.5 px-5 py-4">
+      <main className="mx-auto w-[96%] max-w-[1760px] space-y-3.5 py-4">
         {mode === 'dashboard' ? (
           <DashboardView
             tab={dashTab}
@@ -462,6 +533,7 @@ export default function App() {
               showRecording={onScriptTab}
               recordingDisabled={!episode.blocks.length}
               onRecording={() => setStudioOpen(true)}
+              onExport={exportEpisode}
             />
             <SubTabs tabs={STUDIO_TABS} value={studioTab} onChange={setStudioTab} label="Episode Studio sections" />
 
@@ -481,6 +553,7 @@ export default function App() {
                     onTextChange: setScriptText,
                     onPasteText: handlePasteText,
                     onAutoStructure: runAutoStructure,
+                    onQuickSplit: runQuickSplit,
                     onClear: clearScript,
                     busy: structuring,
                     busyText,
@@ -505,6 +578,7 @@ export default function App() {
                     onPolish: polishPhase,
                     onCopyPrompt: copyPolishPrompt,
                     onMergeLegacy: mergeLegacy,
+                    onRevertPolish: revertPolish,
                   }}
                 />
               )}
@@ -546,11 +620,11 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-[1440px] px-5 pb-6 pt-2 text-xs text-zinc-600">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
+      <footer className="mx-auto w-[96%] max-w-[1760px] pb-6 pt-2 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
 
       <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} />
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
-      <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} />
+      <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />
 
       {toast && (
         <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>

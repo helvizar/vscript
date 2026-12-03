@@ -18,6 +18,7 @@ import {
 } from './schema.js';
 import { LORE_CATEGORIES, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { seriesPromptBlock } from './seriesContext.js';
+import { extractEditingNotes, parsePhaseHeader, preprocessScript } from './phaseParser.js';
 
 const PAUSE_RE = /^(?:pause|jeda)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|second|seconds|detik|dtk)?$/i;
 const SFX_RE = /^sfx\s*:\s*(.+)$/i;
@@ -102,21 +103,20 @@ const headingKey = (line) => {
   return 'klimaks';
 };
 
-/** Raw text -> flat lines [{ register, cue, pauseSeconds, dialog, phaseKey|null }] with tags applied. */
-export function parseRawLines(raw) {
-  const lines = [];
-  let register = 'SOFT';
-  let pendingSfx = [];
-  let phaseKey = null;
-  let pendingPause = 0;
-  let registerTagged = false; // true once the script itself set a register
+const freshParseState = () => ({ register: 'SOFT', registerTagged: false, pendingSfx: [], pendingPause: 0, phaseKey: null });
 
+/**
+ * Parses one text into `out` (flat lines) and keeps `state` between calls, so a cue or register set at the end of one
+ * phase section carries into the next. forcedKey locks every line to one phase and switches heading detection off
+ * (a spoken word such as "Klimaks" then stays dialogue).
+ */
+function parseInto(out, raw, state, { forcedKey = null, detectHeadings = true } = {}) {
   for (const srcLine of String(raw || '').replace(/\r\n/g, '\n').split('\n')) {
     const trimmed = srcLine.trim();
     if (!trimmed) continue;
-    const hk = headingKey(trimmed);
+    const hk = detectHeadings ? headingKey(trimmed) : null;
     if (hk) {
-      phaseKey = hk;
+      state.phaseKey = hk;
       continue;
     }
     // Process tags and text in order so a [PAUSE] after dialogue lands on that dialogue.
@@ -125,24 +125,36 @@ export function parseRawLines(raw) {
       if (token.startsWith('[')) {
         const t = extractTags(token);
         if (t.register) {
-          register = t.register;
-          registerTagged = true;
+          state.register = t.register;
+          state.registerTagged = true;
         }
-        if (t.sfx.length || t.other.length) pendingSfx.push(...t.sfx, ...t.other);
+        if (t.sfx.length || t.other.length) state.pendingSfx.push(...t.sfx, ...t.other);
         if (t.pause) {
-          if (lines.length) lines[lines.length - 1].pauseSeconds += t.pause;
-          else pendingPause += t.pause;
+          if (out.length) out[out.length - 1].pauseSeconds += t.pause;
+          else state.pendingPause += t.pause;
         }
         continue;
       }
       for (const dialog of splitSentences(token)) {
-        lines.push({ register, cue: buildCue(pendingSfx), pauseSeconds: pendingPause, dialog, phaseKey, tagged: registerTagged });
-        pendingSfx = [];
-        pendingPause = 0;
+        out.push({
+          register: state.register,
+          cue: buildCue(state.pendingSfx),
+          pauseSeconds: state.pendingPause,
+          dialog,
+          phaseKey: forcedKey || state.phaseKey,
+          tagged: state.registerTagged,
+        });
+        state.pendingSfx = [];
+        state.pendingPause = 0;
       }
     }
   }
-  return lines;
+  return out;
+}
+
+/** Raw text -> flat lines [{ register, cue, pauseSeconds, dialog, phaseKey|null }] with tags applied. */
+export function parseRawLines(raw) {
+  return parseInto([], raw, freshParseState());
 }
 
 /** Offline structure: explicit phase headings if the text has them, else proportional by spoken words. */
@@ -231,7 +243,8 @@ const BANNED_RE = new RegExp(
   'gi'
 );
 const STIFF_RE = /\btidak\b/gi;
-const EAR_RE = /\b(anting\w*|tindik\w*|piercings?|earrings?|ear\s*studs?|ear\s*cuffs?)\b/gi;
+// v1.5.0: Dio wears ONE tiny black dot stud, so "tindik" / "stud" are fine. Dangling, hoop and flashy ear jewelry are not.
+const EAR_RE = /\b(dangling\s*earrings?|hoop\s*earrings?|hoops?|flashy\s*ear\s*jewelry|ear\s*cuffs?|anting\s*(?:gantung|hoop|besar|panjang|mencolok)|anting-anting|giwang\s*besar)\b/gi;
 const MOLE_RE = /\b(tahi\s*lalat|moles?|beauty\s*marks?)\b/gi;
 const SING_RE = /\b(?:me|ber)?nyanyi\w*|\b(?:sing|sings|singing)\b|\bdendang\w*|\bmenyenandung\w*/gi;
 const SING_REFUSE = /(ga|gak|nggak|ngga|enggak|tidak|nggak)\s+(mau|bisa|pernah|akan|bakal|boleh|jago)|nolak|menolak|pantang|ogah|malu/i;
@@ -257,7 +270,7 @@ export function checkScriptCompliance(phases, { pronounRegister = 'aku - kamu' }
         for (const m of dialog.matchAll(STIFF_RE)) push('info', 'stiff', phase, ln, m[0], `"${m[0]}" terdengar kaku. Pakai "ga" atau "ngga".`);
       }
       for (const m of dialog.matchAll(BANNED_RE)) push('warn', 'banned', phase, ln, m[0], `"${m[0]}" kata puitis/alay yang dilarang. Ganti dengan kata sehari-hari.`);
-      for (const m of all.matchAll(EAR_RE)) push('error', 'canon', phase, ln, m[0], `Canon: Dio tidak punya anting atau tindik ("${m[0]}").`);
+      for (const m of all.matchAll(EAR_RE)) push('error', 'canon', phase, ln, m[0], `Canon: Dio hanya pakai satu tindik stud titik hitam kecil. Tanpa dangling/hoop earrings ("${m[0]}").`);
       for (const m of all.matchAll(MOLE_RE)) push('error', 'canon', phase, ln, m[0], `Canon: kulit Dio mulus tanpa tahi lalat ("${m[0]}").`);
       const sing = [...all.matchAll(SING_RE)];
       if (sing.length) {
@@ -274,6 +287,28 @@ export function checkScriptCompliance(phases, { pronounRegister = 'aku - kamu' }
     });
   }
   return out;
+}
+
+/**
+ * Splits a text into [{ text, kind: null | 'stiff' | 'banned' }] so the UI can highlight stiff "tidak" (amber) and
+ * banned poetic words (rose) inside Preview Cues. formal = pronoun register saya/anda (then "tidak" is allowed).
+ */
+export function flagSegments(text, { formal = false } = {}) {
+  const src = String(text || '');
+  const hits = [];
+  if (!formal) for (const m of src.matchAll(STIFF_RE)) hits.push({ start: m.index, end: m.index + m[0].length, kind: 'stiff' });
+  for (const m of src.matchAll(BANNED_RE)) hits.push({ start: m.index, end: m.index + m[0].length, kind: 'banned' });
+  hits.sort((a, b) => a.start - b.start);
+  const out = [];
+  let cursor = 0;
+  for (const h of hits) {
+    if (h.start < cursor) continue;
+    if (h.start > cursor) out.push({ text: src.slice(cursor, h.start), kind: null });
+    out.push({ text: src.slice(h.start, h.end), kind: h.kind });
+    cursor = h.end;
+  }
+  if (cursor < src.length) out.push({ text: src.slice(cursor), kind: null });
+  return out.length ? out : [{ text: src, kind: null }];
 }
 
 // ---------------------------------------------------------------------------
@@ -314,12 +349,44 @@ export const withPhaseTitles = (structured) =>
 
 export const lineLabel = (n) => `L${String(n).padStart(3, '0')}`;
 
-/** Raw script -> { lines: [{ n, ...parsedLine }], text: "[L001] ...", count }. Tags are applied locally, never sent. */
+/**
+ * Raw script -> { lines: [{ n, ...parsedLine }], text: "[L001] ...", count, locked, title, headers, notes }.
+ * The title header, the FASE/ACT/BABAK header lines and the (Catatan Editing: ...) notes are removed from the lines.
+ *   locked   true when the script has explicit phase headers: every line carries its phaseKey and nothing may move it.
+ *   title    cleaned title from line 1 ('' when there is none)
+ *   headers  { phaseKey: { label, time, raw } }
+ *   notes    [{ key|null, text, wordsBefore }]  key is set when locked; otherwise wordsBefore places the note
+ * Tags are applied locally, never sent to the AI.
+ */
 export function numberScript(raw) {
-  const lines = parseRawLines(raw)
-    .filter((l) => l.dialog)
-    .map((l, i) => ({ ...l, n: i + 1 }));
-  return { lines, count: lines.length, text: lines.map((l) => `[${lineLabel(l.n)}] ${l.dialog}`).join('\n') };
+  const pre = preprocessScript(raw);
+  const state = freshParseState();
+  const all = [];
+  const notes = [];
+  for (const seg of pre.segments) {
+    const before = all.length;
+    parseInto(all, seg.text, state, { forcedKey: pre.locked ? seg.key || 'open_loop' : null, detectHeadings: !pre.locked });
+    const spokenBefore = all.slice(0, before).reduce((n, l) => n + countSpokenWords(l.dialog), 0);
+    for (const n of seg.notes) notes.push({ key: pre.locked ? seg.key || 'open_loop' : null, text: n.text, wordsBefore: spokenBefore + n.wordsBefore });
+  }
+  const lines = all.filter((l) => l.dialog).map((l, i) => ({ ...l, n: i + 1 }));
+  return {
+    lines,
+    count: lines.length,
+    text: lines.map((l) => `[${lineLabel(l.n)}] ${l.dialog}`).join('\n'),
+    locked: pre.locked,
+    title: pre.title,
+    headers: pre.headers,
+    notes,
+  };
+}
+
+/** [{ key, from, to }] line ranges of a locked script, in phase order. Empty phases are left out. */
+export function lockedRanges(numbered) {
+  return PHASE_DEFINITIONS.map((d) => {
+    const mine = numbered.lines.filter((l) => l.phaseKey === d.key);
+    return mine.length ? { key: d.key, from: mine[0].n, to: mine[mine.length - 1].n } : null;
+  }).filter(Boolean);
 }
 
 const REGISTER_HELP = 'WHISPER (105 WPM) | SOFT (125 WPM) | NORMAL (145 WPM) | INTENSE (160 WPM)';
@@ -343,19 +410,25 @@ export const COMPACT_SCHEMA = `Return ONE JSON object and nothing else (no markd
  * The single prompt used by BOTH the direct Gemini call and the Manual AI Bridge "Copy AI Prompt" button.
  * includeSystem adds the role line a web chat needs (the API call sends it as systemInstruction instead).
  */
+const lockedBlock = (numbered) => {
+  if (!numbered.locked) return '';
+  const r = lockedRanges(numbered).map((x) => `${x.key} L${String(x.from).padStart(3, '0')}-L${String(x.to).padStart(3, '0')}`).join(', ');
+  return `\n  PHASES ARE LOCKED by the FASE/ACT headers of the source script. Return exactly these ranges and do not move a line: ${r}.`;
+};
+
 export function buildCompactPrompt({ numbered, loreContext = '', seriesContext = '', includeSystem = false }) {
   return `${includeSystem ? 'You are the script architect inside VScript, a studio for voice-acted Indonesian M4F ASMR roleplay (character: Dio Vesper). Reply with ONLY valid JSON.\n\n' : ''}Analyse this numbered Indonesian script (${numbered.count} lines, L001 to ${lineLabel(numbered.count)}). Do NOT rewrite, translate, summarise or return any script text. Refer to lines ONLY by number.
 
 ${COMPACT_SCHEMA}
 
 RULES
-- phases: all 5, in this order, contiguous, covering L001 to ${lineLabel(numbered.count)} with no gap or overlap (startLine of a phase = endLine of the previous + 1).
+- phases: all 5, in this order, contiguous, covering L001 to ${lineLabel(numbered.count)} with no gap or overlap (startLine of a phase = endLine of the previous + 1). Split only at a natural scene or mood transition, never in the middle of a spoken turn or sentence.${lockedBlock(numbered)}
   open_loop = the first ~10 seconds of speech (about 20-30 words, an unfinished promise or tension). immersion = setup and sensory comfort. re_hook = mid-script emotional or proximity shift. klimaks = peak payoff. outro = aftercare, closes the opening loop.
   beatTitle = 2-5 words, beatSummary = one short sentence, both in Bahasa Indonesia.
 - registers: vocal register changes only, active from line "from" until the next entry. Values: ${REGISTER_HELP}. You may also write the tag form, e.g. "[WHISPER - 105 WPM]". At most 12 entries. Choose by emotional moment.
 - cues: only where the script clearly implies a sound. "sfx" = short Bahasa Indonesia cue placed BEFORE that line, e.g. "hujan tipis". "pause" = seconds of silence AFTER that line (omit the field you do not need). At most 15 entries.
 - lore: NEW facts about Dio or the world (traits, habits, preferences, backstory, appearance, world rules) that are NOT in KNOWN LORE. "text" = one short Bahasa Indonesia sentence stated as a fact. At most 6. Empty array if nothing new.
-- audit: real problems only. "stiff" = formal "tidak" where "ga" or "ngga" fits in aku-kamu speech. "banned" = kalut, topang, sendu, merengkuh, nestapa, sembilu, pilu, aksara, larat (any affix). "canon" = contradicts KNOWN LORE (Dio sings, earrings, piercings, moles, wrong birthday, etc.). "match" = the exact word from that line. Empty array if clean.
+- audit: real problems only. "stiff" = formal "tidak" where "ga" or "ngga" fits in aku-kamu speech. "banned" = kalut, topang, sendu, merengkuh, nestapa, sembilu, pilu, aksara, larat (any affix). "canon" = contradicts KNOWN LORE (Dio sings, dangling or hoop earrings, flashy ear jewelry, moles, wrong birthday, etc.). Dio's single tiny black dot ear stud and minimalist silver rings are CANON and are not a problem. "match" = the exact word from that line. Empty array if clean.
 - production.mix: one entry per phase. "eq" = short English mixing direction (e.g. telephone bandpass 300-3400 Hz for phone lines, close-mic warmth). "ambience" = short English ambience note.
 - production.sfx: one entry per sfx cue you added or that the script implies. "keyword" = 2-4 word ENGLISH Pixabay sound-effect search phrase, e.g. "rain on window heavy", "phone call beep", "motorcycle engine idle". "keywords" = extra English search phrases (max 8).
 
@@ -442,7 +515,8 @@ function defaultPhaseKeys(lines) {
 }
 
 /** Phase key for every line. Script headings win, then the AI ranges, then the proportional default. */
-function mapPhases(lines, json, warnings) {
+function mapPhases(lines, json, warnings, locked = false) {
+  if (locked) return lines.map((l) => l.phaseKey || 'open_loop'); // FASE n = Act n, always
   const headed = new Set(lines.map((l) => l.phaseKey).filter(Boolean));
   if (headed.size >= 3) {
     let cur = 'open_loop';
@@ -521,7 +595,7 @@ export const sfxKeywordFor = (cue) => {
  * Builds { phases: [{ key, eq, ambience, edited }], sfx: [{ id, phaseKey, cue, keyword, lineNumber, ... }], keywords: [] }.
  * SFX rows come from the cues that are really in the structured lines; the AI only supplies the English keyword.
  */
-export function buildProductionSheet(phases, ai = {}) {
+export function buildProductionSheet(phases, ai = {}, notesByKey = {}) {
   const mixAi = new Map((Array.isArray(ai.mix) ? ai.mix : []).map((m) => [keyOf(m?.phase || m?.key), m]));
   const kwByCue = new Map();
   const kwByLine = new Map();
@@ -540,8 +614,10 @@ export function buildProductionSheet(phases, ai = {}) {
   for (const phase of phases) {
     const text = phase.lines.map((l) => `${l.cue} ${l.dialog}`).join(' ');
     const a = mixAi.get(keyOf(phase.key));
-    let eq = String(a?.eq || '').trim() || DEFAULT_MIX[phase.key][0];
-    if (PHONE_RE.test(text) && !/bandpass|band-pass/i.test(eq)) eq = `${eq} ${PHONE_EQ}`;
+    // Editing / mixing notes written in the script ("Catatan Editing: ...") win over AI and default text.
+    const notes = (notesByKey[phase.key] || []).filter(Boolean);
+    let eq = notes.length ? notes.join(' · ') : String(a?.eq || '').trim() || DEFAULT_MIX[phase.key][0];
+    if (!notes.length && PHONE_RE.test(text) && !/bandpass|band-pass/i.test(eq)) eq = `${eq} ${PHONE_EQ}`;
     mix.push({ key: phase.key, eq, ambience: String(a?.ambience || '').trim() || DEFAULT_MIX[phase.key][1], edited: false });
 
     phase.lines.forEach((line, idx) => {
@@ -551,7 +627,7 @@ export function buildProductionSheet(phases, ai = {}) {
         if (!normCue(cue) || seen.has(id)) continue;
         seen.add(id);
         const keyword = kwByCue.get(normCue(cue)) || kwByLine.get(line.globalN) || sfxKeywordFor(cue);
-        sfx.push({ id: `sfx_${Date.now().toString(36)}_${seq++}`, phaseKey: phase.key, cue, keyword, lineNumber: idx + 1, edited: false, manual: false });
+        sfx.push({ id: `sfx_${Date.now().toString(36)}_${seq++}`, phaseKey: phase.key, cue, keyword, lineNumber: idx + 1, edited: false, manual: false, downloaded: false });
       }
     });
   }
@@ -567,8 +643,9 @@ export function mergeProductionSheet(prev, next) {
     return keep || p;
   });
   const rows = next.sfx.map((r) => {
-    const keep = old.sfx.find((o) => o.phaseKey === r.phaseKey && normCue(o.cue) === normCue(r.cue) && o.edited);
-    return keep ? { ...r, keyword: keep.keyword, edited: true } : r;
+    const same = old.sfx.find((o) => o.phaseKey === r.phaseKey && normCue(o.cue) === normCue(r.cue));
+    const next = same?.edited ? { ...r, keyword: same.keyword, edited: true } : r;
+    return same?.downloaded ? { ...next, downloaded: true } : next; // a ticked "downloaded" box survives a re-run
   });
   const manual = old.sfx.filter((o) => o.manual);
   return normalizeProductionSheet({ phases, sfx: [...rows, ...manual], source: next.source, generatedAt: new Date().toISOString() });
@@ -594,7 +671,7 @@ export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku -
     }
   }
 
-  const keys = mapPhases(numbered.lines, json, warnings);
+  const keys = mapPhases(numbered.lines, json, warnings, numbered.locked);
 
   // register change points (only used for lines the script itself did not tag)
   const regPoints = (Array.isArray(json?.registers) ? json.registers : [])
@@ -685,14 +762,40 @@ export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku -
     });
   }
 
-  const production = buildProductionSheet(phases, json?.production || {});
+  // (Catatan Editing: ...) notes -> the EQ / mix field of their phase
+  const notesByKey = {};
+  const cumulative = [];
+  let run = 0;
+  numbered.lines.forEach((l) => {
+    run += countSpokenWords(l.dialog);
+    cumulative.push(run);
+  });
+  for (const note of numbered.notes || []) {
+    let key = note.key;
+    if (!key) {
+      const idx = cumulative.findIndex((w) => w >= note.wordsBefore);
+      key = keys[idx === -1 ? keys.length - 1 : idx] || 'open_loop';
+    }
+    (notesByKey[key] ||= []).push(note.text);
+  }
+  const production = buildProductionSheet(phases, json?.production || {}, notesByKey);
   const clean = phases.map(({ key, beatSummary, lines }) => ({
     key,
     beatSummary,
     lines: lines.map(({ register, cue, pauseSeconds, dialog }) => ({ register, cue, pauseSeconds, dialog })),
   }));
   // production.sfx rows need globalN only while building; phases returned to callers stay in the standard line shape
-  return { phases: clean, lore, issues, production: { ...production, source: json ? 'ai' : 'local' }, warnings };
+  return {
+    phases: clean,
+    lore,
+    issues,
+    production: { ...production, source: json ? 'ai' : 'local' },
+    warnings,
+    title: numbered.title || '',
+    headers: numbered.headers || {},
+    locked: Boolean(numbered.locked),
+    notes: notesByKey,
+  };
 }
 
 /** Manual AI Bridge entry point: raw script + pasted JSON text -> the same result shape as the direct Gemini call. */
@@ -715,4 +818,44 @@ export function applyProductionToEpisode(episode, production) {
     productionSheet: merged,
     sfxKeywords: [...new Set([...(episode.sfxKeywords || []), ...production.keywords, ...merged.sfx.map((r) => r.keyword).filter(Boolean)])].slice(0, 50),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Phase text <-> lines (used by the AI Script Doctor)
+// ---------------------------------------------------------------------------
+
+const fmtPauseSec = (n) => String(Math.round(n * 10) / 10).replace(/\.0$/, '');
+
+/** Phase lines -> editable text: "[WHISPER]" on register changes, "[SFX: ...]" before a line, "[PAUSE 2s]" after it. */
+export function composePhaseText(lines) {
+  let reg = 'SOFT';
+  return (Array.isArray(lines) ? lines : [])
+    .map((l) => {
+      const parts = [];
+      if (l.register && l.register !== reg) {
+        parts.push(`[${l.register}]`);
+        reg = l.register;
+      }
+      for (const g of cueGroupsOf(l.cue)) parts.push(`[${g}]`);
+      if (l.dialog) parts.push(l.dialog);
+      if (l.pauseSeconds > 0) parts.push(`[PAUSE ${fmtPauseSec(l.pauseSeconds)}s]`);
+      return parts.join(' ');
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Text returned by the AI for ONE phase -> phase lines [{ register, cue, pauseSeconds, dialog }].
+ * HTML, phase headers and editing notes the AI may have added are removed. Tags are applied exactly like the raw script.
+ */
+export function normalizeAiPhaseText(text, defaultRegister = 'SOFT') {
+  const noHtml = String(text || '').replace(/<\/?[a-z][^<>]*>/gi, '');
+  const body = extractEditingNotes(noHtml)
+    .text.split('\n')
+    .filter((l) => !parsePhaseHeader(l))
+    .join('\n');
+  const state = { ...freshParseState(), register: toV3Register(defaultRegister) };
+  const out = parseInto([], body, state, { detectHeadings: false });
+  return out.filter((l) => l.dialog).map(({ register, cue, pauseSeconds, dialog }) => ({ register, cue, pauseSeconds: Math.round(pauseSeconds * 10) / 10, dialog }));
 }

@@ -16,7 +16,7 @@ export default function DashboardView({ tab, onTab, episodes, onEpisodeChange, o
         {tab === 'lore' && (
           <LoreTab notify={notify} refreshKey={refreshKey} candidates={lore.candidates} onSaveCandidate={lore.onSave} onDismissCandidate={lore.onDismiss} onDismissAll={lore.onDismissAll} />
         )}
-        {tab === 'series' && <SeriesTab refreshKey={refreshKey} episodes={episodes} onEpisodeChange={onEpisodeFields} />}
+        {tab === 'series' && <SeriesTab refreshKey={refreshKey} episodes={episodes} onEpisodeChange={onEpisodeFields} notify={notify} />}
       </div>
     </div>
   );

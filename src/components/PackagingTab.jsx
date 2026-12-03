@@ -22,11 +22,11 @@ function LayerField({ id, label, hint, value, onChange, warn }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-[13px] font-medium text-zinc-200">{label}</label>
-        <span className={`text-xs tabular-nums ${warn ? 'text-amber-400' : 'text-zinc-600'}`}>{value.length}</span>
+        <label htmlFor={id} className="text-sm font-medium text-zinc-200">{label}</label>
+        <span className={`text-[13px] tabular-nums ${warn ? 'text-amber-400' : 'text-zinc-600'}`}>{value.length}</span>
       </div>
       <input id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} mt-1`} />
-      <p className={`mt-0.5 text-xs ${warn ? 'text-amber-400' : 'text-zinc-500'}`}>{hint}</p>
+      <p className={`mt-0.5 text-[13px] ${warn ? 'text-amber-400' : 'text-zinc-500'}`}>{hint}</p>
     </div>
   );
 }
@@ -45,10 +45,10 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
   return (
     <div className={GRID_65_35}>
       <div className="min-w-0 space-y-3.5">
-        <Panel title="Episode title" action={<span className={`text-xs tabular-nums ${titleCls}`}>{episode.title.length} / 100</span>}>
+        <Panel title="Episode title" action={<span className={`text-[13px] tabular-nums ${titleCls}`}>{episode.title.length} / 100</span>}>
           <label htmlFor="ep-title" className="sr-only">Title</label>
           <input id="ep-title" value={episode.title} onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))} placeholder="Any format works. Bahasa Indonesia titles are recommended." className={INPUT} />
-          <p className="mt-1 text-xs text-zinc-500">Under 70 characters shows fully in the feed.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
+          <p className="mt-1 text-[13px] text-zinc-500">Under 70 characters shows fully in the feed.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
         </Panel>
 
         <Panel title="Character reference & A/B packets" hint="The AI reads the image, merges it with your Character & Lore rules, and writes 3 thumbnail packages. Option 1 is a POV title, Options 2 and 3 are standard titles.">
@@ -58,11 +58,11 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
               <button type="button" onClick={onGeneratePackets} disabled={busy === 'packets' || !refImage} className={BTN_AMBER}>
                 {busy === 'packets' ? busyText || 'Analyzing image...' : 'Generate 3 A/B Packets'}
               </button>
-              {!hasKey && <span className="text-xs text-amber-400">Needs a Gemini API key.</span>}
+              {!hasKey && <span className="text-[13px] text-amber-400">Needs a Gemini API key.</span>}
               {info && <ModelBadge modelUsed={info.modelUsed} fellBack={info.fellBack} />}
             </div>
             {info?.visualTraits && (
-              <dl className="grid gap-x-4 gap-y-1 rounded-lg border border-[#27272a] bg-[#09090b] p-2.5 text-[13px] sm:grid-cols-2">
+              <dl className="grid gap-x-4 gap-y-1 rounded-lg border border-[#27272a] bg-[#09090b] p-2.5 text-sm sm:grid-cols-2">
                 {[['Hair', info.visualTraits.hair], ['Eyes', info.visualTraits.eyes], ['Expression', info.visualTraits.expression], ['Outfit', info.visualTraits.outfit], ['Lighting', info.visualTraits.lightingMood]].map(([k, v]) => (
                   <div key={k} className="flex gap-2"><dt className="shrink-0 text-zinc-500">{k}:</dt><dd className="text-zinc-300">{v || 'n/a'}</dd></div>
                 ))}
@@ -70,8 +70,8 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
             )}
             {info?.warnings?.length > 0 && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5" role="status">
-                <p className="text-[13px] font-medium text-amber-300">Check before using</p>
-                <ul className="mt-1 space-y-0.5 text-xs text-amber-200/90">{info.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                <p className="text-sm font-medium text-amber-300">Check before using</p>
+                <ul className="mt-1 space-y-0.5 text-[13px] text-amber-200/90">{info.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
               </div>
             )}
           </div>
@@ -82,7 +82,7 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
           hint="Three layers, shown live in the 16:9 preview."
           action={<button type="button" onClick={onGenerateSeo} disabled={busy === 'seo'} className={BTN_AMBER}>{busy === 'seo' ? busyText || 'Generating...' : 'AI Generate Thumbnail & SEO'}</button>}
         >
-          {!hasKey && <p className="mb-2 text-xs text-amber-400">No Gemini key: fills empty fields with basic text.</p>}
+          {!hasKey && <p className="mb-2 text-[13px] text-amber-400">No Gemini key: fills empty fields with basic text.</p>}
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <div role="group" aria-label="A/B option" className="flex overflow-hidden rounded-lg border border-[#27272a]">
               {[0, 1, 2].map((i) => (
@@ -91,7 +91,7 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
                 </button>
               ))}
             </div>
-            <p className="text-xs text-zinc-500">{active ? active.optionName : 'Generate or import A/B packets to switch options.'}</p>
+            <p className="text-[13px] text-zinc-500">{active ? active.optionName : 'Generate or import A/B packets to switch options.'}</p>
           </div>
           <div className="grid gap-3.5 md:grid-cols-3">
             <LayerField id="thumb-top" label="Top tag" hint="Genre or POV, e.g. Romance Comedy / POV" value={t.topTag} onChange={(v) => setThumb('topTag', v)} />
@@ -112,9 +112,9 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
         <ReleasePackageSection episode={episode} patch={patch} notify={notify} seriesContext={seriesContext} />
 
         <Panel title="Tags & chapters" action={<span className="flex gap-1.5"><CopyButton value={episode.seoTags} label="Copy tags" notify={notify} /><CopyButton value={chapterText} label="Copy chapters" notify={notify} /></span>}>
-          <label htmlFor="ep-tags" className="text-[13px] font-medium text-zinc-200">Tags <span className="text-xs font-normal text-zinc-500">({episode.tags.length}, comma separated)</span></label>
+          <label htmlFor="ep-tags" className="text-sm font-medium text-zinc-200">Tags <span className="text-[13px] font-normal text-zinc-500">({episode.tags.length}, comma separated)</span></label>
           <div className="mt-1"><TagsField tags={episode.tags} onCommit={(tags) => patch((ep) => ({ ...ep, tags, seoTags: tags.join(', ') }))} /></div>
-          {chapterText ? <pre className="mt-2.5 max-h-32 overflow-auto rounded-lg border border-[#27272a] bg-[#09090b] p-2.5 text-[13px] text-zinc-300">{chapterText}</pre> : <p className="mt-2.5 text-xs text-zinc-500">No chapters yet. Add script blocks in 5-Act Script &amp; Pacing.</p>}
+          {chapterText ? <pre className="mt-2.5 max-h-32 overflow-auto rounded-lg border border-[#27272a] bg-[#09090b] p-2.5 text-sm text-zinc-300">{chapterText}</pre> : <p className="mt-2.5 text-[13px] text-zinc-500">No chapters yet. Add script blocks in 5-Act Script &amp; Pacing.</p>}
         </Panel>
       </div>
 

@@ -3,6 +3,33 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-03
+
+**Deterministic FASE = Act Parser, AI Script Doctor, Dio Vesper Ear Stud & Silver Ring Canon, Wide-Screen Workstation**
+
+### Fixed
+- `AI Auto Structure` no longer splits a phase mid-dialogue or puts `FASE 2` inside `Act 2`. When the pasted script has `FASE 1-5`, `ACT 1-5` or `BABAK 1-5` headers, each phase is locked 100% to its own Act card (`FASE 1` -> `Act 1: Open Loop` ... `FASE 5` -> `Act 5: Outro`) by a local parser. No AI can move a line across a phase boundary.
+- The mini vertical scrollbar next to the tab rows (`Series`, `Packaging & SEO`, `Episode Review`) is gone (`overflow-y-hidden` on the tab list).
+
+### Added
+- **Deterministic `FASE = ACT` parser** (`src/core/phaseParser.js`). Scripts without phase labels are still split by Gemini at natural scene and mood transitions, never mid-sentence.
+- **Automatic non-dialogue extraction**: a script title on line 1 (`SCRIPT AUDIO ROLEPLAY: MILITER PART 2 (12-13 MENIT)`) is removed from the dialogue and fills the Episode Title when it is still `Untitled episode`; each `FASE n: ... (00:00 - 02:15)` header becomes the subtitle badge of its Act card; `(Catatan Editing: ...)` and `(Efek EQ ...)` notes move to the matching Act's `EQ / mix` field in the Production Sheet.
+- **AI Script Doctor** (`src/core/scriptDoctor.js`): one Gemini request polishes all 5 locked phases (tongue-twisters, long single-breath sentences, story gaps, stiff `tidak` -> `ga` / `ngga`, banned poetic words, `[PAUSE Xs]` pacing, English Pixabay SFX keywords, empty `EQ / mix` and `Ambience` rows, new Lore candidates). Each phase must stay within +-10% of its raw word count, otherwise that phase keeps the raw text. It uses the 5-RPM pacer, multi-key rotation and the model chain (no `flash-lite`). A local safety net fixes any leftover stiff or banned words.
+- **AI Polish Log** in the right-hand HUD with words per Act (raw vs polished) and a **`Revert to Raw Script`** button that restores the unpolished 5-phase split and its production sheet.
+- **`Quick Split (0 Quota)`** next to `Manual AI Bridge (0 Quota)` and `AI Auto Structure`: local split, FASE/ACT headers locked 1:1, no API call.
+- **Dashboard > Analytics**: `Last 10 videos performance` bar chart (Views and 30s hook retention with the 65% target marker) under the video table.
+- **Dashboard > Series**: Quick-Start Series Templates (`Militer Arc`, `Boyfriend POV`, `Comfort Slice-of-Life`) and a Part 1 -> Part 2 Continuity Guide.
+- **Episode Studio**: Act cards with script text auto-expand on load and after structuring; **Quick Cue Toolbar** (`[PAUSE 1.5s]`, `[PAUSE 2s]`, `[PAUSE 3s]`, `[WHISPER]`, `[SOFT]`, `[LOW VOICE]`, `[SFX: ]`) inserts at the cursor of the last used Act text box; stiff `tidak` (amber) and banned poetic words (rose) are highlighted inside `Preview Cues`.
+- **Production Sheet**: SFX rows show `Act 1`..`Act 5` instead of `Outro · L8`, the keyword pill cloud is removed, every SFX row has a **downloaded** checkbox and the header shows a live `3/7 SFX Ready` pill.
+- **`Export Episode (.md / .txt)`** in the Episode Studio sub-bar: title, status, clean voiceover script, Notion properties, SFX and EQ sheet and the 7-block YouTube description.
+- **Episode Review**: `Comment Radar` shows the synced top YouTube comments as soon as a video is connected, without an AI call. `Review Episode` adds the summary, favorite moments and score on top.
+- **Recording Studio**: `Merge Legacy Blocks` button folds legacy episodes (for example `block 1 of 122`) into the 5 Act cards by phase prefix without losing dialogue.
+
+### Changed
+- **Dio Vesper visual canon** (synced in `loreStore.js`, `schema.js`, `LoreTab`, Live Script HUD, Packaging & Canon checklist and the 3-packet thumbnail prompt generator): Dio wears a single tiny black dot stud piercing on the earlobe. `dangling earrings`, `hoop earrings` and `flashy ear jewelry` are banned (they replace the old `earrings` / `ear piercings` tags). `thin silver chain necklace` stays and `minimalist silver rings` are added. All other canon is unchanged (24 December birthday, tear allergy, motorcycle, no singing, slicked-back dusty pink hair with dark roots and two front bangs, thin slit on the right eyebrow, icy-blue eyes, no moles). Untouched v1.4.0 factory lore rules are upgraded automatically.
+- Workspace container is `w-[96%] max-w-[1760px] mx-auto` (was `max-w-[1440px]`). Typography and controls go up one tier: `14px` card content, tables and inputs; `15-16px` headings and script editors; taller buttons and inputs.
+- Recording Studio: tighter spacing between spoken blocks. `SCRIPT AUDIO ROLEPLAY...` and `FASE n:` headers are dimmed non-spoken dividers (hidden when SFX/markers are off) and are not counted in spoken words or runtime.
+
 ## [1.4.0] - 2026-12-02
 
 **Compact 2-Column SaaS Workstation, Dashboard/Studio Separation & Episode Review Pinning**

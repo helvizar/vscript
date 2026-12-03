@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { countWords } from '../core/schema.js';
+import { checkDioPrompts } from '../core/dioCanon.js';
 import { Dot, Panel } from './ui.jsx';
 
 // Right column of Packaging & SEO: live 16:9 thumbnail, YouTube home feed mockup, Packaging & Canon checklist.
@@ -39,20 +40,18 @@ function FeedMockup({ episode }) {
     <Panel title="YouTube home feed" hint="How the title truncates beside the thumbnail">
       <div className="flex gap-3 rounded-lg bg-[#09090b] p-2.5">
         <div className="w-[46%] shrink-0"><ThumbnailPreview thumbnail={episode.thumbnail} /></div>
-        <div className="min-w-0 flex-1 text-[13px]">
+        <div className="min-w-0 flex-1 text-sm">
           <p className="line-clamp-3 font-medium leading-snug text-zinc-100">
             {title ? (cut ? `${title.slice(0, TITLE_LIMIT).trimEnd()}…` : title) : <span className="text-zinc-600">Your title appears here</span>}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">@diovesper</p>
-          <p className="text-xs text-zinc-600">12K views · 2 hours ago</p>
+          <p className="mt-1 text-[13px] text-zinc-400">@diovesper</p>
+          <p className="text-[13px] text-zinc-600">12K views · 2 hours ago</p>
         </div>
       </div>
-      {cut && <p className="mt-2 text-xs text-amber-400">Cut off after {TITLE_LIMIT} characters: <span className="text-zinc-500 line-through">{title.slice(TITLE_LIMIT)}</span></p>}
+      {cut && <p className="mt-2 text-[13px] text-amber-400">Cut off after {TITLE_LIMIT} characters: <span className="text-zinc-500 line-through">{title.slice(TITLE_LIMIT)}</span></p>}
     </Panel>
   );
 }
-
-const EAR_RE = /\b(earrings?|ear\s*studs?|ear\s*cuffs?|piercings?|pierced|anting\w*|tindik\w*)\b/i;
 
 function Checklist({ episode }) {
   const items = useMemo(() => {
@@ -66,21 +65,22 @@ function Checklist({ episode }) {
       t.topTag && t.mainHook && t.bottomTag ? ['ok', '3 thumbnail layers', 'Top tag, hook and bottom tag are filled'] : ['warn', '3 thumbnail layers', 'One layer is empty'],
       episode.abPackets.length === 3 ? ['ok', 'A/B packets', '3 options ready'] : ['idle', 'A/B packets', `${episode.abPackets.length} of 3 generated`],
     ];
-    if (!packet) list.push(['idle', 'No earrings / piercings', 'Generate packets to check the visual prompts']);
-    else if (EAR_RE.test(packet.positivePrompt)) list.push(['bad', 'No earrings / piercings', 'Positive prompt mentions ear jewelry. Canon says plain ears.']);
-    else if (!EAR_RE.test(packet.negativePrompt)) list.push(['warn', 'No earrings / piercings', 'Add "earrings, ear piercings" to the negative prompt']);
-    else list.push(['ok', 'No earrings / piercings', 'Positive prompt clean, negative prompt blocks them']);
+    if (!packet) list.push(['idle', 'Ear stud, rings & bans', 'Generate packets to check the visual prompts']);
+    else {
+      const [tone, detail] = checkDioPrompts(packet.positivePrompt, packet.negativePrompt);
+      list.push([tone, 'Ear stud, rings & bans', detail]);
+    }
     return list;
   }, [episode]);
   const bad = items.filter(([tone]) => tone === 'bad' || tone === 'warn').length;
 
   return (
-    <Panel title="Packaging & Canon checklist" action={<span className={`text-xs ${bad ? 'text-amber-400' : 'text-emerald-400'}`}>{bad ? `${bad} to fix` : 'All clear'}</span>}>
+    <Panel title="Packaging & Canon checklist" action={<span className={`text-[13px] ${bad ? 'text-amber-400' : 'text-emerald-400'}`}>{bad ? `${bad} to fix` : 'All clear'}</span>}>
       <ul className="space-y-1.5">
         {items.map(([tone, label, detail]) => (
-          <li key={label} className="flex items-start gap-2 text-[13px]">
+          <li key={label} className="flex items-start gap-2 text-sm">
             <span className="mt-1.5"><Dot tone={tone} /></span>
-            <span className="min-w-0"><span className="text-zinc-200">{label}</span><span className="block text-xs text-zinc-500">{detail}</span></span>
+            <span className="min-w-0"><span className="text-zinc-200">{label}</span><span className="block text-[13px] text-zinc-500">{detail}</span></span>
           </li>
         ))}
       </ul>

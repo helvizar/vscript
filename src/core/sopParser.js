@@ -24,6 +24,7 @@
 //
 // Warnings are English messages for the UI. Imported content stays as written (Bahasa Indonesia).
 
+import { checkDioPrompts } from './dioCanon.js';
 import {
   DEFAULT_ACT_TITLES,
   DEFAULT_DISCLAIMER,
@@ -816,7 +817,7 @@ export function looksLikeSopOutput(input) {
 /**
  * Parses the full SOP output: the classic "execute sesuai format" layout and the V3 production document made by
  * exportProductionSopMarkdown. options.loreRules (optional, from loadLoreRules) lets the parser warn when an
- * imported positive prompt breaks a "no earrings / no piercings" rule.
+ * imported positive prompt breaks the ear canon (one tiny black dot stud only).
  * Returns {
  *   episode:  fields ready for the episode schema (fileName, title, description, hashtags, tags, seoTags,
  *             thumbnail, abPackets, activePacketIndex, notionProps, shortsCut, sfxKeywords, chapters,
@@ -904,15 +905,11 @@ export function parseSopOutput(input, { loreRules = [] } = {}) {
       ? { description: composeDescription(step4), hashtags: step4.hashtags || '', chapters: parseChapters(step4.timestamps || '') }
       : { description: meta.description, hashtags: meta.hashtags, chapters: meta.chapters };
 
-  // Imported text is never edited, but a prompt that breaks a "no earrings / no piercings" rule is flagged.
-  const bansEarrings = loreRules.some((r) => /\b(?:earrings?|piercings?)\b/i.test(r.text) && /\bno\b/i.test(r.text));
-  if (bansEarrings) {
-    packets.forEach((p, i) => {
-      if (/\b(?:earrings?|piercings?|ear\s*studs?)\b/i.test(p.positivePrompt)) {
-        warnings.push(`Option ${i + 1} positive prompt mentions earrings or piercings, which breaks the Character & Lore visual rule.`);
-      }
-    });
-  }
+  // Imported text is never edited, but a prompt that breaks the ear canon is flagged (v1.5.0: one tiny black dot stud only).
+  packets.forEach((p, i) => {
+    const [tone, detail] = checkDioPrompts(p.positivePrompt, p.negativePrompt);
+    if (tone === 'bad') warnings.push(`Option ${i + 1}: ${detail}`);
+  });
 
   if (sections.shorts && !shortsCut.dialogue) warnings.push('Shorts section: no dialogue snippet was found.');
   if (sections.sfx && !sfxKeywords.length) warnings.push('SFX section: no keywords were found.');

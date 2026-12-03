@@ -26,7 +26,7 @@ const DOTS = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-400', i
 
 export function Badge({ tone, children }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] font-medium ${TONES[tone]}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${DOTS[tone]}`} aria-hidden="true" />
       {children}
     </span>
@@ -43,7 +43,7 @@ export function Field({ id, label, badge, hint, children }) {
         {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
       </div>
       {children}
-      {hint && <p className="text-xs leading-relaxed text-zinc-500">{hint}</p>}
+      {hint && <p className="text-[13px] leading-relaxed text-zinc-500">{hint}</p>}
     </div>
   );
 }
@@ -70,7 +70,7 @@ export function CopyButton({ text, label = 'Copy', copiedLabel = 'Copied!', clas
     if (ok) setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <button type="button" onClick={copy} aria-live="polite" className={`${BUTTON_GHOST} !px-3 !py-1.5 text-xs ${className}`}>
+    <button type="button" onClick={copy} aria-live="polite" className={`${BUTTON_GHOST} !px-3 !py-1.5 text-[13px] ${className}`}>
       {copied ? copiedLabel : label}
     </button>
   );

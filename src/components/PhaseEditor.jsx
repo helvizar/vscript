@@ -4,15 +4,22 @@ import { isInCut } from '../core/retentionEngine.js';
 import PhaseCard from './PhaseCard.jsx';
 
 const BTN =
-  'vs-touch inline-flex min-h-[2rem] items-center justify-center whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors ' +
+  'vs-touch inline-flex min-h-[2rem] items-center justify-center whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-200 transition-colors ' +
   'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * The 5-Act editor: exactly five collapsible cards, one per phase. No per-sentence cards.
  * Props: blocks, actions, polishingAct ({ act, text } | null), anyBusy, onPolish, onCopyPrompt, onMergeLegacy
  */
-export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, onPolish, onCopyPrompt, onMergeLegacy }) {
-  const [open, setOpen] = useState(() => new Set([1]));
+export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, onPolish, onCopyPrompt, onMergeLegacy, headers = {}, formal = false, onFocusField, expandKey = '' }) {
+  const populated = () => new Set(PHASE_DEFINITIONS.map((_, i) => i + 1).filter((act) => blocks.some((b) => b.act === act && b.text.trim())));
+  const [open, setOpen] = useState(() => (populated().size ? populated() : new Set([1])));
+  // Auto-expand every Act that has script text when an episode is loaded or (re)structured.
+  const [seenKey, setSeenKey] = useState(expandKey);
+  if (seenKey !== expandKey) {
+    setSeenKey(expandKey);
+    setOpen(populated().size ? populated() : new Set([1]));
+  }
   const toggle = (act) =>
     setOpen((s) => {
       const next = new Set(s);
@@ -49,7 +56,7 @@ export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, on
         </div>
       )}
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">5-Act script</h2>
+        <h2 className="text-[15px] font-semibold uppercase tracking-wide text-zinc-400">5-Act script</h2>
         <div className="flex gap-2">
           <button type="button" onClick={() => setOpen(new Set([1, 2, 3, 4, 5]))} className={BTN}>Expand all</button>
           <button type="button" onClick={() => setOpen(new Set())} className={BTN}>Collapse all</button>
@@ -59,6 +66,9 @@ export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, on
         <PhaseCard
           key={a.act}
           {...a}
+          header={headers[PHASE_DEFINITIONS[a.act - 1].key]}
+          formal={formal}
+          onFocusField={onFocusField}
           open={open.has(a.act)}
           onToggle={() => toggle(a.act)}
           actions={{

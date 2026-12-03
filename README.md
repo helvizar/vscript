@@ -1,4 +1,4 @@
-# VScript `v1.4.0`
+# VScript `v1.5.0`
 
 **Dark Audio Workstation & Retention Showrunner** built for the production of `@diovesper`, an M4F Indonesian ASMR roleplay channel. VScript takes a finished Bahasa Indonesia script and turns it into a paced 5-Act episode, a thumbnail and SEO package, a release kit, and a retention review of the published video.
 
@@ -7,20 +7,29 @@ The interface is English. Creator content (scripts, titles, descriptions, lore) 
 ## Key features
 
 ### Dashboard (global, all episodes)
-- **Analytics** (60/40): KPI cards, a channel videos table (views, likes, 30s retention, average view duration), Top Performers and Channel Content Insights.
-- **Lore** (50/50): Dio Vesper's core canon (birthday, tear allergy, motorcycle, no singing, look and no earrings or piercings), pronoun registers, discovered-lore approval and a Quick Add form.
-- **Series** (50/50): Series & Universe presets, episode recaps and a relationship arc tracker that feeds sequels.
+- **Analytics** (60/40): KPI cards, a channel videos table, a **Last 10 videos performance** bar chart (Views and 30s hook retention), Top Performers and Channel Content Insights.
+- **Lore** (50/50): Dio Vesper's core canon, pronoun registers, discovered-lore approval and a Quick Add form.
+- **Series** (50/50 + footer): Series & Universe presets, episode recaps, the relationship arc, **Quick-Start Series Templates** (Militer Arc, Boyfriend POV, Comfort Slice-of-Life) and a Part 1 to Part 2 continuity guide.
 
 ### Episode Studio (per episode, 65/35)
-- **5-Act Script & Pacing**: collapsible Full Script Input with `AI Auto Structure`, five unified phase cards, `10:00` pacing bar, Live Script HUD (stiff `tidak`, banned poetic words, pronoun consistency) and a compact Production Sheet with English Pixabay SFX keywords.
-- **Packaging & SEO**: title, character reference with 3 A/B packets, a 3-layer thumbnail editor, a live 16:9 preview, a YouTube home feed mockup, a canon checklist, and the Release Package Generator (7-block description, lowercase Community Premiere Post, comment replies).
-- **Episode Review**: connect the published video, run the 4-block retention diagnosis (30s hook, drop-off timeline, comment radar, 3 next-episode rules) and pin the rules so your next script follows them.
-- **Recording Studio**: full-screen teleprompter, available on the script tab.
+- **5-Act Script & Pacing**
+  - Collapsible Full Script Input with three ways to structure a script: `AI Auto Structure`, `Quick Split (0 Quota)` and `Manual AI Bridge (0 Quota)`.
+  - **Deterministic `FASE = ACT` parser**: `FASE 1-5`, `ACT 1-5` or `BABAK 1-5` headers lock each phase 1:1 to `Act 1: Open Loop` ... `Act 5: Outro`. The script title fills the Episode Title, phase headers become Act subtitle badges, and `(Catatan Editing: ...)` notes move to the Production Sheet `EQ / mix` field.
+  - **AI Script Doctor**: polishes tongue-twisters, long sentences and story gaps; replaces stiff `tidak` and banned poetic words; keeps each phase within +-10% of its raw length. The **AI Polish Log** and **Revert to Raw Script** sit in the right HUD.
+  - Five phase cards (auto-expanded when they contain text), `Preview Cues` with inline amber/rose highlighting of stiff and banned words, `10:00` pacing bar, Live Script HUD, **Quick Cue Toolbar** and a Production Sheet with English Pixabay SFX keywords and a `n/N SFX Ready` download checklist.
+- **Packaging & SEO**: title, character reference with 3 A/B packets, 3-layer thumbnail editor, live 16:9 preview, YouTube home feed mockup, Packaging & Canon checklist and the Release Package Generator (7-block description, lowercase Community Premiere Post, comment replies).
+- **Episode Review**: connect the published video, see its top comments live in **Comment Radar**, run the 4-block retention diagnosis and pin the 3 rules for the next script.
+- **Export Episode** (`.md` / `.txt`): title, status, voiceover script, Notion properties, SFX/EQ sheet and the YouTube description.
+- **Recording Studio**: full-screen teleprompter with compact spacing, non-spoken headers shown as dim dividers (never read, never counted), and `Merge Legacy Blocks` for old episodes split into 100+ blocks.
 - Production status per episode: `Draft`, `Ready to Record`, `Published`.
+
+### Dio Vesper visual canon (v1.5.0)
+Slicked-back dusty pink hair with dark grown-out roots and two front bangs, a thin slit on the right eyebrow, icy-blue eyes, smooth skin with no moles, **a single tiny black dot stud piercing on the earlobe**, a thin silver chain necklace and **minimalist silver rings**. Banned: `dangling earrings`, `hoop earrings`, `flashy ear jewelry`. The same canon feeds the lore store, the Live Script HUD, the canon checklist and the thumbnail prompt generator.
 
 ### Free-tier friendly AI
 - Client-side **5-RPM rate guard** with `13s` spacing, backoff on `503`, and multi-key rotation across the model chain (no `flash-lite`).
-- **Manual AI Bridge (0 Quota)**: copy a prompt, run it in a free web chat, paste the JSON back. Every AI action has a zero-quota twin.
+- A locked `FASE` script needs **one** AI request (the Script Doctor). An unlabeled script needs two (split, then Doctor).
+- Every AI action has a zero-quota twin (`Quick Split`, `Manual AI Bridge`, `Copy Prompt`).
 
 ## Tech stack
 
@@ -49,7 +58,11 @@ src/
     ScriptStudioView.jsx   5-Act Script & Pacing layout
     PhaseEditor.jsx        Five unified phase cards (PhaseCard.jsx)
     ScriptHud.jsx          Live script checks
-    ProductionSheet.jsx    Audio mix and SFX rows
+    ProductionSheet.jsx    Audio mix, SFX rows and download checklist
+    CueToolbar.jsx         Quick Cue Toolbar
+    PolishLog.jsx          AI Polish Log and Revert
+    PerformanceChart.jsx   Last 10 videos chart
+    SeriesStarter.jsx      Series templates and continuity guide
     PackagingTab.jsx       Packaging & SEO layout
     PackagingSide.jsx      Thumbnail preview, feed mockup, checklist
     ReleasePackageSection.jsx   7-block description and community text
@@ -61,7 +74,12 @@ src/
     schema.js              Data shapes and normalizers
     storageAdapter.js      localStorage helpers
     geminiService.js       Gemini calls, pacer, key rotation, model chain
+    phaseParser.js         FASE/ACT/BABAK locking, title and editing-note extraction
     scriptStructurer.js    Line-index structuring and compliance checks
+    scriptDoctor.js        AI Script Doctor prompt, validation, safety net
+    dioCanon.js            Ear stud, silver rings and banned ear-jewelry tags
+    legacyMerge.js         Merge Legacy Blocks into 5 Act cards
+    episodeExport.js       Export Episode (.md / .txt)
     reviewEngine.js        Retention audit and review prompts
     pinnedRules.js         Pinned next-episode director rules
     channelInsights.js     Top performers and theme insights
@@ -80,6 +98,23 @@ npm run dev      # http://localhost:5173
 npm run build    # production build in dist/
 npm run lint
 ```
+
+## Script format
+
+Paste the full script into **Full Script Input** (or press `Ctrl+V` on the script tab):
+
+```text
+SCRIPT AUDIO ROLEPLAY: MILITER PART 2 (12-13 MENIT)
+
+FASE 1: Panggilan Tengah Malam & Kabar Pahit (00:00 - 02:15)
+[SFX: telepon berdering]
+(Catatan Editing: Aktifkan efek EQ telepon...)
+Halo? Kamu masih bangun? [PAUSE 2s]
+
+FASE 2: ...
+```
+
+Line 1 is the title, each `FASE n:` line is a phase header, and parenthetical editing notes are not spoken.
 
 ## Configuration
 

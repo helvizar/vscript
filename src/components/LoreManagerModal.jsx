@@ -115,7 +115,7 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify, rev
       <div role="dialog" aria-modal="true" aria-labelledby="lore-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[#27272a] px-5 py-4">
           <h2 id="lore-title" className="text-lg font-semibold text-zinc-100">Lore Dio</h2>
-          <span className="text-xs text-zinc-500">{CORE_LORE.length} core · {discovered.length} discovered</span>
+          <span className="text-[13px] text-zinc-500">{CORE_LORE.length} core · {discovered.length} discovered</span>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="vs-touch ml-auto rounded-lg px-3 py-1.5 text-sm text-zinc-400 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
             Tutup
           </button>
@@ -134,8 +134,8 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify, rev
                   <li key={c.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium text-zinc-100">{c.label}</span>
-                      <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-xs text-zinc-500">{c.category}</span>
-                      <span className="rounded-full border border-emerald-500/30 px-2 py-0.5 text-xs text-emerald-400">Built-in</span>
+                      <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-[13px] text-zinc-500">{c.category}</span>
+                      <span className="rounded-full border border-emerald-500/30 px-2 py-0.5 text-[13px] text-emerald-400">Built-in</span>
                     </div>
                     <p className="mt-1 text-sm leading-relaxed text-zinc-300">{c.text}</p>
                   </li>
@@ -147,7 +147,7 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify, rev
                   <h3 className="text-sm font-semibold text-zinc-100">Prompt visual kanon (2D anime-manhwa)</h3>
                   <button type="button" onClick={copyPrompt} className={`${BTN} ml-auto`}>Copy prompt</button>
                 </div>
-                <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[#27272a] bg-[#121215] p-3 text-xs leading-relaxed text-zinc-300">{DIO_VISUAL_PROMPT}</pre>
+                <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[#27272a] bg-[#121215] p-3 text-[13px] leading-relaxed text-zinc-300">{DIO_VISUAL_PROMPT}</pre>
               </div>
             </>
           )}
@@ -163,12 +163,12 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify, rev
               >
                 <h3 className="text-sm font-semibold text-zinc-100">Tambah lore manual</h3>
                 <div>
-                  <label htmlFor="lore-new-text" className="mb-1 block text-xs font-medium text-zinc-400">Fakta lore</label>
+                  <label htmlFor="lore-new-text" className="mb-1 block text-[13px] font-medium text-zinc-400">Fakta lore</label>
                   <textarea id="lore-new-text" value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} rows={2} placeholder="Contoh: Dio selalu ngopi hitam tanpa gula." className={`${FIELD} resize-y`} />
                 </div>
                 <div className="flex flex-wrap items-end gap-3">
                   <div>
-                    <label htmlFor="lore-new-cat" className="mb-1 block text-xs font-medium text-zinc-400">Kategori</label>
+                    <label htmlFor="lore-new-cat" className="mb-1 block text-[13px] font-medium text-zinc-400">Kategori</label>
                     <select id="lore-new-cat" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} className={FIELD}>
                       {LORE_CATEGORIES.map((k) => <option key={k} value={k}>{k}</option>)}
                     </select>
@@ -199,15 +199,15 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify, rev
                       ) : (
                         <>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-xs text-zinc-400">{d.category}</span>
-                            <span className="text-xs text-zinc-600">{new Date(d.createdAt).toLocaleDateString()}</span>
+                            <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-[13px] text-zinc-400">{d.category}</span>
+                            <span className="text-[13px] text-zinc-600">{new Date(d.createdAt).toLocaleDateString()}</span>
                             <div className="ml-auto flex gap-2">
                               <button type="button" onClick={() => { setEditId(d.id); setEditDraft({ text: d.text, category: d.category }); }} className={BTN}>Edit</button>
                               <button type="button" onClick={() => window.confirm('Hapus lore ini?') && commit(() => deleteDiscoveredLore(d.id), 'Lore dihapus.')} className={BTN}>Hapus</button>
                             </div>
                           </div>
                           <p className="mt-2 text-sm leading-relaxed text-zinc-100">{d.text}</p>
-                          {d.source && <p className="mt-1 text-xs italic leading-relaxed text-zinc-500">“{d.source}”</p>}
+                          {d.source && <p className="mt-1 text-[13px] italic leading-relaxed text-zinc-500">“{d.source}”</p>}
                         </>
                       )}
                     </li>
@@ -222,7 +222,7 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify, rev
           <button type="button" onClick={download} className={BTN}>Export JSON</button>
           <button type="button" onClick={() => fileRef.current?.click()} className={BTN}>Import JSON</button>
           <input ref={fileRef} type="file" accept="application/json,.json" onChange={onImport} className="hidden" aria-label="Import lore JSON file" />
-          <span className="text-xs text-zinc-500">Backup hanya untuk Discovered Lore. Core Lore bawaan kode.</span>
+          <span className="text-[13px] text-zinc-500">Backup hanya untuk Discovered Lore. Core Lore bawaan kode.</span>
         </div>
       </div>
     </div>

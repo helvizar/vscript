@@ -42,7 +42,7 @@ function NavButton({ item, active, index, onSelect }) {
         active ? 'bg-amber-500/10 text-amber-300' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
       }`}
     >
-      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] tabular-nums ${active ? 'bg-amber-500/20 text-amber-300' : 'bg-[#121215] text-zinc-500'}`}>{index}</span>
+      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-xs tabular-nums ${active ? 'bg-amber-500/20 text-amber-300' : 'bg-[#121215] text-zinc-500'}`}>{index}</span>
       <span className="truncate">{item.label}</span>
     </button>
   );
@@ -51,8 +51,8 @@ function NavButton({ item, active, index, onSelect }) {
 function Group({ title, caption, items, start, view, onSelect }) {
   return (
     <div>
-      <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{title}</p>
-      <p className="mb-1.5 px-3 text-[11px] text-zinc-600">{caption}</p>
+      <p className="px-3 text-xs font-semibold uppercase tracking-wider text-zinc-500">{title}</p>
+      <p className="mb-1.5 px-3 text-xs text-zinc-600">{caption}</p>
       <div className="space-y-0.5">
         {items.map((it, i) => <NavButton key={it.id} item={it} index={start + i} active={view === it.id} onSelect={onSelect} />)}
       </div>
@@ -164,7 +164,7 @@ export function PanelSection({ title, action, children }) {
   return (
     <section className="rounded-xl border border-[#27272a] bg-[#121215] p-3">
       <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{title}</h3>
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-zinc-400">{title}</h3>
         {action && <span className="ml-auto">{action}</span>}
       </div>
       {children}

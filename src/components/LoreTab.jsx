@@ -31,7 +31,6 @@ import { GRID_50_50, Panel } from './ui.jsx';
 
 function profileRows(p) {
   const birthday = new Date(2000, p.birthday.month - 1, p.birthday.day).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-  const earsPlain = p.ears.plain && !p.ears.earrings && !p.ears.piercings;
   return [
     ['Identity', `${p.name}, ${p.gender}, ${p.age.min}–${p.age.max} years old`],
     ['Art style', p.artStyle],
@@ -39,8 +38,9 @@ function profileRows(p) {
     ['Eyebrow', p.face.eyebrow],
     ['Eyes', p.face.eyes],
     ['Skin', p.face.skin],
-    ['Ears', earsPlain ? 'Always plain. Earrings and piercings are banned.' : 'See lore rules'],
+    ['Ears', `One tiny black dot stud on the earlobe (${p.ears.stud}). Banned: ${p.ears.banned.join(', ')}.`],
     ['Necklace', p.necklace.description],
+    ['Rings', p.rings.description],
     ['Birthday', birthday],
     ['Tear allergy', p.tearAllergy.label],
     ['Motorcycle', p.motorcycle.label],
@@ -66,15 +66,15 @@ function DioProfileCard() {
         ))}
       </dl>
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-zinc-500">Never draw:</span>
+        <span className="text-[13px] text-zinc-500">Never draw:</span>
         {p.forbiddenVisuals.map((v) => (
-          <span key={v} className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-xs text-rose-400">
+          <span key={v} className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[13px] text-rose-400">
             {v}
           </span>
         ))}
       </div>
       <details className="mt-3">
-        <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200">Image prompts (English)</summary>
+        <summary className="cursor-pointer text-[13px] text-zinc-400 hover:text-zinc-200">Image prompts (English)</summary>
         <div className="mt-2 space-y-3">
           {[
             ['Positive prompt', p.imagePrompt],
@@ -82,10 +82,10 @@ function DioProfileCard() {
           ].map(([label, text]) => (
             <div key={label}>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-zinc-300">{label}</span>
+                <span className="text-[13px] font-medium text-zinc-300">{label}</span>
                 <CopyButton text={text} label="Copy" />
               </div>
-              <p className="mt-1 rounded-lg border border-[#27272a] bg-[#121215] p-2 text-xs leading-relaxed text-zinc-400">{text}</p>
+              <p className="mt-1 rounded-lg border border-[#27272a] bg-[#121215] p-2 text-[13px] leading-relaxed text-zinc-400">{text}</p>
             </div>
           ))}
         </div>
@@ -191,7 +191,7 @@ function CanonRulesSection({ refreshKey, showAdd = true }) {
           <h3 id="lore-rules-title" className="text-sm font-medium text-zinc-200">
             Character & Lore Rules
           </h3>
-          <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+          <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
             The AI treats these rules as canon when it writes scripts, expansions, descriptions and thumbnail packages. Write rules in Bahasa Indonesia.
             Changes save instantly.
           </p>
@@ -209,8 +209,8 @@ function CanonRulesSection({ refreshKey, showAdd = true }) {
       </div>
 
       {earringRuleMissing && (
-        <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400" role="alert">
-          The earrings and piercings ban is not active. The AI may add ear jewelry to Dio. Restore it below.
+        <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[13px] text-rose-400" role="alert">
+          The ear canon rule (one tiny black dot stud, no dangling or hoop earrings) is not active. The AI may add flashy ear jewelry to Dio. Restore it below.
         </p>
       )}
 
@@ -232,7 +232,7 @@ function CanonRulesSection({ refreshKey, showAdd = true }) {
 
       {deletedDefaults.length > 0 && (
         <div className="space-y-1.5">
-          <p className="text-xs text-zinc-500">Deleted default rules</p>
+          <p className="text-[13px] text-zinc-500">Deleted default rules</p>
           <ul className="space-y-1.5">
             {deletedDefaults.map((d) => (
               <li key={d.id} className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-[#27272a] px-3 py-2">
@@ -265,7 +265,7 @@ function CanonRulesSection({ refreshKey, showAdd = true }) {
       )}
 
       {error && (
-        <p className="text-xs text-rose-400" role="alert">
+        <p className="text-[13px] text-rose-400" role="alert">
           {error}
         </p>
       )}
@@ -305,15 +305,15 @@ function DiscoveredList({ list, commit }) {
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-xs text-zinc-400">{d.category}</span>
-                    <span className="text-xs text-zinc-600">{new Date(d.createdAt).toLocaleDateString()}</span>
+                    <span className="rounded-full border border-[#27272a] px-2 py-0.5 text-[13px] text-zinc-400">{d.category}</span>
+                    <span className="text-[13px] text-zinc-600">{new Date(d.createdAt).toLocaleDateString()}</span>
                     <div className="ml-auto flex gap-2">
                       <button type="button" onClick={() => { setEditId(d.id); setEditDraft({ text: d.text, category: d.category }); }} className={BUTTON_GHOST}>Edit</button>
                       <button type="button" onClick={() => window.confirm('Hapus lore ini?') && commit(() => deleteDiscoveredLore(d.id), 'Lore dihapus.')} className={`${BUTTON_GHOST} hover:text-rose-400`}>Hapus</button>
                     </div>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-zinc-100">{d.text}</p>
-                  {d.source && <p className="mt-1 text-xs italic leading-relaxed text-zinc-500">“{d.source}”</p>}
+                  {d.source && <p className="mt-1 text-[13px] italic leading-relaxed text-zinc-500">“{d.source}”</p>}
                 </>
               )}
             </li>
@@ -340,7 +340,7 @@ function PronounRegisters() {
     <Panel title="Pronoun Registers" hint="Pick one per episode in Script HUD. The auditor flags mixed pronouns.">
       <ul className="space-y-1.5">
         {PRONOUN_REGISTERS.map((r) => (
-          <li key={r} className="flex items-baseline gap-3 rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-[13px]">
+          <li key={r} className="flex items-baseline gap-3 rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm">
             <code className="w-24 shrink-0 font-semibold text-amber-300">{r.replace(/\s/g, '')}</code>
             <span className="text-zinc-400">{REGISTER_NOTES[r] || 'Custom register.'}</span>
           </li>
@@ -470,8 +470,8 @@ export default function LoreTab({ notify, refreshKey = 0, candidates = [], onSav
           title={`Approved lore (${discovered.length})`}
           action={
             <span className="flex gap-2">
-              <button type="button" onClick={download} className={`${BUTTON_GHOST} !px-2.5 !py-1 text-xs`}>Export JSON</button>
-              <button type="button" onClick={() => fileRef.current?.click()} className={`${BUTTON_GHOST} !px-2.5 !py-1 text-xs`}>Import JSON</button>
+              <button type="button" onClick={download} className={`${BUTTON_GHOST} !px-2.5 !py-1 text-[13px]`}>Export JSON</button>
+              <button type="button" onClick={() => fileRef.current?.click()} className={`${BUTTON_GHOST} !px-2.5 !py-1 text-[13px]`}>Import JSON</button>
               <input ref={fileRef} type="file" accept="application/json,.json" onChange={onImport} className="hidden" aria-label="Import lore JSON file" />
             </span>
           }

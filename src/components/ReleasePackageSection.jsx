@@ -31,7 +31,7 @@ const INPUT =
 const BTN =
   'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
 const BTN_SMALL =
-  'rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
 const BTN_AMBER =
   'rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -72,7 +72,7 @@ function BlockHeader({ n, title, hint, right }) {
           <span className="mr-1.5 tabular-nums text-amber-400">{n}.</span>
           {title}
         </h4>
-        {hint && <p className="text-xs text-zinc-500">{hint}</p>}
+        {hint && <p className="text-[13px] text-zinc-500">{hint}</p>}
       </div>
       {right}
     </div>
@@ -85,7 +85,7 @@ function Warnings({ text }) {
   return (
     <ul className="mt-1.5 space-y-0.5" aria-label="Warnings">
       {list.map((w) => (
-        <li key={w} className="text-xs text-amber-300">
+        <li key={w} className="text-[13px] text-amber-300">
           {w}
         </li>
       ))}
@@ -182,7 +182,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold text-zinc-100">YouTube Description & Community Post</h3>
-          <p className="text-xs text-zinc-500">7-block description in a fixed order, plus the premiere post and comment replies.</p>
+          <p className="text-[13px] text-zinc-500">7-block description in a fixed order, plus the premiere post and comment replies.</p>
         </div>
         <CopyBtn value={hasScript ? releasePrompt() : ''} label="Copy Prompt (0 quota)" onFail={copyFailed} />
         <button type="button" onClick={generate} disabled={busy !== '' || !hasScript} className={BTN_AMBER}>
@@ -191,7 +191,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
       </div>
 
       {status && (
-        <p role="status" aria-live="polite" className="text-xs text-sky-300">
+        <p role="status" aria-live="polite" className="text-[13px] text-sky-300">
           {status}
         </p>
       )}
@@ -209,8 +209,8 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
 
       {pasteOpen && (
         <div className="space-y-2 rounded-lg border border-[#27272a] bg-[#09090b] p-3">
-          <p className="text-xs text-zinc-400">Run the copied prompt in a free web chat, then paste the JSON it returns here.</p>
-          <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={5} spellCheck={false} placeholder='{ "openingQuote": [...], "synopsis": "...", "hashtags": [...], "premierePost": "..." }' className={`${INPUT} font-mono text-xs`} aria-label="Pasted JSON" />
+          <p className="text-[13px] text-zinc-400">Run the copied prompt in a free web chat, then paste the JSON it returns here.</p>
+          <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={5} spellCheck={false} placeholder='{ "openingQuote": [...], "synopsis": "...", "hashtags": [...], "premierePost": "..." }' className={`${INPUT} font-mono text-[13px]`} aria-label="Pasted JSON" />
           <button type="button" onClick={applyPasted} disabled={!pasteText.trim()} className={BTN}>
             Apply JSON
           </button>
@@ -237,7 +237,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={5} title="@diovesper Social Links" hint="YouTube, TikTok, Instagram, X." />
-          <textarea value={d.socialLinks || SOCIAL_LINKS} onChange={(e) => setDesc({ socialLinks: e.target.value })} rows={4} className={`${INPUT} font-mono text-xs`} aria-label="Social links" />
+          <textarea value={d.socialLinks || SOCIAL_LINKS} onChange={(e) => setDesc({ socialLinks: e.target.value })} rows={4} className={`${INPUT} font-mono text-[13px]`} aria-label="Social links" />
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={6} title="Disclaimer" hint="Fictional M4F audio roleplay, 100% human voice acting." />
@@ -275,7 +275,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-semibold text-zinc-100">Community Premiere Post</h4>
-            <p className="text-xs text-zinc-500">100% lowercase. Warm, caring, subtly teasing. One listener: kamu.</p>
+            <p className="text-[13px] text-zinc-500">100% lowercase. Warm, caring, subtly teasing. One listener: kamu.</p>
           </div>
           <CopyBtn value={premiere} label="Copy post" onFail={copyFailed} />
         </div>

@@ -11,6 +11,8 @@
 //   - episode.releasePackage, pillar / pronounRegister / sceneSetting / continuityPresetId
 //   - V3 vocal registers, canonical Dio profile, live stream decks, continuity presets
 
+import { DIO_ACCESSORY_PROMPT, DIO_EAR_STUD, DIO_NECKLACE, DIO_RINGS, EAR_BAN_TAGS } from './dioCanon.js';
+
 export const STORAGE_KEYS = Object.freeze({
   episodes: 'vscript_episodes_v2',
   settings: 'vscript_settings_v2',
@@ -259,19 +261,24 @@ export const CANONICAL_DIO_PROFILE = deepFreeze({
     eyes: 'ice-blue',
     skin: 'smooth skin with zero moles',
   },
-  ears: { plain: true, earrings: false, piercings: false },
-  necklace: { description: 'thin silver chain necklace', label: 'kalung rantai perak tipis' },
+  // v1.5.0: ONE tiny black dot stud on the earlobe. Dangling earrings, hoops and flashy ear jewelry stay banned.
+  ears: {
+    stud: DIO_EAR_STUD,
+    studLabel: 'satu tindik stud titik hitam kecil minimalis di daun telinga',
+    banned: EAR_BAN_TAGS,
+  },
+  necklace: { description: DIO_NECKLACE, label: 'kalung rantai perak tipis' },
+  rings: { description: DIO_RINGS, label: 'cincin perak minimalis' },
   birthday: { month: 12, day: 24, label: '24 Desember' },
   tearAllergy: { label: 'alergi air mata' },
   motorcycle: { label: 'motor' },
   singingTaboo: { label: 'pantangan menyanyi' },
-  forbiddenVisuals: ['earrings', 'ear piercings', 'ear studs', 'moles', 'beauty marks'],
+  forbiddenVisuals: [...EAR_BAN_TAGS, 'moles', 'beauty marks'],
   imagePrompt:
     'Dio V., 25-29 year old man, 2D anime-manhwa illustration, slicked-back dusty pink hair with dark grown-out roots, ' +
     'two front bangs falling over the forehead, subtle thin slit on the right eyebrow, ice-blue eyes, ' +
-    'smooth skin with zero moles, plain bare ears, thin silver chain necklace',
-  negativeImagePrompt:
-    'earrings, ear piercings, ear studs, ear cuffs, moles, beauty marks, freckles, 3d render, photorealistic, extra fingers',
+    `smooth skin with zero moles, ${DIO_ACCESSORY_PROMPT}`,
+  negativeImagePrompt: `${EAR_BAN_TAGS.join(', ')}, moles, beauty marks, freckles, 3d render, photorealistic, extra fingers`,
 });
 
 /** Factory rules. Users can edit, delete, add and reset them. Ids of the original six rules are unchanged. */
@@ -294,11 +301,13 @@ export const DEFAULT_LORE_RULES = Object.freeze([
   }),
   Object.freeze({
     id: 'lore_no_earrings',
-    text: 'Aturan visual mutlak: telinga Dio selalu polos. DILARANG ada anting atau tindik dalam kondisi apa pun.',
+    text:
+      'Aturan visual mutlak: Dio hanya memakai satu tindik stud titik hitam kecil minimalis di daun telinga (single tiny black dot stud piercing on the earlobe). ' +
+      'DILARANG dangling earrings, hoop earrings, atau perhiasan telinga mencolok (flashy ear jewelry).',
   }),
   Object.freeze({
     id: 'lore_necklace',
-    text: 'Dio selalu memakai kalung rantai perak tipis yang punya nilai sentimental.',
+    text: 'Dio selalu memakai kalung rantai perak tipis (thin silver chain necklace) yang punya nilai sentimental, plus cincin perak minimalis (minimalist silver rings) di jarinya.',
   }),
   Object.freeze({ id: 'lore_birthday', text: 'Ulang tahun Dio jatuh pada 24 Desember.' }),
   Object.freeze({
@@ -316,6 +325,21 @@ export const DEFAULT_LORE_RULES = Object.freeze([
 ]);
 
 const DEFAULT_LORE_IDS = new Set(DEFAULT_LORE_RULES.map((r) => r.id));
+
+/** Factory texts from v1.4.0 and earlier. A stored rule that still equals one of them is upgraded to the v1.5.0 canon. */
+const LEGACY_LORE_TEXT = Object.freeze({
+  lore_no_earrings: 'Aturan visual mutlak: telinga Dio selalu polos. DILARANG ada anting atau tindik dalam kondisi apa pun.',
+  lore_necklace: 'Dio selalu memakai kalung rantai perak tipis yang punya nilai sentimental.',
+});
+
+/** Upgrades untouched v1.4.0 factory rules (ear + necklace) to the v1.5.0 canon. Edited rules are never changed. */
+export function upgradeLegacyLoreRules(list) {
+  return (Array.isArray(list) ? list : []).map((r) => {
+    const legacy = LEGACY_LORE_TEXT[r?.id];
+    if (!legacy || String(r.text || '').trim() !== legacy) return r;
+    return { ...r, text: DEFAULT_LORE_RULES.find((d) => d.id === r.id).text };
+  });
+}
 
 /** Fresh mutable copy of the factory rules. */
 export const defaultLoreRules = () => DEFAULT_LORE_RULES.map((r) => ({ id: r.id, text: r.text, isDefault: true }));
@@ -955,8 +979,8 @@ export const DEFAULT_LIVE_STREAM_TEMPLATE = Object.freeze({
   ]),
   safeLoreBoundaries: Object.freeze([
     'Jangan menyanyi walau diminta chat: Dio punya pantangan menyanyi. Tolak dengan santai.',
-    'Jangan menyebut atau menunjukkan anting atau tindik: telinga Dio selalu polos.',
-    'Jaga konsistensi: ulang tahun 24 Desember, alergi air mata, kalung rantai perak tipis.',
+    'Jangan menyebut atau menunjukkan dangling earrings, hoop earrings, atau perhiasan telinga mencolok: Dio hanya punya satu tindik stud titik hitam kecil di daun telinga.',
+    'Jaga konsistensi: ulang tahun 24 Desember, alergi air mata, kalung rantai perak tipis, cincin perak minimalis.',
     'Jangan membocorkan alur episode yang belum rilis.',
   ]),
 });
@@ -1007,7 +1031,7 @@ export const createContinuityPreset = (partial = {}) => normalizeContinuityPrese
 // Production Sheet (per-phase mix notes + SFX rows with English Pixabay keywords)
 // ---------------------------------------------------------------------------
 
-/** Phase mix: { key, eq, ambience, edited }. SFX row: { id, phaseKey, cue, keyword, lineNumber, edited, manual }. */
+/** Phase mix: { key, eq, ambience, edited }. SFX row: { id, phaseKey, cue, keyword, lineNumber, edited, manual, downloaded }. */
 export function normalizeProductionSheet(ps) {
   const x = obj(ps);
   const phases = (Array.isArray(x.phases) ? x.phases : [])
@@ -1026,6 +1050,7 @@ export function normalizeProductionSheet(ps) {
       lineNumber: Math.max(0, Math.round(Number(r.lineNumber)) || 0),
       edited: r.edited === true,
       manual: r.manual === true,
+      downloaded: r.downloaded === true, // v1.5.0: SFX file already downloaded from Pixabay
     }));
   return { phases, sfx, source: str(x.source), generatedAt: str(x.generatedAt) };
 }
@@ -1056,6 +1081,57 @@ function normalizeCurve(list) {
     .map((p) => ({ ratio: Number(p?.ratio), watch: Number(p?.watch) }))
     .filter((p) => Number.isFinite(p.ratio) && Number.isFinite(p.watch))
     .sort((a, b) => a.ratio - b.ratio);
+}
+
+/** { open_loop: { label, time, raw }, ... }. Only the 5 phase keys are kept. */
+export function normalizePhaseHeaders(h) {
+  const x = obj(h);
+  const out = {};
+  for (const def of PHASE_DEFINITIONS) {
+    const v = obj(x[def.key]);
+    const label = str(v.label).slice(0, 200);
+    const time = str(v.time).slice(0, 40);
+    const raw = str(v.raw).slice(0, 300);
+    if (label || time || raw) out[def.key] = { label, time, raw };
+  }
+  return out;
+}
+
+/**
+ * AI Script Doctor state. `snapshot` holds the raw (pre-polish) 5-phase split so "Revert to Raw Script" can restore it:
+ *   snapshot: { phases: [{ key, beatSummary, lines: [{ register, cue, pauseSeconds, dialog }] }], productionSheet, sfxKeywords }
+ */
+export function normalizePolish(p) {
+  const x = obj(p);
+  const snap = obj(x.snapshot);
+  const snapshot = Array.isArray(snap.phases) && snap.phases.length
+    ? {
+        phases: snap.phases.map((ph) => ({
+          key: str(obj(ph).key),
+          beatSummary: str(obj(ph).beatSummary),
+          lines: (Array.isArray(obj(ph).lines) ? obj(ph).lines : []).map((l) => ({
+            register: str(obj(l).register, 'SOFT'),
+            cue: str(obj(l).cue),
+            pauseSeconds: Math.max(0, Number(obj(l).pauseSeconds) || 0),
+            dialog: typeof obj(l).dialog === 'string' ? l.dialog : '',
+          })),
+        })),
+        productionSheet: normalizeProductionSheet(snap.productionSheet),
+        sfxKeywords: normalizeSfxKeywords(snap.sfxKeywords),
+      }
+    : null;
+  return {
+    applied: x.applied === true && Boolean(snapshot),
+    polishedAt: str(x.polishedAt),
+    revertedAt: str(x.revertedAt),
+    modelUsed: str(x.modelUsed),
+    log: (Array.isArray(x.log) ? x.log : []).map((l) => str(l)).filter(Boolean).slice(0, 24),
+    stats: (Array.isArray(x.stats) ? x.stats : [])
+      .map((r) => obj(r))
+      .filter((r) => PHASE_DEFINITIONS.some((d) => d.key === r.key))
+      .map((r) => ({ key: r.key, rawWords: Math.max(0, Math.round(Number(r.rawWords)) || 0), words: Math.max(0, Math.round(Number(r.words)) || 0), kept: r.kept === true })),
+    snapshot,
+  };
 }
 
 /**
@@ -1129,6 +1205,9 @@ export function normalizeEpisode(e) {
     shortsCut: normalizeShortsCut(x.shortsCut),
     sfxKeywords: normalizeSfxKeywords(x.sfxKeywords),
     rawScript: typeof x.rawScript === 'string' ? x.rawScript : '',
+    phaseHeaders: normalizePhaseHeaders(x.phaseHeaders), // v1.5.0: "FASE 1: ... (00:00 - 02:15)" shown as the Act subtitle badge
+    polish: normalizePolish(x.polish), // v1.5.0: AI Script Doctor log + raw snapshot for "Revert to Raw Script"
+    structuredAt: str(x.structuredAt),
     phases,
     blocks,
     blocksSyncHash: hashBlocks(blocks),

@@ -4,16 +4,16 @@ import { useCallback, useRef, useState } from 'react';
 
 export const CARD = 'rounded-xl border border-[#27272a] bg-[#121215]';
 export const INPUT =
-  'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
+  'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
   'focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40';
 export const BTN =
-  'vs-touch inline-flex min-h-[2rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-200 transition-colors ' +
+  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-200 transition-colors ' +
   'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
 export const BTN_SMALL =
-  'rounded-md border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs font-medium text-zinc-300 transition-colors ' +
+  'rounded-md border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-300 transition-colors ' +
   'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
 export const BTN_AMBER =
-  'vs-touch inline-flex min-h-[2rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3 py-1 text-[13px] font-semibold text-zinc-950 transition-colors hover:bg-amber-400 ' +
+  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 ' +
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60';
 
 /** 65 / 35 workstation grid. The right column is sticky below the top bar on desktop. */
@@ -26,7 +26,7 @@ const DOT_TONES = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-40
 export const Dot = ({ tone }) => <span className={`h-2 w-2 shrink-0 rounded-full ${DOT_TONES[tone]}`} aria-hidden="true" />;
 
 export const segmentCls = (active) =>
-  `px-2.5 py-1 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-40 ${
+  `px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-40 ${
     active ? 'bg-amber-500 text-zinc-950' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'
   }`;
 
@@ -37,7 +37,7 @@ const TONE_BADGE = {
   idle: 'border-zinc-700 bg-zinc-800/50 text-zinc-400',
 };
 export const Pill = ({ tone = 'idle', children, title }) => (
-  <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${TONE_BADGE[tone]}`}>
+  <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${TONE_BADGE[tone]}`}>
     {children}
   </span>
 );
@@ -55,8 +55,8 @@ export function Panel({ title, hint, action, children, className = '' }) {
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
-            {hint && <p className="mt-0.5 text-xs text-zinc-500">{hint}</p>}
+            <h3 className="text-[15px] font-semibold text-zinc-100">{title}</h3>
+            {hint && <p className="mt-0.5 text-[13px] text-zinc-500">{hint}</p>}
           </div>
           {action}
         </div>
@@ -101,20 +101,20 @@ export function CopyBox({ label, value, notify, hint, mono = false }) {
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-zinc-200">{label}</span>
+        <span className="text-sm font-medium text-zinc-200">{label}</span>
         <CopyButton value={value} notify={notify} />
       </div>
-      <pre className={`mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#27272a] bg-[#09090b] p-2.5 ${mono ? 'font-mono text-xs' : 'font-sans text-[13px]'} ${empty ? 'text-zinc-600' : 'text-zinc-300'}`}>
+      <pre className={`mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#27272a] bg-[#09090b] p-2.5 ${mono ? 'font-mono text-[13px]' : 'font-sans text-sm'} ${empty ? 'text-zinc-600' : 'text-zinc-300'}`}>
         {empty ? 'Empty' : value}
       </pre>
-      {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
+      {hint && <p className="mt-1 text-[13px] text-zinc-500">{hint}</p>}
     </div>
   );
 }
 
 /** Which model wrote an AI result. `Offline` when no model answered; `Fallback` when another model stepped in. */
 export function ModelBadge({ modelUsed, fellBack }) {
-  const base = 'rounded border px-1.5 py-0.5 text-xs';
+  const base = 'rounded border px-1.5 py-0.5 text-[13px]';
   if (!modelUsed) return <span className={`${base} border-zinc-700 text-zinc-400`}>Offline</span>;
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -126,8 +126,8 @@ export function ModelBadge({ modelUsed, fellBack }) {
 
 export const Stat = ({ label, value, sub }) => (
   <div className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2">
-    <p className="text-[11px] text-zinc-500">{label}</p>
-    <p className="mt-0.5 text-lg font-semibold leading-tight tabular-nums text-zinc-100">{value}</p>
-    {sub && <p className="text-[11px] text-zinc-500">{sub}</p>}
+    <p className="text-xs text-zinc-500">{label}</p>
+    <p className="mt-0.5 text-xl font-semibold leading-tight tabular-nums text-zinc-100">{value}</p>
+    {sub && <p className="text-xs text-zinc-500">{sub}</p>}
   </div>
 );

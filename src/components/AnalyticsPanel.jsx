@@ -4,6 +4,7 @@ import { channelInsights, topPerformers } from '../core/channelInsights.js';
 import { connectVideoToEpisode, sameTitle } from '../core/videoLink.js';
 import { signOut, syncFromYouTube } from '../core/youtubeService.js';
 import { clearYouTubeCache, loadSettings, loadYouTubeCache, saveYouTubeCache } from '../core/storageAdapter.js';
+import PerformanceChart from './PerformanceChart.jsx';
 import { BTN, BTN_AMBER, CARD, GRID_60_40, Panel, Stat } from './ui.jsx';
 
 // Dashboard > Analytics. Channel-wide only: no episode dropdowns, no Connect Video.
@@ -42,7 +43,7 @@ function VideoTable({ videos }) {
       title="Channel videos"
       hint={`${videos.length} synced from @diovesper`}
       action={
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort videos" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-xs text-zinc-200 focus:border-amber-500/60 focus:outline-none">
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort videos" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-amber-500/60 focus:outline-none">
           {Object.entries(SORTS).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
         </select>
       }
@@ -51,15 +52,15 @@ function VideoTable({ videos }) {
         <p className="text-sm text-zinc-500">No uploads found on this channel.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[#27272a]">
-          <div className="min-w-[40rem]">
-            <div className={`${grid} border-b border-[#27272a] bg-[#09090b] px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500`} role="row">
+          <div className="min-w-[44rem]">
+            <div className={`${grid} border-b border-[#27272a] bg-[#09090b] px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500`} role="row">
               <span>Title</span><span>Published</span><span className="text-right">Length</span><span className="text-right">Views</span><span className="text-right">Likes</span><span className="text-right">30s</span><span className="text-right">Avg dur.</span>
             </div>
             <ul className="max-h-[30rem] divide-y divide-[#27272a] overflow-y-auto">
               {rows.map((v) => (
-                <li key={v.id} className={`${grid} px-3 py-1.5 text-[13px] text-zinc-300 hover:bg-zinc-900/40`}>
+                <li key={v.id} className={`${grid} px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-900/40`}>
                   <span className="truncate text-zinc-100" title={v.title}>{v.title}</span>
-                  <span className="text-xs text-zinc-500">{new Date(v.publishedAt).toLocaleDateString()}</span>
+                  <span className="text-[13px] text-zinc-500">{new Date(v.publishedAt).toLocaleDateString()}</span>
                   <span className="text-right tabular-nums">{formatDuration(v.durationSec)}</span>
                   <span className="text-right tabular-nums">{fmtInt(v.views)}</span>
                   <span className="text-right tabular-nums">{fmtInt(v.likes)}</span>
@@ -78,19 +79,19 @@ function VideoTable({ videos }) {
 function RankList({ title, items, metric }) {
   return (
     <div>
-      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
       {items.length ? (
         <ol className="mt-1.5 space-y-1">
           {items.map((v, i) => (
-            <li key={v.id} className="flex items-center gap-2 text-[13px]">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-500/15 text-[11px] font-semibold text-amber-300">{i + 1}</span>
+            <li key={v.id} className="flex items-center gap-2 text-sm">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-500/15 text-xs font-semibold text-amber-300">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate text-zinc-200" title={v.title}>{v.title}</span>
               <span className="shrink-0 tabular-nums text-zinc-400">{metric(v)}</span>
             </li>
           ))}
         </ol>
       ) : (
-        <p className="mt-1.5 text-xs text-zinc-600">No data yet.</p>
+        <p className="mt-1.5 text-[13px] text-zinc-600">No data yet.</p>
       )}
     </div>
   );
@@ -101,10 +102,10 @@ function InsightRows({ title, rows }) {
   const max = Math.max(...rows.map((r) => r.avgViews), 1);
   return (
     <div>
-      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
       <ul className="mt-1.5 space-y-1.5">
         {rows.map((r) => (
-          <li key={r.label} className="text-xs">
+          <li key={r.label} className="text-[13px]">
             <div className="flex items-baseline justify-between gap-2 text-zinc-300">
               <span className="truncate">{r.label} <span className="text-zinc-600">· {r.count} {r.count === 1 ? 'video' : 'videos'}</span></span>
               <span className="shrink-0 tabular-nums text-zinc-400">{fmtInt(r.avgViews)} avg{r.avgHook !== null ? ` · ${r.avgHook.toFixed(0)}% @30s` : ''}</span>
@@ -189,11 +190,11 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
         <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 border-amber-500/30 px-4 py-3`}>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-zinc-100">YouTube channel sync</h2>
-            <p className="text-xs text-zinc-500">Videos, views, likes, retention. No AI used.{sync && lastSyncedAt ? ` Last synced ${fmtDateTime(lastSyncedAt)}.` : ''}</p>
+            <p className="text-[13px] text-zinc-500">Videos, views, likes, retention. No AI used.{sync && lastSyncedAt ? ` Last synced ${fmtDateTime(lastSyncedAt)}.` : ''}</p>
           </div>
           {sync && <button type="button" onClick={handleDisconnect} disabled={busy} className={BTN}>Disconnect</button>}
           <button type="button" onClick={handleSync} disabled={busy} className={BTN_AMBER}>{busy ? 'Syncing...' : sync ? 'Sync Now' : 'Connect and sync'}</button>
-          <div aria-live="polite" className="basis-full text-xs empty:hidden">
+          <div aria-live="polite" className="basis-full text-[13px] empty:hidden">
             {busy && progress && <p className="text-zinc-400">{progress}</p>}
             {error && <p className="text-rose-400" role="alert">{error}</p>}
             {!busy && cacheWarning && <p className="text-amber-400" role="alert">{cacheWarning}</p>}
@@ -209,6 +210,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
               <Stat label="Avg Views / Video" value={fmtInt(totals.avg)} />
             </div>
             <VideoTable videos={videos} />
+            <PerformanceChart videos={videos} />
           </>
         ) : (
           !busy && <div className={`${CARD} p-4 text-sm text-zinc-500`}>Sync your channel to see subscribers, video performance and insights here.</div>
@@ -228,7 +230,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
           ) : (
             <div className="space-y-3">
               {insights.lines.length > 0 && (
-                <ul className="space-y-1 text-[13px] text-zinc-300">
+                <ul className="space-y-1 text-sm text-zinc-300">
                   {insights.lines.map((l) => (
                     <li key={l} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{l}</span></li>
                   ))}
@@ -236,7 +238,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
               )}
               <InsightRows title="Themes by average views" rows={insights.themes} />
               <InsightRows title="Length buckets" rows={insights.lengths} />
-              {!insights.themes.length && <p className="text-xs text-zinc-600">No known themes in the titles yet. Length buckets above still apply.</p>}
+              {!insights.themes.length && <p className="text-[13px] text-zinc-600">No known themes in the titles yet. Length buckets above still apply.</p>}
             </div>
           )}
         </Panel>

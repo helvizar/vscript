@@ -32,7 +32,7 @@ const DOTS = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-400', i
 
 function Badge({ tone, children }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONES[tone]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] font-medium ${TONES[tone]}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${DOTS[tone]}`} aria-hidden="true" />
       {children}
     </span>
@@ -75,7 +75,7 @@ function Field({ id, label, badge, hint, children }) {
         {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
       </div>
       {children}
-      {hint && <p className="text-xs leading-relaxed text-zinc-500">{hint}</p>}
+      {hint && <p className="text-[13px] leading-relaxed text-zinc-500">{hint}</p>}
     </div>
   );
 }
@@ -129,7 +129,7 @@ function BackupSection({ onImported }) {
         <h3 id="backup-title" className="text-sm font-medium text-zinc-200">
           JSON backup
         </h3>
-        <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+        <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
           Everything lives in this browser, so export a backup before clearing site data or switching computers.
         </p>
       </div>
@@ -140,7 +140,7 @@ function BackupSection({ onImported }) {
         <button type="button" onClick={() => fileInput.current?.click()} className={BUTTON_GHOST}>
           Import backup
         </button>
-        <label className="flex items-center gap-2 text-xs text-zinc-500">
+        <label className="flex items-center gap-2 text-[13px] text-zinc-500">
           <span>Import mode</span>
           <select value={mode} onChange={(e) => setMode(e.target.value)} className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5 text-sm text-zinc-200">
             <option value="merge">Merge with current data</option>
@@ -150,7 +150,7 @@ function BackupSection({ onImported }) {
         <input ref={fileInput} type="file" accept="application/json,.json" onChange={handleFile} className="hidden" aria-label="Backup file" />
       </div>
       {message.text && (
-        <p className={`text-xs ${message.kind === 'ok' ? 'text-emerald-400' : 'text-rose-400'}`} role={message.kind === 'error' ? 'alert' : 'status'}>
+        <p className={`text-[13px] ${message.kind === 'ok' ? 'text-emerald-400' : 'text-rose-400'}`} role={message.kind === 'error' ? 'alert' : 'status'}>
           {message.text}
         </p>
       )}
@@ -358,12 +358,12 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
                       {showKey ? 'Hide' : 'Show'}
                     </button>
                   </div>
-                  <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-xs leading-relaxed text-zinc-400">
+                  <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-[13px] leading-relaxed text-zinc-400">
                     Google AI Studio enforces the Free Tier limits (5 requests per minute, 20 per day) per Project / Google account. Add keys from separate projects or Google accounts and VScript rotates to the next key
                     automatically when one hits 429 or its daily limit. Requests are also spaced about 13 seconds apart so you stay under 5 per minute.
                   </p>
                   {status.message && (status.state === 'invalid' || status.state === 'error') && (
-                    <p className="text-xs text-rose-400" role="alert">
+                    <p className="text-[13px] text-rose-400" role="alert">
                       {status.message}
                     </p>
                   )}
@@ -450,7 +450,7 @@ export default function IntegrationsModal({ open, onClose, onSaved }) {
                     spellCheck={false}
                     className={INPUT}
                   />
-                  <p className="text-xs leading-relaxed text-zinc-500">
+                  <p className="text-[13px] leading-relaxed text-zinc-500">
                     Also enable the YouTube Data API v3 and YouTube Analytics API for the project, and add your Google account as a test user.
                   </p>
                 </Field>

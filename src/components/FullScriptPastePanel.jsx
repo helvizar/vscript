@@ -33,7 +33,7 @@ function Badge({ children, tone = 'neutral', title }) {
     busy: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
   };
   return (
-    <span title={title} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-medium tabular-nums ${tones[tone]}`}>
+    <span title={title} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[13px] font-medium tabular-nums ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -50,22 +50,22 @@ function Report({ report, onClose }) {
     <div className="mt-4 rounded-lg border border-[#27272a] bg-[#09090b] p-4" aria-label="Structure report">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-zinc-100">Hasil AI Auto Structure</h3>
-        <span className="text-xs text-zinc-500">
-          {report.lineCount} baris · {report.words} kata · {report.manual ? 'Manual AI Bridge (0 kuota)' : report.offline ? 'split lokal (tanpa AI)' : 'Gemini'}
+        <span className="text-[13px] text-zinc-500">
+          {report.lineCount} baris · {report.words} kata · {report.locked ? 'FASE = Act terkunci · ' : ''}{report.manual ? 'Manual AI Bridge (0 kuota)' : report.offline ? 'split lokal (tanpa AI)' : report.polish ? 'Gemini + AI Script Doctor' : 'Gemini'}
         </span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-xs text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+        <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
           Tutup
         </button>
       </div>
 
       {report.warnings?.map((w) => (
-        <p key={w} role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+        <p key={w} role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-300">
           {w}
         </p>
       ))}
-      {report.error && <p className="mt-3 text-xs text-amber-300">Gemini gagal: {report.error}</p>}
+      {report.error && <p className="mt-3 text-[13px] text-amber-300">Gemini gagal: {report.error}</p>}
 
-      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+      <div className="mt-3 flex flex-wrap gap-2 text-[13px]">
         {report.phaseCounts.map((p) => (
           <span key={p.key} className="rounded-md border border-[#27272a] px-2 py-1 text-zinc-400">
             {p.title}: <span className="tabular-nums text-zinc-200">{p.lines}</span>
@@ -77,12 +77,12 @@ function Report({ report, onClose }) {
         <p className="mt-3 text-sm text-emerald-300">Lolos cek gaya dan canon. Tidak ada temuan.</p>
       ) : (
         <>
-          <p className="mt-3 text-xs text-zinc-400">
+          <p className="mt-3 text-[13px] text-zinc-400">
             {counts.error} canon error · {counts.warn} kata dilarang · {counts.info} catatan gaya
           </p>
           <ul className="mt-2 space-y-1.5">
             {shown.map((i) => (
-              <li key={i.id} className={`flex flex-wrap items-baseline gap-x-2 rounded-md border px-3 py-1.5 text-xs ${SEVERITY_STYLE[i.severity]}`}>
+              <li key={i.id} className={`flex flex-wrap items-baseline gap-x-2 rounded-md border px-3 py-1.5 text-[13px] ${SEVERITY_STYLE[i.severity]}`}>
                 <span className="font-semibold">{TYPE_LABEL[i.type]}</span>
                 <span className="text-zinc-400">
                   {i.phaseTitle} · baris {i.lineNumber}
@@ -92,7 +92,7 @@ function Report({ report, onClose }) {
             ))}
           </ul>
           {issues.length > 8 && (
-            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-xs font-medium text-amber-400 hover:text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-[13px] font-medium text-amber-400 hover:text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
               {showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${issues.length})`}
             </button>
           )}
@@ -107,6 +107,7 @@ export default function FullScriptPastePanel({
   onTextChange,
   onPasteText,
   onAutoStructure,
+  onQuickSplit,
   onClear,
   busy = false,
   busyText = '',
@@ -193,25 +194,28 @@ export default function FullScriptPastePanel({
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
             Clear
           </button>
-          <button type="button" onClick={onToggleBridge} aria-pressed={bridgeOpen} className={`vs-touch rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${bridgeOpen ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'}`}>
+          <button type="button" onClick={onQuickSplit} disabled={!hasText || busy} title="Local split. Locks FASE/ACT headers 1:1, no AI call." className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
+            Quick Split (0 Quota)
+          </button>
+          <button type="button" onClick={onToggleBridge} aria-pressed={bridgeOpen} className={`vs-touch rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${bridgeOpen ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'}`}>
             Manual AI Bridge (0 Quota)
           </button>
-          <button type="button" onClick={runAutoStructure} disabled={!hasText || busy} className="vs-touch rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" onClick={runAutoStructure} disabled={!hasText || busy} className="vs-touch rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? busyText || 'Menyusun…' : 'AI Auto Structure'}
           </button>
         </div>
       </div>
 
       {(busy || status) && (
-        <p role="status" aria-live="polite" className="border-t border-[#27272a] px-4 py-2 text-xs text-sky-300">
+        <p role="status" aria-live="polite" className="border-t border-[#27272a] px-4 py-2 text-[13px] text-sky-300">
           {status || busyText || 'Menyusun…'}
         </p>
       )}
       {showQuotaHint && (
-        <p className="border-t border-[#27272a] px-4 py-2 text-xs text-amber-300">
+        <p className="border-t border-[#27272a] px-4 py-2 text-[13px] text-amber-300">
           API quota or server is the problem right now.{' '}
           <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
             Open Manual AI Bridge (0 Quota)
@@ -221,7 +225,7 @@ export default function FullScriptPastePanel({
       )}
 
       <div id={bodyId} hidden={!expanded} className="border-t border-[#27272a] p-4">
-        <label htmlFor={taId} className="mb-2 block text-xs font-medium text-zinc-400">
+        <label htmlFor={taId} className="mb-2 block text-[13px] font-medium text-zinc-400">
           Script lengkap. Tempel dengan Ctrl+V, di mana saja di halaman ini.
         </label>
         <textarea

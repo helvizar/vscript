@@ -9,14 +9,14 @@ import { Dot, Panel, Stat } from './ui.jsx';
 
 function Check({ tone, label, value, detail }) {
   return (
-    <li className="flex items-start gap-2 text-[13px]">
+    <li className="flex items-start gap-2 text-sm">
       <span className="mt-1.5"><Dot tone={tone} /></span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
           <span className="text-zinc-300">{label}</span>
           <span className="shrink-0 font-semibold tabular-nums text-zinc-100">{value}</span>
         </span>
-        {detail && <span className="block truncate text-[11px] text-zinc-500">{detail}</span>}
+        {detail && <span className="block truncate text-xs text-zinc-500">{detail}</span>}
       </span>
     </li>
   );
@@ -34,7 +34,7 @@ export default function ScriptHud({ episode, extraIssues = [], onPronounChange }
     <Panel
       title="Live Script HUD"
       action={
-        <select value={reg} onChange={(e) => onPronounChange(e.target.value)} aria-label="Pronoun register" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-xs text-zinc-100 focus:border-amber-500/60 focus:outline-none">
+        <select value={reg} onChange={(e) => onPronounChange(e.target.value)} aria-label="Pronoun register" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-100 focus:border-amber-500/60 focus:outline-none">
           {PRONOUN_REGISTERS.map((r) => <option key={r} value={r}>{r}</option>)}
           {!PRONOUN_REGISTERS.includes(reg) && <option value={reg}>{reg}</option>}
         </select>
@@ -45,15 +45,18 @@ export default function ScriptHud({ episode, extraIssues = [], onPronounChange }
         <Stat label="Est. duration" value={formatDuration(a.seconds)} sub={has ? (gap >= 0 ? `+${formatDuration(gap)} over 10:00` : `${formatDuration(-gap)} short of 10:00`) : 'No script yet'} />
       </div>
       {!has ? (
-        <p className="mt-3 text-xs text-zinc-600">Write or structure a script to run the checks.</p>
+        <p className="mt-3 text-[13px] text-zinc-600">Write or structure a script to run the checks.</p>
       ) : (
         <ul className="mt-3 space-y-2" aria-label="Script checks">
           <Check tone={a.stiff.length ? 'warn' : 'ok'} label={'Stiff "tidak" (use ga / ngga)'} value={a.stiff.length} detail={a.stiff.length ? sample(a.stiff) : /saya|anda/i.test(reg) ? 'Formal register: allowed' : undefined} />
           <Check tone={a.banned.length ? 'warn' : 'ok'} label="Banned poetic words" value={a.banned.length} detail={a.banned.length ? sample(a.banned) : undefined} />
           <Check tone={p.mismatches ? 'warn' : 'ok'} label={`Pronouns (${reg})`} value={p.mismatches ? `${p.mismatches} off` : 'Consistent'} detail={p.mismatches ? `casual ${p.counts.casual} · gue/lu ${p.counts.street} · saya/anda ${p.counts.formal}` : undefined} />
-          <Check tone={a.canon.length ? 'bad' : 'ok'} label="Canon (earrings, moles, singing)" value={a.canon.length} detail={a.canon.length ? sample(a.canon) : undefined} />
+          <Check tone={a.canon.length ? 'bad' : 'ok'} label="Canon (ear jewelry, moles, singing)" value={a.canon.length} detail={a.canon.length ? sample(a.canon) : undefined} />
         </ul>
       )}
+      <p className="mt-3 border-t border-[#27272a] pt-2.5 text-[13px] leading-relaxed text-zinc-500">
+        Dio canon: single tiny black dot ear stud, thin silver chain, minimalist silver rings. No dangling or hoop earrings, no moles. Birthday 24 Dec, tear allergy, never sings.
+      </p>
     </Panel>
   );
 }

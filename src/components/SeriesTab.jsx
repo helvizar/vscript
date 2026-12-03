@@ -9,6 +9,7 @@ import {
 } from '../core/schema.js';
 import { BUTTON_GHOST, BUTTON_PRIMARY, Badge, CARD, Field, INPUT } from './formKit.jsx';
 import { GRID_50_50 } from './ui.jsx';
+import SeriesStarter from './SeriesStarter.jsx';
 import { buildContinuityContext, priorSeriesEpisodes } from '../core/seriesContext.js';
 
 // Series tab: Series Continuity & Universe Presets (moved here from Settings). Changes save instantly.
@@ -64,22 +65,22 @@ function PresetCard({ preset, onEdit, onDelete }) {
               <span>{e}</span>
             </li>
           ))}
-          {extra > 0 && <li className="text-xs text-zinc-500">+{extra} more events</li>}
+          {extra > 0 && <li className="text-[13px] text-zinc-500">+{extra} more events</li>}
         </ul>
       ) : (
-        <p className="mt-2.5 text-xs text-zinc-500">No previous events yet.</p>
+        <p className="mt-2.5 text-[13px] text-zinc-500">No previous events yet.</p>
       )}
 
-      {preset.activeNotes && <p className="mt-2 text-xs leading-relaxed text-zinc-500">Notes: {preset.activeNotes}</p>}
+      {preset.activeNotes && <p className="mt-2 text-[13px] leading-relaxed text-zinc-500">Notes: {preset.activeNotes}</p>}
 
       <details className="mt-2">
-        <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-200">Preview what the AI receives</summary>
-        <pre className="mt-1.5 whitespace-pre-wrap rounded-lg border border-[#27272a] bg-[#121215] p-2 text-xs leading-relaxed text-zinc-400">
+        <summary className="cursor-pointer text-[13px] text-zinc-400 hover:text-zinc-200">Preview what the AI receives</summary>
+        <pre className="mt-1.5 whitespace-pre-wrap rounded-lg border border-[#27272a] bg-[#121215] p-2 text-[13px] leading-relaxed text-zinc-400">
           {buildContinuityContext(preset)}
         </pre>
       </details>
 
-      {!Number.isNaN(updated.getTime()) && <p className="mt-2 text-xs text-zinc-600">Updated {updated.toLocaleDateString()}</p>}
+      {!Number.isNaN(updated.getTime()) && <p className="mt-2 text-[13px] text-zinc-600">Updated {updated.toLocaleDateString()}</p>}
     </li>
   );
 }
@@ -156,7 +157,7 @@ function ContinuitySection({ refreshKey, onPresetsChanged }) {
           <h3 id="continuity-title" className="text-sm font-medium text-zinc-200">
             Series Continuity & Universe Presets
           </h3>
-          <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+          <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
             Save what happened in Part 1 once. Attach the preset to a Part 2+ episode and the AI treats those events as canon, with the same universe,
             pillar and pronouns. Write events and notes in Bahasa Indonesia. Changes save instantly.
           </p>
@@ -284,7 +285,7 @@ function ContinuitySection({ refreshKey, onPresetsChanged }) {
         ))}
 
       {error && (
-        <p className="text-xs text-rose-400" role="alert">
+        <p className="text-[13px] text-rose-400" role="alert">
           {error}
         </p>
       )}
@@ -308,7 +309,7 @@ function EpisodeSeriesSection({ episodes, presets, onEpisodeChange }) {
         <h3 id="series-eps-title" className="text-sm font-medium text-zinc-200">
           Episode recaps
         </h3>
-        <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+        <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
           Link an episode to a series, then write a short recap and the relationship status at the end of it (Bahasa Indonesia). Later episodes in the same series receive the recaps of the earlier ones
           automatically. Episodes are ordered by creation date.
         </p>
@@ -379,17 +380,17 @@ function RelationshipArc({ episodes, presets }) {
     <section aria-labelledby="arc-title" className="space-y-3">
       <div>
         <h3 id="arc-title" className="text-sm font-medium text-zinc-200">Relationship arc</h3>
-        <p className="mt-0.5 text-xs text-zinc-500">How Dio and the listener move from part to part. Taken from each recap&apos;s status line.</p>
+        <p className="mt-0.5 text-[13px] text-zinc-500">How Dio and the listener move from part to part. Taken from each recap&apos;s status line.</p>
       </div>
       {!arcs.length ? (
         <p className="rounded-lg border border-dashed border-[#27272a] px-3 py-3 text-center text-sm text-zinc-500">Link episodes to a series to see the arc.</p>
       ) : (
         arcs.map(({ preset, eps }) => (
           <div key={preset.id} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
-            <p className="text-[13px] font-semibold text-zinc-100">{preset.seriesName || 'Untitled series'}</p>
+            <p className="text-sm font-semibold text-zinc-100">{preset.seriesName || 'Untitled series'}</p>
             <ol className="mt-2 space-y-2 border-l border-[#27272a] pl-3">
               {eps.map((ep, i) => (
-                <li key={ep.id} className="relative text-xs">
+                <li key={ep.id} className="relative text-[13px]">
                   <span className="absolute -left-[17px] top-1 h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
                   <p className="text-zinc-300">Part {i + 1}: {ep.title || 'Untitled episode'}</p>
                   <p className={statusOf(ep.seriesRecap) ? 'text-zinc-500' : 'text-zinc-700'}>{statusOf(ep.seriesRecap) || 'No recap yet'}</p>
@@ -409,7 +410,7 @@ function RelationshipArc({ episodes, presets }) {
  *   Right  Relationship arc tracker + episode continuity recaps
  * episodes + onEpisodeChange(id, changes) come from App, which owns and saves the episode list.
  */
-export default function SeriesTab({ refreshKey = 0, episodes = [], onEpisodeChange }) {
+export default function SeriesTab({ refreshKey = 0, episodes = [], onEpisodeChange, notify }) {
   const [presets, setPresets] = useState(() => loadContinuityPresets());
   const reload = () => setPresets(loadContinuityPresets());
   useEffect(() => {
@@ -417,18 +418,21 @@ export default function SeriesTab({ refreshKey = 0, episodes = [], onEpisodeChan
   }, [refreshKey]);
 
   return (
-    <div className={GRID_50_50} aria-label="Series">
-      <div className={`${CARD} min-w-0 p-4`}>
-        <ContinuitySection refreshKey={refreshKey} onPresetsChanged={reload} />
-      </div>
-      <div className="min-w-0 space-y-3.5">
-        <div className={`${CARD} p-4`}>
-          <RelationshipArc episodes={episodes} presets={presets} />
+    <div className="space-y-4">
+      <div className={GRID_50_50} aria-label="Series">
+        <div className={`${CARD} min-w-0 p-4`}>
+          <ContinuitySection refreshKey={refreshKey} onPresetsChanged={reload} />
         </div>
-        <div className={`${CARD} p-4`}>
-          <EpisodeSeriesSection episodes={episodes} presets={presets} onEpisodeChange={onEpisodeChange} />
+        <div className="min-w-0 space-y-3.5">
+          <div className={`${CARD} p-4`}>
+            <RelationshipArc episodes={episodes} presets={presets} />
+          </div>
+          <div className={`${CARD} p-4`}>
+            <EpisodeSeriesSection episodes={episodes} presets={presets} onEpisodeChange={onEpisodeChange} />
+          </div>
         </div>
       </div>
+      <SeriesStarter presets={presets} episodes={episodes} onCreated={reload} notify={notify} />
     </div>
   );
 }

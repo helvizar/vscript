@@ -22,6 +22,7 @@ import {
   normalizeLiveStreamDeck,
   normalizeLoreRules,
   normalizeSettings,
+  upgradeLegacyLoreRules,
 } from './schema.js';
 
 function read(key, fallback) {
@@ -97,7 +98,8 @@ export function resetSettings() {
 /** Current rules: stored list if one exists, else the factory defaults. */
 export function loadLoreRules() {
   const raw = read(STORAGE_KEYS.lore, null);
-  return Array.isArray(raw) ? normalizeLoreRules(raw) : defaultLoreRules();
+  // v1.5.0: untouched v1.4.0 ear / necklace factory rules are upgraded to the new canon on read.
+  return Array.isArray(raw) ? normalizeLoreRules(upgradeLegacyLoreRules(raw)) : defaultLoreRules();
 }
 
 export function saveLoreRules(rules) {

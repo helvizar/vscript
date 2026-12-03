@@ -29,6 +29,8 @@ import {
 import { loadLoreRules, loadSettings, parseApiKeys, saveSelectedModel } from './storageAdapter.js';
 import { LORE_CATEGORIES, buildLorePromptContext, discoveredLoreLines, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { assembleFromLineIndex, buildCompactPrompt, numberScript } from './scriptStructurer.js';
+import { applyDoctor, buildDoctorPrompt } from './scriptDoctor.js';
+import { DIO_ACCESSORY_PROMPT, enforceDioPrompts } from './dioCanon.js';
 import { seriesPromptBlock } from './seriesContext.js';
 import { buildReviewPrompt, normalizeReviewJson } from './reviewEngine.js';
 import { buildPolishPrompt, parsePolishJson } from './phasePolish.js';
@@ -911,12 +913,10 @@ export async function analyzeCommentsAndRetention(input, options = {}) {
 // Multimodal: reference image -> 3 A/B thumbnail packages
 // ---------------------------------------------------------------------------
 
-const EAR_WORDS = /\b(?:earrings?|piercings?|ear\s*studs?)\b/i;
-
 // Canon beats the AI. Fixes what can be fixed in code and reports the rest as warnings.
-function enforcePacketRules(packets, loreRules) {
+// v1.5.0 canon: ONE tiny black dot ear stud + minimalist silver rings + thin silver chain. No dangling/hoop earrings.
+function enforcePacketRules(packets) {
   const warnings = [];
-  const banEarrings = loreRules.some((r) => EAR_WORDS.test(r.text) && /\bno\b/i.test(r.text));
 
   const fixed = packets.map((p, i) => {
     let title = p.youtubeTitle;
@@ -933,20 +933,9 @@ function enforcePacketRules(packets, loreRules) {
       if (/\baku\b/i.test(title)) warnings.push(`Option ${i + 1} title contains "Aku". Edit it before use.`);
     }
 
-    let positivePrompt = p.positivePrompt;
-    let negativePrompt = p.negativePrompt;
-    if (banEarrings) {
-      // Drop any comma-separated phrase of the positive prompt that mentions earrings or piercings.
-      positivePrompt = positivePrompt
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => s && !EAR_WORDS.test(s))
-        .join(', ');
-      const missing = [];
-      if (!/earring/i.test(negativePrompt)) missing.push('earrings');
-      if (!/piercing/i.test(negativePrompt)) missing.push('piercings');
-      negativePrompt = [negativePrompt, ...missing].filter(Boolean).join(', ');
-    }
+    const enforced = enforceDioPrompts(p.positivePrompt, p.negativePrompt);
+    if (enforced.changes.length) warnings.push(`Option ${i + 1}: ${enforced.changes.join(' ')}`);
+    const { positivePrompt, negativePrompt } = enforced;
     return { ...p, youtubeTitle: title, positivePrompt, negativePrompt };
   });
   return { packets: fixed, warnings };
@@ -957,7 +946,7 @@ async function packetsOnline(apiKey, input, loreRules, options) {
   const prompt = `You receive ONE character reference image and the character canon. Do three things.
 
 1) Analyze the image: hair, eyes, expression, outfit, lighting mood. Describe each in short English.
-2) Merge those traits with the canon below. The canon always wins: if the image contradicts it (for example earrings), follow the canon.
+2) Merge those traits with the canon below. The canon always wins: if the image contradicts it (for example dangling earrings or hoops), follow the canon.
 3) Create exactly 3 A/B testing thumbnail packages for this YouTube episode.
 
 CHARACTER CANON (Dio):
@@ -991,7 +980,7 @@ Title rules:
 - The three options must take clearly different angles so the A/B test is meaningful.
 
 Image prompt rules:
-- positivePrompt and negativePrompt are English only. Include the character's traits from the image and the canon's visual rules (for example the silver necklace). Use motorcycle or helmet elements only when they fit the concept.
+- positivePrompt and negativePrompt are English only. negativePrompt must include: dangling earrings, hoop earrings, flashy ear jewelry. Include the character's traits from the image and the canon's visual rules. Always include these accessories in positivePrompt: ${DIO_ACCESSORY_PROMPT}. Never use dangling earrings, hoop earrings or flashy ear jewelry. Use motorcycle or helmet elements only when they fit the concept.
 - Follow every visual rule in the canon. If it forbids something, never put it in positivePrompt and list it in negativePrompt.
 - Reserve clean space in the composition for the thumbnail text.
 Exactly 3 packets. Everything except visualTraits, positivePrompt and negativePrompt is Bahasa Indonesia.`;
@@ -1007,7 +996,7 @@ Exactly 3 packets. Everything except visualTraits, positivePrompt and negativePr
 
   const packets = normalizePackets(g.json.packets);
   if (packets.length !== 3) throw new Error(`AI returned ${packets.length} packages instead of 3.`);
-  const enforced = enforcePacketRules(packets, loreRules);
+  const enforced = enforcePacketRules(packets);
   const t = g.json.visualTraits || {};
   return {
     visualTraits: {
@@ -1223,32 +1212,65 @@ export async function generateDescriptionParts(input, options = {}) {
 // Full-script AI Auto Structure (5 canonical phases, teleprompter lines)
 // ---------------------------------------------------------------------------
 
-// ONE call per script. The AI sees numbered lines [L001]... and returns only line numbers: phase ranges, register
-// changes, cues, lore candidates, audit flags and production notes. assembleFromLineIndex() then rebuilds the
-// phases from the user's own lines, so 100% of the Indonesian text is kept untouched.
-async function structureOnline(apiKey, raw, options) {
-  const numbered = numberScript(raw);
-  if (!numbered.count) throw new Error('The script has no spoken lines to structure.');
+// Structure step (AI only when the script has no FASE/ACT/BABAK headers): ONE call. The AI sees numbered lines [L001]...
+// and returns only line numbers. assembleFromLineIndex() rebuilds the phases from the user's own lines.
+async function structureOnline(apiKey, numbered, options) {
   const prompt = buildCompactPrompt({ numbered, loreContext: buildLorePromptContext(), seriesContext: options.seriesContext });
   const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.3, onStatus: options.onStatus });
   return { ...assembleFromLineIndex(numbered, g.json, { pronounRegister: options.pronounRegister }), manual: false, ...meta(g) };
 }
 
+// AI Script Doctor: ONE request polishes all 5 (already fixed) phases.
+async function doctorOnline(apiKey, base, options) {
+  const prompt = buildDoctorPrompt({
+    phases: base.phases,
+    headers: base.headers,
+    pronounRegister: options.pronounRegister,
+    loreContext: buildLorePromptContext(),
+    seriesContext: options.seriesContext,
+  });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.6, onStatus: options.onStatus });
+  return { ...applyDoctor(base, g.json, { pronounRegister: options.pronounRegister, modelUsed: g.modelUsed }), ...meta(g) };
+}
+
 /**
- * Full pasted script -> { phases: [{ key, beatSummary, lines: [{ register, cue, pauseSeconds, dialog }] }] x5,
- * lore: [{ id, text, category, source }], issues: [...], production: { phases, sfx, keywords },
- * warnings, offline, modelUsed, fellBack, error? }.
- * options: { apiKey?, model?, onStatus?, seriesContext?, pronounRegister? }
- * No key, or every key/model failed -> exact local split (offline: true, error set when a request failed).
+ * Full pasted script -> {
+ *   phases: [{ key, beatSummary, lines }] x5 (polished), rawPhases (the unpolished 5-phase split),
+ *   lore, issues, production: { phases, sfx, keywords }, warnings, title, headers, locked,
+ *   polish: { log, stats, applied, warnings, polishedCount, modelUsed } | null,
+ *   offline, modelUsed, fellBack, error? }.
+ * options: { apiKey?, model?, onStatus?, seriesContext?, pronounRegister?, polish? (default true) }
+ *
+ * 1. Script with FASE/ACT/BABAK 1-5 headers: phases are locked locally 1:1 (no AI can move a line).
+ *    No headers: Gemini splits it into 5 acts at natural scene / mood transitions.
+ * 2. Then the AI Script Doctor polishes the phases (one request). No key or a failed request: the raw split is kept
+ *    (offline: true, error set when a request failed).
  */
 export async function structureFullScript(rawScript, options = {}) {
   const raw = String(rawScript || '').trim();
   if (!raw) throw new Error('Script is empty.');
-  return runOrFallback(
-    options,
-    (apiKey) => structureOnline(apiKey, raw, options),
-    () => ({ ...assembleFromLineIndex(numberScript(raw), null, { pronounRegister: options.pronounRegister }), manual: false })
-  );
+  const numbered = numberScript(raw);
+  if (!numbered.count) throw new Error('The script has no spoken lines to structure.');
+  const local = () => ({ ...assembleFromLineIndex(numbered, null, { pronounRegister: options.pronounRegister }), manual: false, polish: null });
+
+  const apiKey = parseApiKeys(options.apiKey ?? loadSettings().geminiApiKey).join('\n');
+  if (!apiKey) return { ...local(), offline: true, modelUsed: null, fellBack: false };
+
+  let base;
+  try {
+    // Locked scripts are split locally with zero AI. Only unlabeled scripts need the AI to find the 5 acts.
+    base = numbered.locked ? { ...local(), modelUsed: null, fellBack: false } : await structureOnline(apiKey, numbered, options);
+  } catch (e) {
+    return { ...local(), offline: true, modelUsed: null, fellBack: false, error: e.message };
+  }
+  if (options.polish === false) return { ...base, offline: numbered.locked, polish: null };
+
+  try {
+    const doc = await doctorOnline(apiKey, base, options);
+    return { ...base, ...doc, offline: false, manual: false };
+  } catch (e) {
+    return { ...base, offline: numbered.locked || base.offline === true, polish: null, error: e.message, warnings: [...(base.warnings || []), 'The AI Script Doctor did not run, so the raw 5-phase split was kept.'] };
+  }
 }
 
 // ---------------------------------------------------------------------------

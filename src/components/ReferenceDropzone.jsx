@@ -60,14 +60,14 @@ export default function ReferenceDropzone({ image, onPick, onClear }) {
           <>
             <img src={image.dataUrl} alt="Character reference preview" className="h-16 w-16 rounded-lg object-cover" />
             <div className="min-w-0 text-left">
-              <p className="truncate text-[13px] text-zinc-200">{image.name}</p>
-              <p className="text-xs text-zinc-500">Click or drop another image to replace it.</p>
+              <p className="truncate text-sm text-zinc-200">{image.name}</p>
+              <p className="text-[13px] text-zinc-500">Click or drop another image to replace it.</p>
             </div>
           </>
         ) : (
           <div>
-            <p className="text-[13px] text-zinc-300">Drop a character reference image, or click to choose</p>
-            <p className="mt-0.5 text-xs text-zinc-500">PNG, JPEG or WebP, up to 10 MB</p>
+            <p className="text-sm text-zinc-300">Drop a character reference image, or click to choose</p>
+            <p className="mt-0.5 text-[13px] text-zinc-500">PNG, JPEG or WebP, up to 10 MB</p>
           </div>
         )}
       </div>
@@ -82,9 +82,9 @@ export default function ReferenceDropzone({ image, onPick, onClear }) {
         }}
       />
       {image && (
-        <button type="button" onClick={onClear} className="mt-1.5 text-xs text-zinc-500 hover:text-rose-400">Remove image</button>
+        <button type="button" onClick={onClear} className="mt-1.5 text-[13px] text-zinc-500 hover:text-rose-400">Remove image</button>
       )}
-      {error && <p className="mt-1.5 text-xs text-rose-400" role="alert">{error}</p>}
+      {error && <p className="mt-1.5 text-[13px] text-rose-400" role="alert">{error}</p>}
     </div>
   );
 }

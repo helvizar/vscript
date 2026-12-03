@@ -1,12 +1,12 @@
-/* VScript workspace polish (v1.4.0 compact layout).
+/* VScript workspace polish (v1.5.0 wide-screen layout, ~96% width).
    Long-form Indonesian ASMR scripts (10-14 min, ~1,300-1,850 spoken words): comfortable reading and editing.
    Tokens come from index.css (:root). Tailwind utilities do the layout; this file holds the shared details. */
 
 /* Script text areas: reading-friendly size and rhythm, slightly tighter than before. */
 .vs-script-text,
 .vs-block textarea {
-  font-size: 14.5px;
-  line-height: 1.7;
+  font-size: 15.5px;
+  line-height: 1.75;
   letter-spacing: 0.005em;
   tab-size: 2;
 }

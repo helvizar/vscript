@@ -1,4 +1,8 @@
+import { useRef, useState } from 'react';
+import { pauseFromText } from '../core/schema.js';
 import { calcRuntime, formatDuration } from '../core/retentionEngine.js';
+import CueToolbar, { insertAtCaret } from './CueToolbar.jsx';
+import PolishLog from './PolishLog.jsx';
 import FullScriptPastePanel from './FullScriptPastePanel.jsx';
 import ManualAiBridge from './ManualAiBridge.jsx';
 import PacingBar from './PacingBar.jsx';
@@ -17,10 +21,10 @@ function PinnedBanner({ pinned, onUnpin }) {
     <div role="note" className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-amber-300">Pinned director rules</h3>
-        <span className="text-xs text-zinc-500">from the review of “{pinned.episodeTitle || 'previous episode'}”. Sent to every AI prompt for this episode.</span>
-        <button type="button" onClick={onUnpin} className="ml-auto rounded-md px-2 py-0.5 text-xs text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">Unpin</button>
+        <span className="text-[13px] text-zinc-500">from the review of “{pinned.episodeTitle || 'previous episode'}”. Sent to every AI prompt for this episode.</span>
+        <button type="button" onClick={onUnpin} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">Unpin</button>
       </div>
-      <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-[13px] text-zinc-200">
+      <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-sm text-zinc-200">
         {pinned.rules.map((r, i) => <li key={i}>{r}</li>)}
       </ol>
     </div>
@@ -30,6 +34,27 @@ function PinnedBanner({ pinned, onUnpin }) {
 /** Props: see App. `paste` groups the Full Script Input props, `ai` the polish / expansion handlers. */
 export default function ScriptStudioView({ episode, patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange }) {
   const runtime = calcRuntime(episode.blocks);
+  // Quick Cue Toolbar: remembers the phase text box used last (element kept in a ref, label in state).
+  const fieldRef = useRef(null);
+  const [target, setTarget] = useState(null);
+  const onFocusField = (el, act) => {
+    fieldRef.current = el;
+    setTarget({ act, blockId: el.dataset.blockId });
+  };
+  const insertCue = (tag, caretBack) => {
+    const el = fieldRef.current;
+    if (!el || !el.isConnected) {
+      notify('warn', 'Click inside an Act text box first, then press a cue.');
+      return;
+    }
+    const { value, caret } = insertAtCaret(el, tag, caretBack);
+    actions.updateBlock(el.dataset.blockId, { text: value, pauseSeconds: pauseFromText(value) });
+    requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  };
   const hasBlocks = episode.blocks.length > 0;
 
   return (
@@ -61,11 +86,17 @@ export default function ScriptStudioView({ episode, patch, notify, actions, pinn
           onPolish={ai.onPolish}
           onCopyPrompt={ai.onCopyPrompt}
           onMergeLegacy={ai.onMergeLegacy}
+          headers={episode.phaseHeaders}
+          formal={/saya|anda/i.test(episode.pronounRegister)}
+          onFocusField={onFocusField}
+          expandKey={`${episode.id}:${episode.structuredAt}`}
         />
       </div>
 
       <aside className={STICKY_COL} aria-label="Script HUD and production sheet">
         <ScriptHud episode={episode} extraIssues={auditIssues} onPronounChange={onPronounChange} />
+        <PolishLog polish={episode.polish} onRevert={ai.onRevertPolish} />
+        <CueToolbar target={target} onInsert={insertCue} />
         <ProductionSheet episode={episode} patch={patch} notify={notify} />
       </aside>
     </div>

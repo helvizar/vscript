@@ -18,15 +18,15 @@ export function LorePronounSection({ pronounRegister, onPronounChange }) {
   const active = rules.filter((r) => r.enabled !== false);
   return (
     <PanelSection title="Active Lore & Pronoun Rules">
-      <label className="block text-xs text-zinc-500">
+      <label className="block text-[13px] text-zinc-500">
         Pronouns
         <select value={pronounRegister} onChange={(e) => onPronounChange(e.target.value)} className="mt-1 w-full rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none">
           {PRONOUN_REGISTERS.map((p) => <option key={p} value={p}>{p}</option>)}
           {!PRONOUN_REGISTERS.includes(pronounRegister) && <option value={pronounRegister}>{pronounRegister}</option>}
         </select>
       </label>
-      <p className="mt-3 text-xs text-zinc-500">{active.length} canon {active.length === 1 ? 'rule' : 'rules'}{discovered.length ? ` + ${discovered.length} discovered` : ''} go into every AI prompt.</p>
-      <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto text-xs text-zinc-400">
+      <p className="mt-3 text-[13px] text-zinc-500">{active.length} canon {active.length === 1 ? 'rule' : 'rules'}{discovered.length ? ` + ${discovered.length} discovered` : ''} go into every AI prompt.</p>
+      <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto text-[13px] text-zinc-400">
         {active.slice(0, 12).map((r) => (
           <li key={r.id || r.text} className="flex gap-1.5"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{r.text}</span></li>
         ))}
@@ -48,15 +48,15 @@ export function AuditFlagsSection({ episode, extraIssues = [] }) {
   const hasScript = episode.blocks.length > 0;
   const errors = flags.filter((f) => f.severity === 'error').length;
   return (
-    <PanelSection title="Style & Canon Audit" action={flags.length ? <span className={`rounded-full border px-2 py-0.5 text-[11px] ${errors ? 'border-rose-500/30 text-rose-400' : 'border-amber-500/30 text-amber-400'}`}>{flags.length} {flags.length === 1 ? 'flag' : 'flags'}</span> : null}>
+    <PanelSection title="Style & Canon Audit" action={flags.length ? <span className={`rounded-full border px-2 py-0.5 text-xs ${errors ? 'border-rose-500/30 text-rose-400' : 'border-amber-500/30 text-amber-400'}`}>{flags.length} {flags.length === 1 ? 'flag' : 'flags'}</span> : null}>
       {!hasScript ? (
-        <p className="text-xs text-zinc-600">Write or structure a script to run the audit.</p>
+        <p className="text-[13px] text-zinc-600">Write or structure a script to run the audit.</p>
       ) : !flags.length ? (
-        <p className="text-xs text-emerald-400">No style or canon problems found.</p>
+        <p className="text-[13px] text-emerald-400">No style or canon problems found.</p>
       ) : (
         <ul className="max-h-64 space-y-2 overflow-y-auto">
           {flags.map((f) => (
-            <li key={f.id} className="flex gap-2 text-xs">
+            <li key={f.id} className="flex gap-2 text-[13px]">
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT[f.severity] || DOT.info}`} aria-hidden="true" />
               <span>
                 <span className="text-zinc-500">{f.phaseTitle} · line {f.lineNumber}</span>
@@ -71,7 +71,7 @@ export function AuditFlagsSection({ episode, extraIssues = [] }) {
 }
 
 const bench = (label, target, note) => (
-  <li className="flex items-baseline justify-between gap-3 text-xs">
+  <li className="flex items-baseline justify-between gap-3 text-[13px]">
     <span className="text-zinc-400">{label}</span>
     <span className="text-right"><span className="font-semibold tabular-nums text-zinc-100">{target}</span>{note && <span className="block text-zinc-600">{note}</span>}</span>
   </li>
@@ -91,13 +91,13 @@ export function BenchmarkSections({ episode, onMetricChange }) {
           {bench('CTR', '5%+', m.ctr === null ? 'Under 2% is weak' : `Yours: ${m.ctr}%`)}
         </ul>
         <div className="mt-3 rounded-lg border border-[#27272a] bg-[#09090b] p-2.5">
-          <p className="text-xs font-medium text-zinc-300">Engagement rate</p>
-          <p className="mt-0.5 font-mono text-[11px] text-zinc-400">(likes + comments) ÷ views × 100</p>
+          <p className="text-[13px] font-medium text-zinc-300">Engagement rate</p>
+          <p className="mt-0.5 font-mono text-xs text-zinc-400">(likes + comments) ÷ views × 100</p>
           <p className="mt-1 text-sm font-semibold tabular-nums text-zinc-100">{eng === null ? '—' : `${eng.toFixed(2)}%`}</p>
         </div>
       </PanelSection>
       <PanelSection title="Manual Studio Metrics">
-        <p className="mb-2 text-xs text-zinc-500">Copy from YouTube Studio. Optional.</p>
+        <p className="mb-2 text-[13px] text-zinc-500">Copy from YouTube Studio. Optional.</p>
         <ManualMetricFields metrics={m} resetKey={episode.id} idPrefix="panel" onChange={onMetricChange} />
       </PanelSection>
     </>
