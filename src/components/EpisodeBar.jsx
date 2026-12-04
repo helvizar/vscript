@@ -1,17 +1,11 @@
-import { EPISODE_STATUSES, EPISODE_STATUS_LABELS } from '../core/schema.js';
+import PipelineTracker from './PipelineTracker.jsx';
 import { BTN, BTN_AMBER, CARD } from './ui.jsx';
 
 // Episode context sub-bar. Rendered ONLY in Episode Studio, right under the top header.
-// Props: episodes, episode, onSelect(id), onStatus(status), onNew, onImport, onDelete,
+// Props: episodes, episode, onSelect(id), onStep(n), onNew, onImport, onDelete, onDuplicate, onCopyNotion, onCopyVo, onExport,
 //        showRecording (true only on the 5-Act Script & Pacing tab), recordingDisabled, onRecording
 
-const STATUS_TONE = {
-  draft: 'bg-zinc-700 text-zinc-100',
-  ready: 'bg-amber-500 text-zinc-950',
-  published: 'bg-emerald-500 text-zinc-950',
-};
-
-export default function EpisodeBar({ episodes, episode, onSelect, onStatus, onNew, onImport, onDelete, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion }) {
+export default function EpisodeBar({ episodes, episode, onSelect, onStep, onNew, onImport, onDelete, onDuplicate, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion, onCopyVo }) {
   return (
     <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2`} aria-label="Episode context">
       <label className="sr-only" htmlFor="episode-select">Active episode</label>
@@ -28,26 +22,11 @@ export default function EpisodeBar({ episodes, episode, onSelect, onStatus, onNe
         ))}
       </select>
 
-      <div role="radiogroup" aria-label="Production status" className="inline-flex overflow-hidden rounded-lg border border-[#27272a]">
-        {EPISODE_STATUSES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            role="radio"
-            aria-checked={episode.status === s}
-            onClick={() => onStatus(s)}
-            className={`px-2.5 py-1 text-[13px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300 ${
-              episode.status === s ? STATUS_TONE[s] : 'bg-[#09090b] text-zinc-500 hover:text-zinc-200'
-            }`}
-          >
-            {EPISODE_STATUS_LABELS[s]}
-          </button>
-        ))}
-      </div>
-
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <button type="button" onClick={onNew} className={BTN}>+ New Episode</button>
         <button type="button" onClick={onImport} className={BTN}>Import SOP</button>
+        <button type="button" onClick={onDuplicate} title="New Draft with the same Series / Universe preset, pronoun register and setup" className={BTN}>Duplicate</button>
+        {showRecording && <button type="button" onClick={onCopyVo} title="Only the spoken lines of all 5 Acts: no [SFX], [PAUSE], vocal tags or (stage directions)" className={BTN}>Copy Clean VO Text</button>}
         <button type="button" onClick={onCopyNotion} title="Copies title, status, runtime, auto-chapters and the SFX / EQ sheet as Markdown" className={BTN}>Copy for Notion</button>
         <div role="group" aria-label="Export Episode" className="inline-flex items-center overflow-hidden rounded-lg border border-[#27272a]">
           <span className="bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-300">Export Episode</span>
@@ -61,6 +40,10 @@ export default function EpisodeBar({ episodes, episode, onSelect, onStatus, onNe
         {showRecording && (
           <button type="button" onClick={onRecording} disabled={recordingDisabled} className={BTN_AMBER}>Recording Studio</button>
         )}
+      </div>
+
+      <div className="w-full border-t border-[#27272a] pt-2">
+        <PipelineTracker step={episode.pipelineStep} onStep={onStep} />
       </div>
     </div>
   );

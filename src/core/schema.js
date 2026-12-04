@@ -31,6 +31,20 @@ export const STORAGE_KEYS = Object.freeze({
 export const EPISODE_STATUSES = Object.freeze(['draft', 'ready', 'published']);
 export const EPISODE_STATUS_LABELS = Object.freeze({ draft: 'Draft', ready: 'Ready to Record', published: 'Published' });
 
+/**
+ * v1.7.0 production pipeline. `pipelineStep` = how many steps are done, in order (0-5).
+ * The status badge is always derived from it, so the two can never disagree:
+ *   0 (Script not done) -> draft | 1-4 -> ready ("Ready to Record", or "In Production" once Recorded is done) | 5 -> published
+ */
+export const PIPELINE_STEPS = Object.freeze(['Script', 'Recorded', 'SFX & Mix', 'Thumbnail & SEO', 'Published']);
+export const statusFromStep = (step) => (step >= 5 ? 'published' : step >= 1 ? 'ready' : 'draft');
+/** Badge text: Draft | Ready to Record | In Production | Published. */
+export const pipelineLabel = (step) => (step >= 5 ? 'Published' : step >= 2 ? 'In Production' : step >= 1 ? 'Ready to Record' : 'Draft');
+/** Older episodes have no pipelineStep: derive it from the saved status and the script. */
+export const stepFromLegacy = (status, hasScript) => (status === 'published' ? 5 : status === 'ready' ? 1 : hasScript ? 1 : 0);
+/** Click on step n (1-5): completes steps 1..n, or clears n..5 when n is already the last completed step or lower. */
+export const toggleStep = (current, n) => (current >= n ? n - 1 : n);
+
 /** Episodes below this version are upgraded by migrateScriptSchema(). */
 export const SCHEMA_VERSION = 3;
 
@@ -1083,11 +1097,18 @@ function normalizeComments(list) {
     }));
 }
 
+/** v1.7.0: { zoom 0.5-2.5, x, y (-50..50, % of the canvas) }. */
+export function normalizeThumbArt(v) {
+  const x = obj(v);
+  const n = (val, d, lo, hi) => (Number.isFinite(Number(val)) && val !== '' && val !== null ? clamp(Number(val), lo, hi) : d);
+  return { zoom: n(x.zoom, 1, 0.5, 2.5), x: n(x.x, 0, -50, 50), y: n(x.y, 0, -50, 50) };
+}
+
 /** v1.6.0: { text, author, videoTitle, ideaId, seededAt } or null. */
 function normalizeIdeaSeed(v) {
   const x = obj(v);
   const text = str(x.text);
-  return text ? { text: text.slice(0, 600), author: str(x.author), videoTitle: str(x.videoTitle), ideaId: str(x.ideaId), seededAt: str(x.seededAt) } : null;
+  return text ? { text: text.slice(0, 600), author: str(x.author), videoTitle: str(x.videoTitle), ideaId: str(x.ideaId), seededAt: str(x.seededAt), category: str(x.category), register: str(x.register) } : null;
 }
 
 function normalizeCurve(list) {
@@ -1180,6 +1201,10 @@ export function normalizeEpisode(e) {
   const abPackets = normalizePackets(x.abPackets);
   const maxIndex = Math.max(0, abPackets.length - 1);
 
+  const legacyStatus = EPISODE_STATUSES.includes(x.status) ? x.status : str(yt.videoId) ? 'published' : 'draft';
+  const hasScript = (Array.isArray(x.blocks) && x.blocks.some((b) => b && typeof b.text === 'string' && b.text.trim())) || (Array.isArray(x.phases) && x.phases.some((p) => p && Array.isArray(p.lines) && p.lines.length));
+  const pipelineStep = Number.isInteger(x.pipelineStep) && x.pipelineStep >= 0 && x.pipelineStep <= 5 ? x.pipelineStep : stepFromLegacy(legacyStatus, hasScript);
+
   // --- phases <-> blocks bridge ---
   const phasesIn = normalizePhases(x.phases);
   const blocksIn = Array.isArray(x.blocks) ? x.blocks.map(normalizeBlock) : [];
@@ -1203,7 +1228,9 @@ export function normalizeEpisode(e) {
     id: str(x.id) || makeId('ep'),
     schemaVersion: Math.round(num(x.schemaVersion) ?? 2),
     title: str(x.title),
-    status: EPISODE_STATUSES.includes(x.status) ? x.status : str(yt.videoId) ? 'published' : 'draft',
+    pipelineStep,
+    status: statusFromStep(pipelineStep),
+    thumbArt: normalizeThumbArt(x.thumbArt), // v1.7.0: character framing in the 16:9 thumbnail compositor
     fileName: str(x.fileName), // for example ASMR_Dio_...
     description: str(x.description),
     hashtags: str(x.hashtags), // "#asmr #roleplay"

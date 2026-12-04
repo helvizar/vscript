@@ -1,9 +1,39 @@
-import { DEFAULT_ACT_TITLES } from './schema.js';
+import { DEFAULT_ACT_TITLES, createEpisode } from './schema.js';
 import { buildChapters } from './retentionEngine.js';
 
 // Pure episode transforms shared by App and the Studio views.
 
 export const withBlocks = (episode, blocks) => ({ ...episode, blocks, chapters: buildChapters(blocks) });
+
+/** "<Title> (Part 2)" for a series episode (next number when it already ends in "(Part N)"), else "<Title> (Copy)". */
+export function duplicateTitle(episode) {
+  const title = (episode.title || '').trim() || 'Untitled episode';
+  const m = title.match(/^(.*?)\s*\(Part\s+(\d+)\)\s*$/i);
+  if (m) return `${m[1] || 'Untitled episode'} (Part ${Number(m[2]) + 1})`;
+  return episode.continuityPresetId ? `${title} (Part 2)` : `${title} (Copy)`;
+}
+
+/**
+ * v1.7.0 Duplicate Episode: a NEW Draft with the same setup (Series / Universe preset, pronoun register, pillar, scene,
+ * tags, thumbnail tags, release-description boilerplate). No script, no metrics, no video link.
+ */
+export function duplicateEpisode(episode) {
+  const d = episode.releasePackage?.step4Description || {};
+  return createEpisode({
+    title: duplicateTitle(episode),
+    status: 'draft',
+    pipelineStep: 0,
+    pronounRegister: episode.pronounRegister,
+    continuityPresetId: episode.continuityPresetId,
+    pillar: episode.pillar,
+    sceneSetting: episode.sceneSetting,
+    tags: episode.tags,
+    hashtags: episode.hashtags,
+    thumbnail: { topTag: episode.thumbnail?.topTag || '', bottomTag: episode.thumbnail?.bottomTag || '' },
+    thumbArt: episode.thumbArt,
+    releasePackage: { step4Description: { headphoneNote: d.headphoneNote || '', socialLinks: d.socialLinks || '', disclaimer: d.disclaimer || '', hashtags: d.hashtags || '' } },
+  });
+}
 
 export const actTitleOf = (blocks, act) => blocks.find((b) => b.act === act && b.actTitle)?.actTitle || DEFAULT_ACT_TITLES[act - 1];
 

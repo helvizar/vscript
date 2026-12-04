@@ -3,6 +3,26 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-04
+
+**Static footer, built-in 9:16 video maker, AI motion prompts, manual Idea Vault, production pipeline, thumbnail compositor**
+
+### Added
+- **9:16 Video Renderer** in `TikTok & IG Studio` (100% client-side, 0 API quota): upload a character image (PNG, JPG, WebP) and a voice-over (.mp3, .wav, .m4a, .ogg). Animated canvas preview with a dark vignette, slow breathing zoom, audio-reactive waveform bars (WebAudio `AnalyserNode`), a 3-second hook banner and timed subtitle captions chunked from the script (`[SFX]`, `[PAUSE]`, vocal tags and stage directions are never shown). `Render & Download Video` records a 1080x1920 canvas plus the audio track with `captureStream()` + `MediaRecorder` into .mp4 (or .webm) with a live progress bar and Cancel.
+- **AI Video Motion Prompt** (Kling, Runway, Veo, Grok) by mood (teasing, comforting, late-night call, jealous): 1-click local preset and optional Gemini polish (one request, same pacer, no `flash-lite`). Dio's canon is enforced in code: single tiny black dot stud, minimalist silver rings, thin silver chain, no dangling or hoop earrings, no singing.
+- **Idea Vault `+ Add Idea`**: premise, Trope / Category (Boyfriend POV, Comfort, Militer / Action, Yandere / Possessive, Slice of Life), Pronoun Register (aku - kamu, gue - lu, saya - kamu) and a source note. `Turn into Episode` (manual or from Comment Radar) creates a Draft seeded with the premise, trope note and register.
+- **5-Step Production Pipeline Tracker** (Script, Recorded, SFX & Mix, Thumbnail & SEO, Published) replaces the status toggle. The status badge is derived from it (Draft, Ready to Record, In Production, Published), so the two never conflict. Stored status stays `draft` / `ready` / `published`; older episodes and backups migrate automatically.
+- **Thumbnail compositor**: the Step 1 character image appears on the right of the live 16:9 thumbnail with Character Zoom and Horizontal / Vertical sliders (saved per episode). `Download Thumbnail (.png)` renders the exact composition at 1280x720.
+- **`Copy Clean VO Text`**: spoken lines of all 5 Acts only, ready for CapCut or DaVinci auto-caption.
+- **`Duplicate`**: new Draft with the same Series / Universe preset, pronoun register, pillar, scene, tags and thumbnail tags (`<Title> (Part 2)` for series episodes, `(Part N+1)` when it already ends in a part number, else `(Copy)`).
+
+### Fixed
+- The footer no longer floats up on short pages (Dashboard > Idea Vault, Series). The app shell is `min-h-screen flex flex-col`, the main block is `flex-1` and the footer is `mt-auto`.
+
+### Changed
+- Components renamed to `TikTokStudioTab.jsx` and `IdeaVaultTab.jsx`.
+- Linking a YouTube video sets the pipeline to Published; unlinking steps it back to Thumbnail & SEO.
+
 ## [1.6.0] - 2026-12-04
 
 **TikTok & IG Studio, Retake Marker, Vocal Register Cues, Auto-Chapters, Idea Vault, Full Workspace Backup**

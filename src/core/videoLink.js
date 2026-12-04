@@ -8,6 +8,7 @@ export function connectVideoToEpisode(episode, video, syncedAt) {
   const r = video.retention || {};
   return normalizeEpisode({
     ...episode,
+    pipelineStep: 5, // v1.7.0: a linked video means every pipeline step is done
     status: 'published',
     metrics: {
       ...episode.metrics,
@@ -27,6 +28,7 @@ export function connectVideoToEpisode(episode, video, syncedAt) {
 export function unlinkVideoFromEpisode(episode) {
   return normalizeEpisode({
     ...episode,
+    pipelineStep: episode.pipelineStep >= 5 ? 4 : episode.pipelineStep,
     metrics: {
       ...episode.metrics,
       views: null,

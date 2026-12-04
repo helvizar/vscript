@@ -145,7 +145,7 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
       </div>
 
       <aside className={STICKY_COL} aria-label="Thumbnail preview and checklist">
-        <PackagingSide episode={episode} />
+        <PackagingSide episode={episode} patch={patch} refImage={refImage} notify={notify} />
       </aside>
     </div>
   );

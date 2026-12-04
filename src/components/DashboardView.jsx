@@ -1,12 +1,12 @@
 import AnalyticsPanel from './AnalyticsPanel.jsx';
-import IdeaVaultPanel from './IdeaVaultPanel.jsx';
+import IdeaVaultTab from './IdeaVaultTab.jsx';
 import LoreTab from './LoreTab.jsx';
 import SeriesTab from './SeriesTab.jsx';
 import SubTabs, { DASHBOARD_TABS } from './SubTabs.jsx';
 
 // Dashboard (global). Channel-wide only: it never shows the episode selector, Connect Video or any per-episode control.
 // Props: tab, onTab(id), episodes, onEpisodeChange(ep), onEpisodeFields(id, changes), notify, refreshKey, onOpenSettings,
-//        lore { candidates, onSave, onDismiss, onDismissAll }, vault { ideas, onDelete, onNote, onTurn }
+//        lore { candidates, onSave, onDismiss, onDismissAll }, vault { ideas, onAdd, onDelete, onUpdate, onTurn }
 
 export default function DashboardView({ tab, onTab, episodes, onEpisodeChange, onEpisodeFields, notify, refreshKey, onOpenSettings, lore, vault }) {
   return (
@@ -17,7 +17,7 @@ export default function DashboardView({ tab, onTab, episodes, onEpisodeChange, o
         {tab === 'lore' && (
           <LoreTab notify={notify} refreshKey={refreshKey} candidates={lore.candidates} onSaveCandidate={lore.onSave} onDismissCandidate={lore.onDismiss} onDismissAll={lore.onDismissAll} />
         )}
-        {tab === 'ideas' && <IdeaVaultPanel ideas={vault.ideas} episodes={episodes} onDelete={vault.onDelete} onNote={vault.onNote} onTurn={vault.onTurn} />}
+        {tab === 'ideas' && <IdeaVaultTab ideas={vault.ideas} episodes={episodes} onAdd={vault.onAdd} onDelete={vault.onDelete} onUpdate={vault.onUpdate} onTurn={vault.onTurn} />}
         {tab === 'series' && <SeriesTab refreshKey={refreshKey} episodes={episodes} onEpisodeChange={onEpisodeFields} notify={notify} />}
       </div>
     </div>

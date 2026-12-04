@@ -1,8 +1,9 @@
 // VScript v1.6.0 - Export Episode (.md / .txt) and Copy for Notion. Pure text building plus one small download helper.
 // Bundle: title, status, clean voiceover script, Notion properties, SFX / EQ sheet, 7-block YouTube description.
 
-import { EPISODE_STATUS_LABELS, PHASE_DEFINITIONS, normalizeProductionSheet, phasesFromBlocks } from './schema.js';
+import { EPISODE_STATUS_LABELS, PHASE_DEFINITIONS, pipelineLabel, normalizeProductionSheet, phasesFromBlocks } from './schema.js';
 import { composeDescription, timestampText } from './releaseText.js';
+import { isTitleLine, parsePhaseHeader } from './phaseParser.js';
 import { calcRuntime, formatDuration, isInCut } from './retentionEngine.js';
 
 const fmtPause = (n) => String(Math.round(n * 10) / 10).replace(/\.0$/, '');
@@ -22,6 +23,29 @@ function voiceover(episode) {
       .filter(Boolean);
     return { act: i + 1, title: PHASE_DEFINITIONS[i].title, key: p.key, rows };
   });
+}
+
+/**
+ * v1.7.0 Copy Clean VO Text: only the spoken Indonesian lines of the 5 Acts, for CapCut / DaVinci auto-caption.
+ * Removes [SFX: ...], [PAUSE Xs], [DEEP] [WARM] [WHISPER] [SOFT] [LOW VOICE] and every other [bracket] cue,
+ * (parenthetical stage directions), "(Catatan Editing: ...)" notes, HTML, the script title and FASE / ACT headers.
+ * One line per spoken line, a blank line between Acts.
+ */
+export function buildCleanVoText(episode) {
+  const acts = [];
+  for (let act = 1; act <= 5; act++) {
+    const text = (episode.blocks || []).filter((b) => isInCut(b) && b.act === act).map((b) => b.text).join('\n');
+    const lines = String(text)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/?[a-z][^<>]*>/gi, '')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\([^)]*\)/g, ' ')
+      .split('\n')
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter((l) => l && !parsePhaseHeader(l) && !isTitleLine(l) && /[\p{L}\p{N}]/u.test(l));
+    if (lines.length) acts.push(lines.join('\n'));
+  }
+  return acts.join('\n\n');
 }
 
 /** EQ / mix rows and SFX checklist of the Production Sheet as plain Markdown bullets. */
@@ -50,7 +74,7 @@ export function buildNotionMarkdown(episode, presets = []) {
   const runtime = calcRuntime(episode.blocks || []).totalSeconds;
   const preset = presets.find((p) => p.id === episode.continuityPresetId);
   const props = [
-    ['Production Status', EPISODE_STATUS_LABELS[episode.status] || episode.status],
+    ['Production Status', pipelineLabel(episode.pipelineStep ?? 0)],
     ['Series / Universe Preset', preset ? [preset.seriesName, preset.universeSetting].filter(Boolean).join(' / ') || 'Unnamed preset' : 'None'],
     ['Pronoun Register', episode.pronounRegister],
     ['Total Words', words.toLocaleString('en-US')],

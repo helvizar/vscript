@@ -1,45 +1,42 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_THUMB_ART, THUMB_H, THUMB_W, downloadThumbnailPng, drawThumbnail, loadImage } from '../core/thumbnailCanvas.js';
 import { countWords } from '../core/schema.js';
 import { checkDioPrompts } from '../core/dioCanon.js';
-import { Dot, Panel } from './ui.jsx';
+import { BTN, BTN_AMBER, Dot, Panel } from './ui.jsx';
 
 // Right column of Packaging & SEO: live 16:9 thumbnail, YouTube home feed mockup, Packaging & Canon checklist.
 
 const TITLE_LIMIT = 70; // where YouTube's feed starts cutting titles next to the thumbnail
 
-/** 16:9 canvas. Text sits on the left; the right side stays open for the character. */
-export function ThumbnailPreview({ thumbnail }) {
-  const { topTag, mainHook, bottomTag } = thumbnail;
+/**
+ * Live 16:9 thumbnail, drawn on a canvas by the same function the PNG download uses (core/thumbnailCanvas.js).
+ * Text sits on the left; the character artwork (when uploaded) fills the right side behind a dark fade.
+ */
+export function ThumbnailPreview({ thumbnail, image = null, art }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (c) drawThumbnail(c.getContext('2d'), c.width, c.height, { thumbnail, image, art });
+  }, [thumbnail, image, art]);
   return (
-    <div
-      className="relative aspect-video w-full overflow-hidden rounded-lg border border-[#27272a] bg-[#09090b]"
-      style={{ containerType: 'inline-size', backgroundImage: 'radial-gradient(ellipse at 78% 50%, rgba(245,158,11,0.14), transparent 62%)' }}
+    <canvas
+      ref={ref}
+      width={640}
+      height={360}
+      className="block aspect-video w-full rounded-lg border border-[#27272a] bg-[#09090b]"
       role="img"
-      aria-label={`Thumbnail preview: ${mainHook || 'no hook yet'}`}
-    >
-      <div className="absolute inset-y-0 left-0 flex flex-col items-start justify-between text-left" style={{ width: '56%', padding: '6cqw 0 6cqw 6cqw' }}>
-        <span className={`rounded-full border font-medium ${topTag ? 'border-amber-500/40 bg-amber-500/10 text-amber-400' : 'border-[#27272a] text-zinc-600'}`} style={{ fontSize: '3cqw', padding: '0.8cqw 2.4cqw' }}>
-          {topTag || 'Genre / POV'}
-        </span>
-        <p className={`font-extrabold tracking-tight ${mainHook ? 'text-zinc-50' : 'text-zinc-700'}`} style={{ fontSize: '8.5cqw', lineHeight: 1.06 }}>
-          {mainHook || 'Your hook goes here'}
-        </p>
-        <span className={bottomTag ? 'text-zinc-400' : 'text-zinc-700'} style={{ fontSize: '2.8cqw' }}>{bottomTag || '— [Mood] [Ending] —'}</span>
-      </div>
-      <div className="absolute inset-y-0 right-0 flex items-center justify-center" style={{ width: '44%' }} aria-hidden="true">
-        <span className="text-zinc-800" style={{ fontSize: '2.6cqw' }}>Character space</span>
-      </div>
-    </div>
+      aria-label={`Thumbnail preview: ${thumbnail.mainHook || 'no hook yet'}`}
+    />
   );
 }
 
-function FeedMockup({ episode }) {
+function FeedMockup({ episode, image }) {
   const title = episode.title.trim();
   const cut = title.length > TITLE_LIMIT;
   return (
     <Panel title="YouTube home feed" hint="How the title truncates beside the thumbnail">
       <div className="flex gap-3 rounded-lg bg-[#09090b] p-2.5">
-        <div className="w-[46%] shrink-0"><ThumbnailPreview thumbnail={episode.thumbnail} /></div>
+        <div className="w-[46%] shrink-0"><ThumbnailPreview thumbnail={episode.thumbnail} image={image} art={episode.thumbArt} /></div>
         <div className="min-w-0 flex-1 text-sm">
           <p className="line-clamp-3 font-medium leading-snug text-zinc-100">
             {title ? (cut ? `${title.slice(0, TITLE_LIMIT).trimEnd()}…` : title) : <span className="text-zinc-600">Your title appears here</span>}
@@ -88,14 +85,62 @@ function Checklist({ episode }) {
   );
 }
 
-/** Props: episode */
-export default function PackagingSide({ episode }) {
+function Slider({ label, value, min, max, step, unit, onChange, disabled }) {
+  return (
+    <label className="block text-sm text-zinc-300">
+      <span className="flex items-center justify-between"><span>{label}</span><span className="tabular-nums text-zinc-500">{value}{unit}</span></span>
+      <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 w-full accent-amber-500 disabled:opacity-40" />
+    </label>
+  );
+}
+
+/** Props: episode, patch(fn), refImage ({ dataUrl } | null), notify */
+export default function PackagingSide({ episode, patch, refImage, notify }) {
+  const [image, setImage] = useState(null);
+  const [imgError, setImgError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const art = episode.thumbArt;
+
+  // The character reference image from Step 1 is also the artwork of the thumbnail.
+  useEffect(() => {
+    let alive = true;
+    setImgError('');
+    if (!refImage?.dataUrl) { setImage(null); return undefined; }
+    loadImage(refImage.dataUrl).then((img) => alive && setImage(img)).catch((e) => { if (alive) { setImage(null); setImgError(e.message); } });
+    return () => { alive = false; };
+  }, [refImage?.dataUrl]);
+
+  const setArt = (changes) => patch((e) => ({ ...e, thumbArt: { ...e.thumbArt, ...changes } }));
+  const download = async () => {
+    setBusy(true);
+    try {
+      await downloadThumbnailPng({ thumbnail: episode.thumbnail, image, art }, episode.title || 'thumbnail');
+      notify('ok', `Thumbnail downloaded (${THUMB_W}x${THUMB_H} PNG).`);
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
-      <Panel title="Live 16:9 thumbnail" hint="Updates while you type. The right side is left open for the character.">
-        <ThumbnailPreview thumbnail={episode.thumbnail} />
+      <Panel title="Live 16:9 thumbnail" hint="Updates while you type. Frame Dio on the right, clear of the hook text.">
+        <ThumbnailPreview thumbnail={episode.thumbnail} image={image} art={art} />
+        {!refImage && <p className="mt-2 text-[13px] text-zinc-500">Upload the character reference image in Step 1 to place it here.</p>}
+        {imgError && <p role="alert" className="mt-2 text-[13px] text-rose-300">{imgError}</p>}
+        <div className="mt-3 space-y-2.5">
+          <Slider label="Character zoom" value={art.zoom} min={0.5} max={2.5} step={0.05} unit="x" disabled={!image} onChange={(zoom) => setArt({ zoom })} />
+          <Slider label="Horizontal position" value={art.x} min={-50} max={50} step={1} unit="%" disabled={!image} onChange={(x) => setArt({ x })} />
+          <Slider label="Vertical position" value={art.y} min={-50} max={50} step={1} unit="%" disabled={!image} onChange={(y) => setArt({ y })} />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={download} disabled={busy} className={BTN_AMBER}>{busy ? 'Rendering...' : 'Download Thumbnail (.png)'}</button>
+          <button type="button" onClick={() => setArt(DEFAULT_THUMB_ART)} disabled={!image} className={BTN}>Reset framing</button>
+        </div>
+        <p className="mt-1.5 text-[13px] text-zinc-500">Exports exactly this composition at {THUMB_W}x{THUMB_H}, ready for YouTube.</p>
       </Panel>
-      <FeedMockup episode={episode} />
+      <FeedMockup episode={episode} image={image} />
       <Checklist episode={episode} />
     </>
   );

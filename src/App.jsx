@@ -5,16 +5,17 @@ import EpisodeReviewPanel from './components/EpisodeReviewPanel.jsx';
 import IntegrationsModal from './components/IntegrationsModal.jsx';
 import PackagingTab from './components/PackagingTab.jsx';
 import ScriptStudioView from './components/ScriptStudioView.jsx';
-import ShortFormStudio from './components/ShortFormStudio.jsx';
+import TikTokStudioTab from './components/TikTokStudioTab.jsx';
 import SopImportModal from './components/SopImportModal.jsx';
 import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import TopBar from './components/TopBar.jsx';
 import './App.css';
-import { SHORT_CUT_TARGET_SECONDS, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
+import { SHORT_CUT_TARGET_SECONDS, statusFromStep, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
 import { mergeLegacyBlocks } from './core/legacyMerge.js';
-import { buildEpisodeExport, buildNotionMarkdown, downloadText, exportFileName } from './core/episodeExport.js';
-import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf } from './core/ideaVault.js';
+import { buildCleanVoText, buildEpisodeExport, buildNotionMarkdown, downloadText, exportFileName } from './core/episodeExport.js';
+import { duplicateEpisode } from './core/episodeHelpers.js';
+import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf, manualIdea } from './core/ideaVault.js';
 import { applyCut, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
 import { analyzeReferenceImageAndGenerateThumbnailPackets, architectScript, generateExpansionModules, insertExpansions, MODEL_CHAIN, polishPhaseText, structureFullScript } from './core/geminiService.js';
 import { buildPolishPrompt } from './core/phasePolish.js';
@@ -333,9 +334,8 @@ export default function App() {
     notify('ok', `Exported ${exportFileName(episode, format)}.`);
   };
 
-  // v1.6.0 Copy for Notion: one Markdown block (title, status, series, pronouns, words, runtime, chapters, SFX / EQ sheet).
-  const copyForNotion = async () => {
-    const text = buildNotionMarkdown(episode, loadContinuityPresets());
+  // Clipboard with a textarea fallback for browsers that block navigator.clipboard.
+  const copyText = async (text, okMessage) => {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -349,7 +349,26 @@ export default function App() {
       ta.remove();
       if (!ok) return notify('error', 'Could not copy automatically.');
     }
-    notify('ok', 'Copied for Notion. Paste it into a Notion page: headings, bullets and the SFX checklist keep their format.');
+    notify('ok', okMessage);
+  };
+
+  // v1.6.0 Copy for Notion: one Markdown block (title, status, series, pronouns, words, runtime, chapters, SFX / EQ sheet).
+  const copyForNotion = () => copyText(buildNotionMarkdown(episode, loadContinuityPresets()), 'Copied for Notion. Paste it into a Notion page: headings, bullets and the SFX checklist keep their format.');
+
+  // v1.7.0 Copy Clean VO Text: spoken lines only, ready for CapCut PC / DaVinci Resolve auto-caption.
+  const copyCleanVo = () => {
+    const text = buildCleanVoText(episode);
+    if (!text) return notify('warn', 'No spoken script yet. Write or structure the 5 Acts first.');
+    return copyText(text, 'Clean VO text copied: spoken lines only, no [SFX], [PAUSE], vocal tags or stage directions.');
+  };
+
+  // v1.7.0 Duplicate: new Draft with the same series preset, pronoun register and setup (no script).
+  const duplicateActive = () => {
+    const ep = duplicateEpisode(episode);
+    setEpisodes((list) => [ep, ...list]);
+    setActiveId(ep.id);
+    setStudioTab('script');
+    notify('ok', `Duplicated as "${ep.title}". Series preset, pronoun register and setup were copied.`);
   };
 
   // ----- Comment-to-Idea Vault -----
@@ -361,13 +380,25 @@ export default function App() {
     notify('ok', 'Saved to the Idea Vault (Dashboard > Idea Vault).');
   };
   const deleteIdea = (id) => setIdeaVault((l) => l.filter((i) => i.id !== id));
-  const noteIdea = (id, note) => setIdeaVault((l) => l.map((i) => (i.id === id ? { ...i, note } : i)));
+  const updateIdea = (id, changes) => setIdeaVault((l) => l.map((i) => (i.id === id ? { ...i, ...changes } : i)));
+  // v1.7.0 manual Quick-Add. Returns false for a duplicate so the form can say so.
+  const addManualIdea = (fields) => {
+    const r = addIdea(ideaVault, manualIdea(fields));
+    if (!r.added) return r.idea ? false : true;
+    setIdeaVault(r.list);
+    notify('ok', 'Idea added to the vault.');
+    return true;
+  };
   const turnIdeaIntoEpisode = (idea) => {
     const ep = createEpisode({
       title: ideaEpisodeTitle(idea),
       status: 'draft',
       ideaSeed: ideaSeedOf(idea),
-      notionProps: { hook: idea.text.slice(0, 160), mainPoints: `Ide penonton${idea.author ? ` (${idea.author})` : ''}: ${idea.text}` },
+      ...(idea.register ? { pronounRegister: idea.register } : {}),
+      notionProps: {
+        hook: idea.text.slice(0, 160),
+        mainPoints: [`${idea.source === 'manual' ? 'Ide' : `Ide penonton${idea.author ? ` (${idea.author})` : ''}`}: ${idea.text}`, idea.category && `Trope / kategori: ${idea.category}`, idea.register && `Register: ${idea.register}`, idea.note && `Catatan: ${idea.note}`].filter(Boolean).join('\n'),
+      },
     });
     setEpisodes((list) => [ep, ...list]);
     setActiveId(ep.id);
@@ -580,10 +611,10 @@ export default function App() {
   const activePinned = pinned && pinned.episodeId !== episode.id ? pinned : null; // banner: rules from a previous review
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.25rem' }}>
+    <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.25rem' }}>
       <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={() => setIntegrationsOpen(true)} />
 
-      <main className="mx-auto w-[96%] max-w-[1760px] space-y-3.5 py-4">
+      <main className="mx-auto w-[96%] max-w-[1760px] flex-1 space-y-3.5 py-4">
         {mode === 'dashboard' ? (
           <DashboardView
             tab={dashTab}
@@ -595,7 +626,7 @@ export default function App() {
             refreshKey={integrationsOpen}
             onOpenSettings={() => setIntegrationsOpen(true)}
             lore={{ candidates, onSave: saveCandidate, onDismiss: dismissCandidate, onDismissAll: () => setCandidates([]) }}
-            vault={{ ideas: ideaVault, onDelete: deleteIdea, onNote: noteIdea, onTurn: turnIdeaIntoEpisode }}
+            vault={{ ideas: ideaVault, onAdd: addManualIdea, onDelete: deleteIdea, onUpdate: updateIdea, onTurn: turnIdeaIntoEpisode }}
           />
         ) : (
           <>
@@ -603,7 +634,7 @@ export default function App() {
               episodes={episodes}
               episode={episode}
               onSelect={setActiveId}
-              onStatus={(status) => patch((e) => ({ ...e, status }))}
+              onStep={(step) => patch((e) => ({ ...e, pipelineStep: step, status: statusFromStep(step) }))}
               onNew={newEpisode}
               onImport={() => setSopOpen(true)}
               onDelete={removeEpisode}
@@ -612,6 +643,8 @@ export default function App() {
               onRecording={() => setStudioOpen(true)}
               onExport={exportEpisode}
               onCopyNotion={copyForNotion}
+              onCopyVo={copyCleanVo}
+              onDuplicate={duplicateActive}
             />
             <SubTabs tabs={STUDIO_TABS} value={studioTab} onChange={setStudioTab} label="Episode Studio sections" />
 
@@ -696,14 +729,14 @@ export default function App() {
                 />
               )}
               {studioTab === 'short' && (
-                <ShortFormStudio draft={shortDraft} setDraft={setShortDraft} episode={episode} notify={notify} hasKey={keyCount > 0} onSendToRecording={setShortRecording} />
+                <TikTokStudioTab draft={shortDraft} setDraft={setShortDraft} episode={episode} notify={notify} hasKey={keyCount > 0} onSendToRecording={setShortRecording} />
               )}
             </div>
           </>
         )}
       </main>
 
-      <footer className="mx-auto w-[96%] max-w-[1760px] pb-6 pt-2 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
+      <footer className="mx-auto mt-auto w-[96%] max-w-[1760px] border-t border-[#27272a] pb-6 pt-3 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
 
       <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} onRestored={reloadWorkspace} />
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />

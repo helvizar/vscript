@@ -35,6 +35,7 @@ import { seriesPromptBlock } from './seriesContext.js';
 import { buildReviewPrompt, normalizeReviewJson } from './reviewEngine.js';
 import { buildPolishPrompt, parsePolishJson } from './phasePolish.js';
 import { buildShortPrompt, normalizeShortJson } from './shortForm.js';
+import { lockMotionPrompt, moodOf, toolOf } from './motionPrompt.js';
 import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeReleaseJson } from './releaseText.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -1349,6 +1350,28 @@ export async function generateReleaseText(input, options = {}) {
   const prompt = buildReleasePrompt({ ...input, loreText: buildLorePromptContext() });
   const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.6, onStatus: options.onStatus });
   return { ...normalizeReleaseJson(g.json, input.script), ...meta(g) };
+}
+
+/**
+ * v1.7.0 AI Video Motion Prompt polish. ONE request. Takes the local preset prompt and rewrites it for the chosen tool.
+ * input: { mood, tool, draft (local prompt text), scene (optional script excerpt) }. Returns { positive, negative, note, tool, modelUsed, fellBack }.
+ * The canon lock (stud, rings, necklace, no dangling/hoop earrings, no singing) is re-applied in code afterwards.
+ */
+export async function polishMotionPrompt(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const mood = moodOf(input.mood);
+  const tool = toolOf(input.tool);
+  const prompt = `Rewrite this image-to-video motion prompt for ${tool.label}. Keep it in English, one tight paragraph of 70-110 words, concrete and physical (camera move, small facial and body motion, light). Mood: ${mood.label} (${mood.feel}).
+Keep it subtle and realistic. Vertical 9:16. The character is Dio Vesper speaking softly; he NEVER sings. Never add earrings other than the single tiny black dot stud. Do not invent new accessories, text or logos.
+${input.scene ? `Scene the clip accompanies (do not quote it): ${String(input.scene).slice(0, 300)}\n` : ''}
+CURRENT PROMPT:
+${input.draft}
+
+Return ONLY JSON: { "prompt": string, "negative": string (comma separated tags) }`;
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.7, onStatus: options.onStatus });
+  const j = g.json && typeof g.json === 'object' ? g.json : {};
+  if (!String(j.prompt || '').trim()) throw new Error('The AI returned no prompt. Try again or use the local preset.');
+  return { ...lockMotionPrompt({ positive: String(j.prompt), negative: String(j.negative || '') }, tool.id), ...meta(g) };
 }
 
 /**
