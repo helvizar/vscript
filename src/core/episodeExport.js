@@ -5,6 +5,7 @@ import { EPISODE_STATUS_LABELS, PHASE_DEFINITIONS, pipelineLabel, normalizeProdu
 import { composeDescription, timestampText } from './releaseText.js';
 import { isTitleLine, parsePhaseHeader } from './phaseParser.js';
 import { calcRuntime, formatDuration, isInCut } from './retentionEngine.js';
+import { stripSpeakerTags } from './speakers.js';
 
 const fmtPause = (n) => String(Math.round(n * 10) / 10).replace(/\.0$/, '');
 const clean = (s) => String(s || '').replace(/<\/?[a-z][^<>]*>/gi, '').trim();
@@ -35,7 +36,7 @@ export function buildCleanVoText(episode) {
   const acts = [];
   for (let act = 1; act <= 5; act++) {
     const text = (episode.blocks || []).filter((b) => isInCut(b) && b.act === act).map((b) => b.text).join('\n');
-    const lines = String(text)
+    const lines = stripSpeakerTags(String(text))
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/?[a-z][^<>]*>/gi, '')
       .replace(/\[[^\]]*\]/g, ' ')

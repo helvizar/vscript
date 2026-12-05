@@ -5,11 +5,17 @@
 //   vscript_yt_cache_v2    -> { version, savedAt, data } YouTube sync snapshot
 //   vscript_continuity_v2  -> array of Series Continuity & Universe presets
 //   vscript_livestream_v2  -> array of Live Stream decks
+//   vscript_live_sessions_v1 -> array of Live Studio sessions (v1.8.0 rundown + bedtime story)
+//   vscript_swipe_file_v1  -> array of Swipe File entries (v1.8.0)
+//   vscript_schedule_prefs_v1 -> { perWeek } Release Schedule preferences (v1.8.0)
 // Reads never throw: corrupt or missing data returns defaults. Writes throw an Error with a readable
 // message when storage is full or blocked, so callers should wrap saves in try/catch.
 // Unknown settings keys are preserved.
 
 import { normalizeIdeaVault } from './ideaVault.js';
+import { normalizeLiveSessions } from './liveStudio.js';
+import { normalizeSchedulePrefs } from './schedule.js';
+import { normalizeSwipeFile } from './swipeFile.js';
 import { normalizeShortDraft } from './shortForm.js';
 import {
   STORAGE_KEYS,
@@ -345,6 +351,26 @@ export function saveIdeaVault(list) {
 export const loadShortDraft = () => normalizeShortDraft(read(STORAGE_KEYS.shortDraft, null));
 export const saveShortDraft = (draft) => write(STORAGE_KEYS.shortDraft, normalizeShortDraft(draft));
 
+// v1.8.0: Live Studio sessions, Swipe File, Release Schedule preferences.
+export const loadLiveSessions = () => normalizeLiveSessions(read(STORAGE_KEYS.liveSessions, [])).sort(newestFirst);
+
+export function saveLiveSessions(list) {
+  const clean = normalizeLiveSessions(list);
+  write(STORAGE_KEYS.liveSessions, clean);
+  return clean;
+}
+
+export const loadSwipeFile = () => normalizeSwipeFile(read(STORAGE_KEYS.swipeFile, []));
+
+export function saveSwipeFile(list) {
+  const clean = normalizeSwipeFile(list);
+  write(STORAGE_KEYS.swipeFile, clean);
+  return clean;
+}
+
+export const loadSchedulePrefs = () => normalizeSchedulePrefs(read(STORAGE_KEYS.schedulePrefs, null));
+export const saveSchedulePrefs = (prefs) => write(STORAGE_KEYS.schedulePrefs, normalizeSchedulePrefs(prefs));
+
 /** ISO time of the last Export Full Backup, or ''. */
 export function loadLastBackup() {
   const v = read(STORAGE_KEYS.backupMeta, null);
@@ -357,7 +383,8 @@ export function recordBackupTime(iso = new Date().toISOString()) {
 }
 
 /**
- * v1.6.0 full workspace backup: episodes, Character & Lore rules, discovered lore, series presets, live decks,
+ * v1.8.0 full workspace backup (file format version 5): episodes (with release schedule dates), Character & Lore rules,
+ * discovered lore, series presets, live decks, Live Studio sessions, Swipe File, Release Schedule preferences,
  * Idea Vault, pinned rules, TikTok & IG draft and non-secret settings. The Gemini API key is never included.
  */
 export function exportBackup() {
@@ -365,13 +392,16 @@ export function exportBackup() {
   return JSON.stringify(
     {
       app: 'VScript',
-      version: 4,
+      version: 5,
       exportedAt: new Date().toISOString(),
       episodes: loadEpisodes(),
       loreRules: loadLoreRules(),
       discoveredLore: loadDiscoveredLoreRaw(),
       continuityPresets: loadContinuityPresets(),
       liveStreamDecks: loadLiveStreamDecks(),
+      liveSessions: loadLiveSessions(),
+      swipeFile: loadSwipeFile(),
+      schedulePrefs: loadSchedulePrefs(),
       ideaVault: loadIdeaVault(),
       pinnedRules: loadPinnedRules(),
       shortDraft: loadShortDraft(),
@@ -395,7 +425,7 @@ export function inspectBackup(json) {
   return {
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
     version: Number(data.version) || 0,
-    counts: { episodes: n(data.episodes), lore: n(data.loreRules), series: n(data.continuityPresets), ideas: n(data.ideaVault), pinned: data.pinnedRules ? 1 : 0 },
+    counts: { episodes: n(data.episodes), lore: n(data.loreRules), series: n(data.continuityPresets), ideas: n(data.ideaVault), pinned: data.pinnedRules ? 1 : 0, live: n(data.liveSessions), swipes: n(data.swipeFile) },
   };
 }
 
@@ -404,7 +434,7 @@ export function inspectBackup(json) {
  * presets and decks and lets the imported one win on the same id; 'replace' discards the existing ones first.
  * Older episodes are upgraded on the way in. Lore rules in the file replace the current rules.
  * Presets and decks are only touched if the file contains them. Backup settings never overwrite the saved API key.
- * Returns { imported, total, continuityPresets, liveStreamDecks, ideas }.
+ * Returns { imported, total, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes }.
  */
 export function importBackup(json, { mode = 'merge' } = {}) {
   let data;
@@ -434,6 +464,23 @@ export function importBackup(json, { mode = 'merge' } = {}) {
     ideas = incomingIdeas.length;
   }
   if (data.shortDraft) saveShortDraft(data.shortDraft);
+  let liveSessions = 0;
+  if (Array.isArray(data.liveSessions)) {
+    const incomingLive = normalizeLiveSessions(data.liveSessions);
+    const liveIds = new Set(incomingLive.map((i) => i.id));
+    const keptLive = mode === 'replace' ? [] : loadLiveSessions().filter((i) => !liveIds.has(i.id));
+    saveLiveSessions([...incomingLive, ...keptLive]);
+    liveSessions = incomingLive.length;
+  }
+  let swipes = 0;
+  if (Array.isArray(data.swipeFile)) {
+    const incomingSwipes = normalizeSwipeFile(data.swipeFile);
+    const swipeIds = new Set(incomingSwipes.map((i) => i.id));
+    const keptSwipes = mode === 'replace' ? [] : loadSwipeFile().filter((i) => !swipeIds.has(i.id));
+    saveSwipeFile([...incomingSwipes, ...keptSwipes]);
+    swipes = incomingSwipes.length;
+  }
+  if (data.schedulePrefs) saveSchedulePrefs(data.schedulePrefs);
   if (data.settings && typeof data.settings === 'object') {
     const { geminiApiKey, ...rest } = data.settings;
     saveSettings(rest);
@@ -450,5 +497,5 @@ export function importBackup(json, { mode = 'merge' } = {}) {
   const continuityPresets = importList(STORAGE_KEYS.continuity, normalizeContinuityPreset, data.continuityPresets);
   const liveStreamDecks = importList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, data.liveStreamDecks);
 
-  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks, ideas };
+  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes };
 }

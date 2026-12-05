@@ -4,6 +4,9 @@ import { countSpokenWords, countSplitActs } from '../core/schema.js';
 import { isTitleLine, parsePhaseHeader } from '../core/phaseParser.js';
 import { vocalCueOf } from '../core/cues.js';
 import { RETAKE_TAGS, formatRetakeList, makeMark, mmss, sortMarks } from '../core/retakes.js';
+import { AmbientEngine } from '../core/ambient.js';
+import { buildSpeakerMap, parseSpeakerLine } from '../core/speakers.js';
+import AmbientTester from './AmbientTester.jsx';
 
 // Recording Studio. Dark Audio Workstation tokens: canvas #09090b, cards #121215, borders #27272a.
 // (File name kept as TeleprompterModal.jsx so existing imports keep working.)
@@ -19,6 +22,8 @@ const MARK = '\u0000';
 const PREFLIGHT = ['OBS & VB-Cable mic routing active', 'Mic gain & distance checked', 'Do Not Disturb / silence room'];
 // Retake marks survive closing and re-opening the studio (kept per episode while the page is open).
 const RETAKE_STORE = new Map();
+// v1.8.0 Ambient Mood Tester preferences, kept while the page is open. Auto-Mute on Play is ON by default.
+const AMBIENT_PREFS = { autoMute: true, volume: 0.4 };
 
 // ---------------------------------------------------------------------------
 // Reading layer: what the voice actor sees
@@ -86,7 +91,8 @@ function classifyCue(inner) {
 
 /**
  * Script text -> display rows:
- *   { type: 'line',  cues: [...], text }   dialogue, with the cues that come right before it
+ *   { type: 'line',  cues: [...], text, speaker?, badge? }   dialogue, with the cues that come right before it.
+ *                    v1.8.0: `speaker` is set for [NAME]: lines (and the lines that follow until a blank line); `badge` only on the tagged line
  *   { type: 'cues',  cues: [...] }         cues with no dialogue after them
  *   { type: 'pause', seconds }             [PAUSE 1s] style breathing pause
  *   { type: 'gap' }                        blank line
@@ -94,38 +100,48 @@ function classifyCue(inner) {
  */
 export function buildStudioRows(text) {
   const rows = [];
+  let current = null; // active speaker, reset by a blank line or a header
   for (const rawLine of stripEditingNotes(stripHtmlTags(text)).split('\n')) {
     const hadNote = rawLine.includes(MARK);
     const line = rawLine.split(MARK).join('');
     if (!line.trim()) {
       if (hadNote) continue; // the line held only a removed note
+      current = null;
       if (rows.length && rows[rows.length - 1].type !== 'gap') rows.push({ type: 'gap' });
       continue;
     }
 
     // Structural headers (script title, FASE/ACT/BABAK n) are never read aloud: they become dimmed dividers.
     if (parsePhaseHeader(line) || (!rows.length && isTitleLine(line))) {
+      current = null;
       rows.push({ type: 'header', text: line.trim().replace(/^[#>*_\-–—=\s]+|[*_=\s]+$/g, '') });
       continue;
     }
+
+    // v1.8.0: "[DIO]: dialogue" sets the speaker. The tag is never spoken or counted.
+    const sp = parseSpeakerLine(line);
+    if (sp) current = sp.speaker;
+    let badge = sp ? sp.speaker : null;
+    const body = sp ? sp.rest : line;
 
     const items = [];
     const re = /\[([^\]]*)\]/g;
     let cursor = 0;
     let m;
-    while ((m = re.exec(line))) {
-      items.push({ text: line.slice(cursor, m.index) });
+    while ((m = re.exec(body))) {
+      items.push({ text: body.slice(cursor, m.index) });
       items.push(classifyCue(m[1]));
       cursor = m.index + m[0].length;
     }
-    items.push({ text: line.slice(cursor) });
+    items.push({ text: body.slice(cursor) });
 
     let pending = [];
     for (const it of items) {
       if ('text' in it) {
         const t = it.text.trim();
         if (t) {
-          rows.push({ type: 'line', cues: pending, text: t });
+          rows.push({ type: 'line', cues: pending, text: t, ...(current ? { speaker: current } : {}), ...(badge ? { badge } : {}) });
+          badge = null;
           pending = [];
         }
       } else if (it.type === 'pause') {
@@ -233,6 +249,14 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
   const flashTimer = useRef(null);
   const storeKey = episode?.id || 'none';
 
+  // v1.8.0 speaker colors and the WebAudio Ambient Mood Tester
+  const speakerMap = useMemo(() => buildSpeakerMap(blocks.map((b) => b.text).join('\n')), [blocks]);
+  const [ambMode, setAmbMode] = useState('off');
+  const [ambVolume, setAmbVolume] = useState(AMBIENT_PREFS.volume);
+  const [autoMute, setAutoMute] = useState(AMBIENT_PREFS.autoMute);
+  const [ambMuted, setAmbMuted] = useState(false);
+  const engineRef = useRef(null);
+
   const scroller = useRef(null);
   const blockEls = useRef([]);
   const elapsedRef = useRef(0);
@@ -289,6 +313,48 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
     },
     [applyScroll, updateSpotlight, total]
   );
+
+  // Ambient tester: engine follows mode, volume and the mute rules. Playing with Auto-Mute on can never be audible.
+  useEffect(() => {
+    AMBIENT_PREFS.autoMute = autoMute;
+    AMBIENT_PREFS.volume = ambVolume;
+  }, [autoMute, ambVolume]);
+  useEffect(() => {
+    if (playing && autoMute) setAmbMuted(true);
+  }, [playing, autoMute]);
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.setVolume(ambVolume);
+    eng.setMuted(ambMuted || (autoMute && playing));
+  }, [ambVolume, ambMuted, autoMute, playing]);
+  // Closing the studio (or leaving the page) silences and releases the synthesizer.
+  useEffect(() => {
+    if (open) return undefined;
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    setAmbMode('off');
+    setAmbMuted(false);
+    return undefined;
+  }, [open]);
+  useEffect(() => () => engineRef.current?.dispose(), []);
+
+  const chooseAmbient = async (id) => {
+    setAmbMode(id);
+    if (id === 'off' && !engineRef.current) return;
+    if (!engineRef.current) engineRef.current = new AmbientEngine(); // created inside the click, so the browser allows audio
+    const eng = engineRef.current;
+    eng.setVolume(ambVolume);
+    if (id !== 'off') setAmbMuted(false); // choosing a bed means you want to hear it (unless Auto-Mute is holding it down)
+    eng.setMuted((id !== 'off' ? false : ambMuted) || (autoMute && playing));
+    await eng.setMode(id);
+  };
+  // Play pressed: silence the bed at once, before React re-renders.
+  const guardAmbient = () => {
+    if (!autoMute) return;
+    engineRef.current?.setMuted(true);
+    setAmbMuted(true);
+  };
 
   // Reset to the top each time the studio opens.
   useEffect(() => {
@@ -401,6 +467,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
       if (e.target.closest?.('button, input')) return;
       if (e.key === ' ') {
         e.preventDefault();
+        if (!playing) guardAmbient();
         setPlaying((p) => !p);
       } else if (e.key === 'ArrowRight' && timeline[indexRef.current + 1]) {
         seek(timeline[indexRef.current + 1].startSec);
@@ -410,7 +477,8 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, timeline, seek, markRetake]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, onClose, timeline, seek, markRetake, playing, autoMute]);
 
   if (!open) return null;
 
@@ -461,10 +529,16 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
       ) : null;
     }
 
+    const sp = row.speaker ? speakerMap.get(row.speaker) : null;
     return (
       <div key={i} data-row className="mb-2 transition-opacity duration-200">
+        {row.badge && sp && (
+          <span className="mb-1 mr-2 inline-block rounded-md border px-2 py-0.5 text-xs font-bold tracking-wide" style={{ color: sp.hex, borderColor: `${sp.hex}88`, backgroundColor: `${sp.hex}1f` }} aria-label={`Speaker ${row.badge}`}>
+            {row.badge}
+          </span>
+        )}
         {pills}
-        <p className="whitespace-pre-wrap font-medium leading-snug text-zinc-100" style={{ fontSize }}>
+        <p className="whitespace-pre-wrap font-medium leading-snug text-zinc-100" style={{ fontSize, ...(sp ? { color: sp.hex } : {}) }}>
           <StageText text={row.text} />
         </p>
       </div>
@@ -481,12 +555,23 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
           <p className="text-xs tabular-nums text-zinc-500">
             {formatDuration(elapsed)} of {formatDuration(total)} · {spokenWords.toLocaleString()} spoken words · block {studio.length ? index + 1 : 0} of {studio.length}
           </p>
+          {speakerMap.size > 0 && (
+            <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Speakers">
+              {[...speakerMap.entries()].map(([name, c]) => (
+                <li key={name} className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-semibold" style={{ color: c.hex, borderColor: `${c.hex}66` }}>
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.hex }} aria-hidden="true" />
+                  {name}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => {
             if (elapsedRef.current >= total) seek(0);
+            if (!playing) guardAmbient();
             setPlaying((p) => !p);
           }}
           disabled={!studio.length}
@@ -572,6 +657,18 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
           </button>
         )}
       </div>
+
+      <AmbientTester
+        mode={ambMode}
+        volume={ambVolume}
+        autoMute={autoMute}
+        muted={ambMuted}
+        playing={playing}
+        onMode={chooseAmbient}
+        onVolume={setAmbVolume}
+        onAutoMute={setAutoMute}
+        onUnmute={() => setAmbMuted(false)}
+      />
 
       {/* Progress */}
       <div className="h-1 bg-[#27272a]" aria-hidden="true">

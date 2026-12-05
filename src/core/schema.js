@@ -12,6 +12,7 @@
 //   - V3 vocal registers, canonical Dio profile, live stream decks, continuity presets
 
 import { DIO_ACCESSORY_PROMPT, DIO_EAR_STUD, DIO_NECKLACE, DIO_RINGS, EAR_BAN_TAGS } from './dioCanon.js';
+import { stripSpeakerTags } from './speakers.js';
 
 export const STORAGE_KEYS = Object.freeze({
   episodes: 'vscript_episodes_v2',
@@ -25,6 +26,9 @@ export const STORAGE_KEYS = Object.freeze({
   ideaVault: 'vscript_idea_vault_v1',
   shortDraft: 'vscript_short_draft_v1',
   backupMeta: 'vscript_backup_meta_v1',
+  liveSessions: 'vscript_live_sessions_v1', // v1.8.0 Live Studio sessions
+  swipeFile: 'vscript_swipe_file_v1', // v1.8.0 Winning Hook & Title Swipe File
+  schedulePrefs: 'vscript_schedule_prefs_v1', // v1.8.0 Release Schedule preferences
 });
 
 /** Production status of an episode, shown as a badge in the Episode Studio sub-bar. */
@@ -203,9 +207,12 @@ function deepFreeze(o) {
 
 export const countWords = (text) => (String(text || '').trim().match(/\S+/g) || []).length;
 
-/** Words actually spoken: [SFX / VOCAL] cues and (stage directions) are not counted toward timing. */
+/**
+ * Words actually spoken: [SFX / VOCAL] cues and (stage directions) are not counted toward timing.
+ * v1.8.0: a leading speaker tag such as "[DIO]:" is not spoken either, so it is removed before counting.
+ */
 export const countSpokenWords = (text) =>
-  countWords(String(text || '').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' '));
+  countWords(stripSpeakerTags(String(text || '')).replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' '));
 
 export function makeId(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -1104,6 +1111,17 @@ export function normalizeThumbArt(v) {
   return { zoom: n(x.zoom, 1, 0.5, 2.5), x: n(x.x, 0, -50, 50), y: n(x.y, 0, -50, 50) };
 }
 
+/** v1.8.0 release formats for the Release Schedule. */
+export const RELEASE_FORMAT_IDS = Object.freeze(['youtube', 'tiktok', 'live']);
+
+/** v1.8.0: { date 'YYYY-MM-DD' | '', format 'youtube' | 'tiktok' | 'live' }. Stored per episode (Dashboard > Schedule). */
+export function normalizeSchedule(v) {
+  const x = obj(v);
+  const date = str(x.date);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(new Date(`${date}T00:00:00`).getTime());
+  return { date: valid ? date : '', format: RELEASE_FORMAT_IDS.includes(x.format) ? x.format : 'youtube' };
+}
+
 /** v1.6.0: { text, author, videoTitle, ideaId, seededAt } or null. */
 function normalizeIdeaSeed(v) {
   const x = obj(v);
@@ -1231,6 +1249,7 @@ export function normalizeEpisode(e) {
     pipelineStep,
     status: statusFromStep(pipelineStep),
     thumbArt: normalizeThumbArt(x.thumbArt), // v1.7.0: character framing in the 16:9 thumbnail compositor
+    schedule: normalizeSchedule(x.schedule), // v1.8.0: target publish date + release format
     fileName: str(x.fileName), // for example ASMR_Dio_...
     description: str(x.description),
     hashtags: str(x.hashtags), // "#asmr #roleplay"

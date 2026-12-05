@@ -2,10 +2,11 @@ import { useMemo } from 'react';
 import { PRONOUN_REGISTERS } from '../core/schema.js';
 import { formatDuration } from '../core/retentionEngine.js';
 import { analyzeScript } from '../core/scriptHud.js';
+import FreshnessCheck from './FreshnessCheck.jsx';
 import { Dot, Panel, Stat } from './ui.jsx';
 
 // Live Script HUD (right column, 5-Act Script & Pacing). Pure display, no AI call.
-// Props: episode, extraIssues (flags returned by AI Auto Structure), onPronounChange(register)
+// Props: episode, episodes (all saved episodes, for the Freshness Check), extraIssues (flags returned by AI Auto Structure), onPronounChange(register)
 
 function Check({ tone, label, value, detail }) {
   return (
@@ -22,7 +23,7 @@ function Check({ tone, label, value, detail }) {
   );
 }
 
-export default function ScriptHud({ episode, extraIssues = [], onPronounChange }) {
+export default function ScriptHud({ episode, episodes = [], extraIssues = [], onPronounChange }) {
   const a = useMemo(() => analyzeScript(episode, extraIssues), [episode, extraIssues]);
   const has = episode.blocks.length > 0;
   const gap = a.seconds - 600;
@@ -54,6 +55,7 @@ export default function ScriptHud({ episode, extraIssues = [], onPronounChange }
           <Check tone={a.canon.length ? 'bad' : 'ok'} label="Canon (ear jewelry, moles, singing)" value={a.canon.length} detail={a.canon.length ? sample(a.canon) : undefined} />
         </ul>
       )}
+      <FreshnessCheck episode={episode} episodes={episodes} />
       <p className="mt-3 border-t border-[#27272a] pt-2.5 text-[13px] leading-relaxed text-zinc-500">
         Dio canon: single tiny black dot ear stud, thin silver chain, minimalist silver rings. No dangling or hoop earrings, no moles. Birthday 24 Dec, tear allergy, never sings.
       </p>

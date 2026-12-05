@@ -3,6 +3,7 @@ import DashboardView from './components/DashboardView.jsx';
 import EpisodeBar from './components/EpisodeBar.jsx';
 import EpisodeReviewPanel from './components/EpisodeReviewPanel.jsx';
 import IntegrationsModal from './components/IntegrationsModal.jsx';
+import LiveStudioTab from './components/LiveStudioTab.jsx';
 import PackagingTab from './components/PackagingTab.jsx';
 import ScriptStudioView from './components/ScriptStudioView.jsx';
 import TikTokStudioTab from './components/TikTokStudioTab.jsx';
@@ -26,12 +27,14 @@ import { actTitleOf, applySeo, withBlocks } from './core/episodeHelpers.js';
 import { applyPhasesToEpisode, applyProductionToEpisode, buildProductionSheet, mergeProductionSheet, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
 import { applySopToEpisode } from './core/sopParser.js';
+import { createLiveSession, duplicateLiveSession } from './core/liveStudio.js';
+import { addSwipe, hasVideoSwipe, swipeFromVideo } from './core/swipeFile.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
-import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLoreRules, loadPinnedRules, loadSettings, loadShortDraft, parseApiKeys, saveEpisodes, saveIdeaVault, savePinnedRules, saveShortDraft } from './core/storageAdapter.js';
+import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadSchedulePrefs, loadSettings, loadShortDraft, loadSwipeFile, parseApiKeys, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveSchedulePrefs, saveShortDraft, saveSwipeFile } from './core/storageAdapter.js';
 
-// VScript v1.6.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
-// Layout: top bar (Dashboard | Episode Studio). Dashboard is global; Episode Studio is per episode.
+// VScript v1.8.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
+// Layout: top bar (Dashboard | Episode Studio | Live Studio). Dashboard is global; Episode Studio is per episode; Live Studio is per live session.
 // This file owns state and AI calls. Every screen lives in src/components.
 
 const TOAST_TONES = {
@@ -39,6 +42,11 @@ const TOAST_TONES = {
   warn: 'border-amber-500/40 text-amber-300',
   error: 'border-rose-500/40 text-rose-300',
 };
+
+function initLiveSessions() {
+  const list = loadLiveSessions();
+  return list.length ? list : [createLiveSession({})];
+}
 
 function initEpisodes() {
   const list = loadEpisodes();
@@ -49,12 +57,17 @@ export default function App() {
   const [episodes, setEpisodes] = useState(initEpisodes);
   const [activeId, setActiveId] = useState(() => episodes[0].id);
   const [settings, setSettings] = useState(loadSettings);
-  const [mode, setMode] = useState('dashboard'); // dashboard | studio
-  const [dashTab, setDashTab] = useState('analytics'); // analytics | lore | series | ideas
+  const [mode, setMode] = useState('dashboard'); // dashboard | studio | live
+  const [dashTab, setDashTab] = useState('analytics'); // analytics | lore | series | ideas | swipe | schedule
   const [studioTab, setStudioTab] = useState('script'); // script | packaging | review | short
   const [ideaVault, setIdeaVault] = useState(loadIdeaVault); // Comment-to-Idea Vault (v1.6.0)
   const [shortDraft, setShortDraft] = useState(loadShortDraft); // TikTok & IG Studio draft (v1.6.0)
   const [shortRecording, setShortRecording] = useState(null); // short-form script sent to the Recording Studio
+  const [liveSessions, setLiveSessions] = useState(initLiveSessions); // v1.8.0 Live Studio sessions
+  const [activeLiveId, setActiveLiveId] = useState(() => liveSessions[0].id);
+  const [liveRecording, setLiveRecording] = useState(null); // bedtime story sent to the Recording Studio
+  const [swipeFile, setSwipeFile] = useState(loadSwipeFile); // v1.8.0 Winning Hook & Title Swipe File
+  const [schedulePrefs, setSchedulePrefs] = useState(loadSchedulePrefs); // v1.8.0 Release Schedule pace
   const [pinned, setPinned] = useState(loadPinnedRules); // global pinned next-episode director rules
   const [polishingAct, setPolishingAct] = useState(null); // { act, text }
   const [undoPolish, setUndoPolish] = useState(null); // { episodeId, blockId, act, text }
@@ -122,6 +135,20 @@ export default function App() {
     }, 400);
     return () => clearTimeout(timer);
   }, [ideaVault, shortDraft, notify]);
+
+  // v1.8.0: Live Studio sessions, Swipe File and Schedule preferences are saved 400 ms after the last change.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        saveLiveSessions(liveSessions);
+        saveSwipeFile(swipeFile);
+        saveSchedulePrefs(schedulePrefs);
+      } catch (e) {
+        notify('error', e.message);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [liveSessions, swipeFile, schedulePrefs, notify]);
 
   // Patch by id so slow AI answers still land on the episode they were started for.
   const patchEpisode = useCallback((id, fn) => {
@@ -408,6 +435,48 @@ export default function App() {
     notify('ok', 'New Draft episode created from the idea. It is open in Episode Studio.');
   };
 
+  // ----- Live Studio sessions -----
+  const updateLiveSession = useCallback((id, changes) => setLiveSessions((l) => l.map((s) => (s.id === id ? { ...s, ...changes, updatedAt: new Date().toISOString() } : s))), []);
+  const newLiveSession = () => {
+    const s = createLiveSession({});
+    setLiveSessions((l) => [s, ...l]);
+    setActiveLiveId(s.id);
+    notify('ok', 'New live session with the 65-minute rundown template.');
+  };
+  const duplicateLive = () => {
+    const cur = liveSessions.find((x) => x.id === activeLiveId) || liveSessions[0];
+    const s = duplicateLiveSession(cur);
+    setLiveSessions((l) => [s, ...l]);
+    setActiveLiveId(s.id);
+    notify('ok', 'Session duplicated (rundown and cast kept, story text cleared).');
+  };
+  const deleteLive = () => {
+    const cur = liveSessions.find((x) => x.id === activeLiveId) || liveSessions[0];
+    if (!window.confirm(`Delete "${cur.title}"? This cannot be undone.`)) return;
+    const rest = liveSessions.filter((x) => x.id !== cur.id);
+    const next = rest.length ? rest : [createLiveSession({})];
+    setLiveSessions(next);
+    setActiveLiveId(next[0].id);
+  };
+
+  // ----- Swipe File -----
+  // Returns true when saved, 'empty' or 'duplicate' otherwise (the Swipe File form reads it).
+  const addSwipeEntry = (fields) => {
+    const r = addSwipe(swipeFile, fields);
+    if (!r.item) return 'empty';
+    if (!r.added) return 'duplicate';
+    setSwipeFile(r.list);
+    notify('ok', 'Added to the Swipe File.');
+    return true;
+  };
+  const deleteSwipe = (id) => setSwipeFile((l) => l.filter((x) => x.id !== id));
+  const saveVideoToSwipe = (video) => {
+    const r = addSwipe(swipeFile, swipeFromVideo(video, episodes));
+    if (!r.added) return notify('warn', 'This video is already in the Swipe File.');
+    setSwipeFile(r.list);
+    notify('ok', `Saved to the Swipe File under ${r.item.trope}.${r.item.hook ? '' : ' No linked episode, so the hook is empty. Add it in Dashboard > Swipe File.'}`);
+  };
+
   // A backup restore wrote to localStorage: reload everything the app keeps in state.
   const reloadWorkspace = () => {
     const list = loadEpisodes();
@@ -416,9 +485,14 @@ export default function App() {
     setActiveId(next[0].id);
     setIdeaVault(loadIdeaVault());
     setShortDraft(loadShortDraft());
+    const live = initLiveSessions();
+    setLiveSessions(live);
+    setActiveLiveId(live[0].id);
+    setSwipeFile(loadSwipeFile());
+    setSchedulePrefs(loadSchedulePrefs());
     setPinned(loadPinnedRules());
     setSettings(loadSettings());
-    notify('ok', 'Backup restored. Episodes, lore, series, Idea Vault and pinned rules are reloaded.');
+    notify('ok', 'Backup restored. Episodes, lore, series, Live Studio sessions, Swipe File, Idea Vault and pinned rules are reloaded.');
   };
 
   // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
@@ -627,6 +701,21 @@ export default function App() {
             onOpenSettings={() => setIntegrationsOpen(true)}
             lore={{ candidates, onSave: saveCandidate, onDismiss: dismissCandidate, onDismissAll: () => setCandidates([]) }}
             vault={{ ideas: ideaVault, onAdd: addManualIdea, onDelete: deleteIdea, onUpdate: updateIdea, onTurn: turnIdeaIntoEpisode }}
+            swipe={{ items: swipeFile, onAdd: addSwipeEntry, onDelete: deleteSwipe, has: (v) => hasVideoSwipe(swipeFile, v), onSaveVideo: saveVideoToSwipe }}
+            schedule={{ sessions: liveSessions, prefs: schedulePrefs, onPrefs: setSchedulePrefs, onSessionUpdate: updateLiveSession }}
+          />
+        ) : mode === 'live' ? (
+          <LiveStudioTab
+            sessions={liveSessions}
+            activeId={activeLiveId}
+            onSelect={setActiveLiveId}
+            onNew={newLiveSession}
+            onDuplicate={duplicateLive}
+            onDelete={deleteLive}
+            onUpdate={updateLiveSession}
+            notify={notify}
+            hasKey={keyCount > 0}
+            onSendToRecording={setLiveRecording}
           />
         ) : (
           <>
@@ -652,6 +741,7 @@ export default function App() {
               {studioTab === 'script' && (
                 <ScriptStudioView
                   episode={episode}
+                  episodes={episodes}
                   patch={patch}
                   notify={notify}
                   actions={actions}
@@ -709,6 +799,7 @@ export default function App() {
                   onGeneratePackets={generatePackets}
                   onGenerateSeo={generateThumbnailAndSeo}
                   onCopyNotion={copyForNotion}
+                  swipeItems={swipeFile}
                 />
               )}
               {studioTab === 'review' && (
@@ -742,6 +833,7 @@ export default function App() {
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
       <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />
       <TeleprompterModal open={Boolean(shortRecording)} onClose={() => setShortRecording(null)} episode={shortRecording} />
+      <TeleprompterModal open={Boolean(liveRecording)} onClose={() => setLiveRecording(null)} episode={liveRecording} />
 
       {toast && (
         <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>

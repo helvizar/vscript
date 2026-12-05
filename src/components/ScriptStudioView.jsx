@@ -42,7 +42,7 @@ function IdeaSeedBanner({ seed }) {
 }
 
 /** Props: see App. `paste` groups the Full Script Input props, `ai` the polish / expansion handlers. */
-export default function ScriptStudioView({ episode, patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange }) {
+export default function ScriptStudioView({ episode, episodes = [], patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange }) {
   const runtime = calcRuntime(episode.blocks);
   // Quick Cue Toolbar: remembers the phase text box used last (element kept in a ref, label in state).
   const fieldRef = useRef(null);
@@ -105,7 +105,7 @@ export default function ScriptStudioView({ episode, patch, notify, actions, pinn
       </div>
 
       <aside className={STICKY_COL} aria-label="Script HUD and production sheet">
-        <ScriptHud episode={episode} extraIssues={auditIssues} onPronounChange={onPronounChange} />
+        <ScriptHud episode={episode} episodes={episodes} extraIssues={auditIssues} onPronounChange={onPronounChange} />
         <PolishLog polish={episode.polish} onRevert={ai.onRevertPolish} />
         <CueToolbar target={target} onInsert={insertCue} />
         <ProductionSheet episode={episode} patch={patch} notify={notify} />

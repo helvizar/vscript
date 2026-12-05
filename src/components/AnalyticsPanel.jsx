@@ -34,10 +34,20 @@ const SORTS = {
   hook: { label: 'Best 30s hook', fn: (a, b) => (hookPct(b) ?? -1) - (hookPct(a) ?? -1) },
 };
 
-function VideoTable({ videos }) {
+function SaveSwipeButton({ video, swipe, label = '+ Swipe', full = false }) {
+  if (!swipe) return null;
+  const saved = swipe.has(video);
+  return (
+    <button type="button" onClick={() => swipe.onSaveVideo(video)} disabled={saved} aria-label={`${saved ? 'Saved to' : 'Save to'} Swipe File: ${video.title}`} title={saved ? 'Already in the Swipe File' : 'Save this title (and its hook, when linked to an episode) to the Swipe File'} className="shrink-0 rounded-md border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-default disabled:text-zinc-500 disabled:hover:border-[#27272a]">
+      {saved ? 'Saved' : full ? '+ Save to Swipe File' : label}
+    </button>
+  );
+}
+
+function VideoTable({ videos, swipe }) {
   const [sort, setSort] = useState('date');
   const rows = useMemo(() => [...videos].sort(SORTS[sort].fn), [videos, sort]);
-  const grid = 'grid grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_4rem_3.5rem_3.25rem_3.5rem] items-center gap-2';
+  const grid = 'grid grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_4rem_3.5rem_3.25rem_3.5rem_4.25rem] items-center gap-2';
   return (
     <Panel
       title="Channel videos"
@@ -52,9 +62,9 @@ function VideoTable({ videos }) {
         <p className="text-sm text-zinc-500">No uploads found on this channel.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[#27272a]">
-          <div className="min-w-[44rem]">
+          <div className="min-w-[50rem]">
             <div className={`${grid} border-b border-[#27272a] bg-[#09090b] px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500`} role="row">
-              <span>Title</span><span>Published</span><span className="text-right">Length</span><span className="text-right">Views</span><span className="text-right">Likes</span><span className="text-right">30s</span><span className="text-right">Avg dur.</span>
+              <span>Title</span><span>Published</span><span className="text-right">Length</span><span className="text-right">Views</span><span className="text-right">Likes</span><span className="text-right">30s</span><span className="text-right">Avg dur.</span><span className="text-right">Swipe</span>
             </div>
             <ul className="max-h-[30rem] divide-y divide-[#27272a] overflow-y-auto">
               {rows.map((v) => (
@@ -66,6 +76,7 @@ function VideoTable({ videos }) {
                   <span className="text-right tabular-nums">{fmtInt(v.likes)}</span>
                   <span className={`text-right tabular-nums ${hookPct(v) !== null && hookPct(v) >= 65 ? 'text-emerald-400' : ''}`}>{fmtHook(v)}</span>
                   <span className="text-right tabular-nums">{v.retention?.averageViewDuration != null ? formatDuration(v.retention.averageViewDuration) : '—'}</span>
+                  <span className="text-right"><SaveSwipeButton video={v} swipe={swipe} /></span>
                 </li>
               ))}
             </ul>
@@ -76,7 +87,7 @@ function VideoTable({ videos }) {
   );
 }
 
-function RankList({ title, items, metric }) {
+function RankList({ title, items, metric, swipe }) {
   return (
     <div>
       <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
@@ -87,6 +98,7 @@ function RankList({ title, items, metric }) {
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-500/15 text-xs font-semibold text-amber-300">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate text-zinc-200" title={v.title}>{v.title}</span>
               <span className="shrink-0 tabular-nums text-zinc-400">{metric(v)}</span>
+              <SaveSwipeButton video={v} swipe={swipe} full />
             </li>
           ))}
         </ol>
@@ -124,7 +136,7 @@ function InsightRows({ title, rows }) {
  *   onEpisodeChange   (updatedEpisode) => void, saved by the parent
  *   onOpenSettings    () => void
  */
-export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettings }) {
+export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettings, swipe }) {
   const [cache, setCache] = useState(readCachedSync); // { savedAt, data } or null
   const [cacheWarning, setCacheWarning] = useState('');
   const [busy, setBusy] = useState(false);
@@ -209,7 +221,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
               <Stat label="Total Views" value={fmtInt(totals.views)} />
               <Stat label="Avg Views / Video" value={fmtInt(totals.avg)} />
             </div>
-            <VideoTable videos={videos} />
+            <VideoTable videos={videos} swipe={swipe} />
             <PerformanceChart videos={videos} />
           </>
         ) : (
@@ -220,8 +232,8 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
       <div className="min-w-0 space-y-3.5">
         <Panel title="Top performers" hint="Best three by reach and by listener hold">
           <div className="space-y-3">
-            <RankList title="Top 3 by views" items={top.byViews} metric={(v) => `${fmtInt(v.views)} views`} />
-            <RankList title="Top 3 by 30s hook retention" items={top.byHook} metric={(v) => `${fmtHook(v)} @30s`} />
+            <RankList title="Top 3 by views" items={top.byViews} metric={(v) => `${fmtInt(v.views)} views`} swipe={swipe} />
+            <RankList title="Top 3 by 30s hook retention" items={top.byHook} metric={(v) => `${fmtHook(v)} @30s`} swipe={swipe} />
           </div>
         </Panel>
         <Panel title="Channel content insights" hint="Themes and formats across @diovesper uploads">

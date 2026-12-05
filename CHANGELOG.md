@@ -3,6 +3,26 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-05
+
+**Live Studio, color-coded 2-character teleprompter, WebAudio Ambient Tester, Release Schedule & Batch Queue, Winning Hook & Title Swipe File, Freshness Check**
+
+### Added
+- **Top-level `Live Studio` mode** (`Dashboard` | `Episode Studio` | `Live Studio`, 60/40):
+  - **Timed Live Stream Rundown Builder**: an editable ~65-minute `@diovesper` template (`Parking Intro` 5m, `Casual Chit-Chat` 15m, `Google Forms Q&A` 20m, `2-Character Bedtime Story` 20m, `Outro & Wrap-Up` 5m). Add, delete and reorder segments, edit names, notes and target minutes, and run a live countdown (segment time left, overrun in red, stream clock, planned time left, optional auto-advance, previous / next / reset). Sessions have a title, date, start time and status, can be duplicated, and are saved in the local workspace and included in the Full Workspace Backup.
+  - **Bedtime Story Script Editor**: multi-character dialogue as `[CHARACTER NAME]: dialogue` (default `[DIO]` and `[JULIAN]`, up to 5 custom names), 1-click speaker insert at the cursor, word count and length estimate (tags excluded), per-speaker line counts, color preview, optional `AI Generate` (one request, same 5-RPM pacer, no `flash-lite`), `Local Template (0 Quota)`, `Copy Prompt (0 Quota)` with `Paste AI JSON`, and `Send to Recording Studio`. Dio's canon is enforced in the prompt and by the text safety net.
+- **Color-coded `Recording Studio`**: `[NAME]:` lines show a speaker badge and color their dialogue per speaker (DIO warm amber, 2nd character sky cyan, 3rd soft emerald, then violet and rose) with a speaker legend. The tag is never counted as a spoken word (also in the Live Script HUD and `Copy Clean VO Text`). A speaker stays active until the next tag or a blank line. Scripts without tags behave exactly as before.
+- **WebAudio Ambient Mood Tester** in the Recording Studio: `Off`, `Soft Rain`, `Night Room Hum` and `Vinyl Crackle`, synthesized in the browser (no audio files), with a volume slider. `Auto-Mute on Play` is on by default: pressing Play (button or Space) silences the bed at once so it never reaches OBS / VB-Cable, and it stays muted until you press `Unmute`. Closing the studio releases the synthesizer.
+- **`Dashboard > Schedule`: Release Schedule & Batch Queue** (60/40): a pure-CSS monthly calendar with releases color-coded and labeled by format (`YouTube Long-Form`, `TikTok / IG Reels`, `Live Stream`) and an `Upload gap` badge on empty current and upcoming weeks. A **Content Runway** card (`3 Ready to Record · 2 Drafts · ~2.5 weeks buffer`, with an upload pace setting) and a **Batch Queue** where each unfinished episode or planned live session gets a date and a format in one click (`Next free day`, `Fill free days`). Dates are stored on the episode (`schedule`) and the live session.
+- **`Dashboard > Swipe File`** (60/40): winning titles, 30-second open-loop hooks and 3-layer thumbnail formulas by trope (`Boyfriend POV`, `Comfort`, `Militer / Action`, `Yandere / Possessive`, `Slice of Life`), a manual `+ Add to Swipe File` form and copy buttons.
+  - **`+ Save to Swipe File`** on synced videos in `Dashboard > Analytics` (Top Performers and the video table). The trope is guessed from the title; when the video is linked to an episode, the first 30 seconds of its Act 1 and its thumbnail layers come along.
+  - **`Insert from Swipe File`** drawer in `Packaging & SEO`: browse by trope, adapt the wording, then insert as the episode title or the 3 thumbnail layers.
+- **Freshness Check** in the Live Script HUD (100% local, 0 quota): compares the Act 1 opening 30 seconds and recurring 3-4 word phrases with every other saved episode (Indonesian stopwords and `aku`, `kamu`, `halo` ignored). Shows a `Freshness Score (0-100%)` with `Fresh`, `Minor Overlap` or `Repetitive Hook` and up to 3 repeated opening lines or phrases with the past episode title.
+
+### Changed
+- Version badge and footer: `v1.8.0`.
+- Full Workspace Backup file format is `version: 5`: adds `liveSessions`, `swipeFile`, `schedulePrefs` and the per-episode `schedule`. Backups from v1.7.0 and older still import. The import preview lists live sessions and swipe entries.
+
 ## [1.7.0] - 2026-12-04
 
 **Static footer, built-in 9:16 video maker, AI motion prompts, manual Idea Vault, production pipeline, thumbnail compositor**

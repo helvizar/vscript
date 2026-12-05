@@ -1,10 +1,11 @@
 import { PRONOUN_REGISTERS, normalizePhases, phasesFromBlocks, countSpokenWords } from './schema.js';
 import { checkScriptCompliance, withPhaseTitles } from './scriptStructurer.js';
 import { calcRuntime, isInCut } from './retentionEngine.js';
+import { stripSpeakerTags } from './speakers.js';
 
 // Live Script HUD numbers. Pure and cheap: runs on every edit, no API call.
 
-const dialogOf = (text) => String(text || '').replace(/<[^>]+>/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
+const dialogOf = (text) => stripSpeakerTags(String(text || '')).replace(/<[^>]+>/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
 
 const PRONOUNS = {
   casual: /\b(aku|kamu)\b/gi,

@@ -5,6 +5,7 @@ import { buildAutoChapters, chapterWarnings, timestampText } from '../core/relea
 import PackagingSide from './PackagingSide.jsx';
 import ReferenceDropzone from './ReferenceDropzone.jsx';
 import ReleasePackageSection from './ReleasePackageSection.jsx';
+import SwipeInsertDrawer from './SwipeInsertDrawer.jsx';
 import { BTN_AMBER, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, STICKY_COL, segmentCls } from './ui.jsx';
 
 // Episode Studio > Packaging & SEO, 65% / 35%.
@@ -33,7 +34,7 @@ function LayerField({ id, label, hint, value, onChange, warn }) {
 }
 
 /** Props: episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo */
-export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onCopyNotion }) {
+export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onCopyNotion, swipeItems = [] }) {
   const t = episode.thumbnail;
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
@@ -53,6 +54,8 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
           <input id="ep-title" value={episode.title} onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))} placeholder="Any format works. Bahasa Indonesia titles are recommended." className={INPUT} />
           <p className="mt-1 text-[13px] text-zinc-500">Under 70 characters shows fully in the feed.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
         </Panel>
+
+        <SwipeInsertDrawer items={swipeItems} episode={episode} patch={patch} notify={notify} />
 
         <Panel title="Character reference & A/B packets" hint="The AI reads the image, merges it with your Character & Lore rules, and writes 3 thumbnail packages. Option 1 is a POV title, Options 2 and 3 are standard titles.">
           <div className="space-y-3">

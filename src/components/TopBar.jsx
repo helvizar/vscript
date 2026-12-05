@@ -1,11 +1,12 @@
 import { APP_VERSION } from '../core/version.js';
 import { Dot } from './ui.jsx';
 
-// Top header bar: brand + version, Dashboard / Episode Studio switcher, status pills, settings.
+// Top header bar: brand + version, Dashboard / Episode Studio / Live Studio switcher, status pills, settings.
 
 const MODES = [
   ['dashboard', 'Dashboard'],
   ['studio', 'Episode Studio'],
+  ['live', 'Live Studio'],
 ];
 
 const GearIcon = () => (

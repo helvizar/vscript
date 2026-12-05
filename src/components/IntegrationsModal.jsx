@@ -106,7 +106,7 @@ function BackupSection({ onImported }) {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setLastBackup(recordBackupTime());
-      setMessage({ kind: 'ok', text: 'Full backup downloaded: episodes, lore, series presets, Idea Vault and pinned rules. Your API key is never included.' });
+      setMessage({ kind: 'ok', text: 'Full backup downloaded: episodes and release dates, lore, series presets, Live Studio sessions, Swipe File, Idea Vault and pinned rules. Your API key is never included.' });
     } catch (e) {
       setMessage({ kind: 'error', text: e.message });
     }
@@ -134,7 +134,7 @@ function BackupSection({ onImported }) {
       const result = importBackup(pending.text, { mode });
       setMessage({
         kind: 'ok',
-        text: `Restored ${result.imported} episodes (${result.total} in total), ${result.continuityPresets} series presets, ${result.liveStreamDecks} live decks and ${result.ideas} saved ideas.`,
+        text: `Restored ${result.imported} episodes (${result.total} in total), ${result.continuityPresets} series presets, ${result.liveStreamDecks} live decks and ${result.ideas} saved ideas, ${result.liveSessions} live sessions and ${result.swipes} swipe entries.`,
       });
       setPending(null);
       onImported?.();
@@ -152,7 +152,7 @@ function BackupSection({ onImported }) {
           Workspace Backup &amp; Restore
         </h3>
         <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
-          Everything lives in this browser, so export a backup before clearing site data or switching computers. The file holds episodes, lore, series presets, the Idea Vault and pinned rules.
+          Everything lives in this browser, so export a backup before clearing site data or switching computers. The file holds episodes (with release dates), lore, series presets, Live Studio sessions, the Swipe File, the Idea Vault and pinned rules.
         </p>
         <p className="mt-1 text-[13px] text-zinc-400" aria-live="polite">
           Last backed up: <span className={lastBackup ? 'text-emerald-400' : 'text-amber-400'}>{lastBackup ? new Date(lastBackup).toLocaleString() : 'never'}</span>
@@ -182,7 +182,7 @@ function BackupSection({ onImported }) {
             {pending.info.exportedAt ? ` · exported ${new Date(pending.info.exportedAt).toLocaleString()}` : ''}
           </p>
           <p className="text-[13px] text-zinc-400">
-            {c.episodes} episodes · {c.lore} lore rules · {c.series} series presets · {c.ideas} saved ideas · {c.pinned} pinned rule set
+            {c.episodes} episodes · {c.lore} lore rules · {c.series} series presets · {c.ideas} saved ideas · {c.live} live sessions · {c.swipes} swipe entries · {c.pinned} pinned rule set
           </p>
           <p className={`text-[13px] ${mode === 'replace' ? 'text-rose-300' : 'text-zinc-500'}`}>
             {mode === 'replace' ? 'Replace mode deletes your current episodes, presets, decks and ideas first.' : 'Merge keeps your current data. The file wins when the same episode or idea exists in both.'}

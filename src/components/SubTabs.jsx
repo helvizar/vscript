@@ -31,6 +31,8 @@ export const DASHBOARD_TABS = Object.freeze([
   { id: 'lore', label: 'Lore' },
   { id: 'series', label: 'Series' },
   { id: 'ideas', label: 'Idea Vault' },
+  { id: 'swipe', label: 'Swipe File' },
+  { id: 'schedule', label: 'Schedule' },
 ]);
 
 export const STUDIO_TABS = Object.freeze([

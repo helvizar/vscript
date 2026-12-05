@@ -35,6 +35,7 @@ import { seriesPromptBlock } from './seriesContext.js';
 import { buildReviewPrompt, normalizeReviewJson } from './reviewEngine.js';
 import { buildPolishPrompt, parsePolishJson } from './phasePolish.js';
 import { buildShortPrompt, normalizeShortJson } from './shortForm.js';
+import { buildStoryPrompt, normalizeStoryJson } from './storyScript.js';
 import { lockMotionPrompt, moodOf, toolOf } from './motionPrompt.js';
 import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeReleaseJson } from './releaseText.js';
 
@@ -1420,4 +1421,21 @@ export async function polishPhaseText(input, options = {}) {
   const text = parsePolishJson(g.json);
   if (!text) throw new Error('The AI returned no usable phase text. Try again or use Copy Prompt.');
   return { text, ...meta(g) };
+}
+
+// ---------------------------------------------------------------------------
+// v1.8.0 Live Studio: 2-character bedtime story (one request, same 5-RPM pacer, key rotation and model chain)
+// ---------------------------------------------------------------------------
+
+/**
+ * input: { characters, premise, trope, register, minutes }. ONE request. Returns { title, outline, script, modelUsed, fellBack }.
+ * Throws when the answer has no usable script.
+ */
+export async function generateBedtimeStory(input, options = {}) {
+  const apiKey = requireKeys(options);
+  const prompt = buildStoryPrompt({ ...input, loreText: buildLorePromptContext() });
+  const g = await generateJson({ apiKey, model: options.model, system: SYSTEM_PROMPT, parts: textParts(prompt), temperature: 0.85, onStatus: options.onStatus });
+  const story = normalizeStoryJson(g.json);
+  if (!story.script) throw new Error('The AI returned no usable story script. Try again or use Copy Prompt.');
+  return { ...story, ...meta(g) };
 }
