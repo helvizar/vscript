@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { pauseFromText } from '../core/schema.js';
+import { normalizeBlock, normalizeWpmCalibration, pauseFromText } from '../core/schema.js';
+import { withBlocks } from '../core/episodeHelpers.js';
 import { calcRuntime, formatDuration } from '../core/retentionEngine.js';
 import CueToolbar, { insertAtCaret } from './CueToolbar.jsx';
 import PolishLog from './PolishLog.jsx';
@@ -9,6 +10,7 @@ import PacingBar from './PacingBar.jsx';
 import PhaseEditor from './PhaseEditor.jsx';
 import ProductionSheet from './ProductionSheet.jsx';
 import ScriptHud from './ScriptHud.jsx';
+import WpmCalibratorModal from './WpmCalibratorModal.jsx';
 import { BTN, GRID_65_35, STICKY_COL } from './ui.jsx';
 
 // Episode Studio > 5-Act Script & Pacing, 65% / 35%.
@@ -66,6 +68,15 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
     });
   };
   const hasBlocks = episode.blocks.length > 0;
+  const [calOpen, setCalOpen] = useState(false);
+  // v1.9.0: apply (or clear) the calibrated WPM. withBlocks re-times every Act, so runtime and Auto-Chapters follow it.
+  const applyCalibration = (cal) => {
+    patch((e) => {
+      const next = { ...e, wpmCalibration: normalizeWpmCalibration(cal) };
+      return withBlocks(next, e.blocks.map(normalizeBlock)); // re-time from the register WPM first, then the calibrated override on top
+    });
+    notify('ok', cal ? `Pacing set to ${cal.wpm} WPM for all 5 Acts. Runtime and chapters now match your real voice-over.` : 'Calibration cleared. Pacing follows the vocal registers again.');
+  };
 
   return (
     <div className={GRID_65_35}>
@@ -76,7 +87,7 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
         <FullScriptPastePanel {...paste} />
         {bridge.open && <ManualAiBridge scriptText={paste.text} seriesContext={bridge.seriesContext} onApply={bridge.onApply} onClose={bridge.onClose} />}
 
-        <PacingBar runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} />
+        <PacingBar runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} onCalibrate={() => setCalOpen(true)} calibration={episode.wpmCalibration} />
 
         {(ai.undo || (hasBlocks && runtime.isUnderTen)) && (
           <div className="flex flex-wrap items-center gap-2">
@@ -104,6 +115,7 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
         />
       </div>
 
+      <WpmCalibratorModal open={calOpen} onClose={() => setCalOpen(false)} episode={episode} onApply={applyCalibration} />
       <aside className={STICKY_COL} aria-label="Script HUD and production sheet">
         <ScriptHud episode={episode} episodes={episodes} extraIssues={auditIssues} onPronounChange={onPronounChange} />
         <PolishLog polish={episode.polish} onRevert={ai.onRevertPolish} />

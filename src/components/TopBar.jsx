@@ -1,4 +1,5 @@
 import { APP_VERSION } from '../core/version.js';
+import FocusWidget from './FocusWidget.jsx';
 import { Dot } from './ui.jsx';
 
 // Top header bar: brand + version, Dashboard / Episode Studio / Live Studio switcher, status pills, settings.
@@ -16,8 +17,8 @@ const GearIcon = () => (
   </svg>
 );
 
-/** Props: mode, onMode(id), gemini {tone,label}, yt {tone,label}, onSettings() */
-export default function TopBar({ mode, onMode, gemini, yt, onSettings }) {
+/** Props: mode, onMode(id), gemini {tone,label}, yt {tone,label}, onSettings(), onPalette(), episodes, liveSessions, notify, focusSignal */
+export default function TopBar({ mode, onMode, gemini, yt, onSettings, onPalette, episodes, liveSessions, notify, focusSignal }) {
   const pill = 'hidden items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121215] px-2.5 py-1 text-[13px] text-zinc-300 transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
   return (
     <header className="sticky top-0 z-30 border-b border-[#27272a] bg-[#09090b]/90 backdrop-blur">
@@ -43,7 +44,18 @@ export default function TopBar({ mode, onMode, gemini, yt, onSettings }) {
           ))}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <FocusWidget episodes={episodes} liveSessions={liveSessions} notify={notify} startSignal={focusSignal} />
+          <button
+            type="button"
+            onClick={onPalette}
+            aria-label="Open command palette and keyboard shortcuts (Ctrl+K)"
+            aria-keyshortcuts="Control+K Meta+K"
+            title="Command palette and keyboard shortcuts"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121215] px-3 py-1 text-[13px] font-medium text-zinc-200 transition-colors hover:border-amber-500/50 hover:text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+          >
+            Shortcuts <span className="font-mono text-zinc-500">(Ctrl+K)</span>
+          </button>
           <button type="button" onClick={onSettings} className={`${pill} sm:flex`} aria-label={`Gemini model: ${gemini.label}. Open settings`}>
             <Dot tone={gemini.tone} />
             <span className="max-w-[11rem] truncate">{gemini.label}</span>

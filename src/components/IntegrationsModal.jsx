@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchAvailableGeminiModels } from '../core/geminiService.js';
 import { parseApiKeys } from '../core/storageAdapter.js';
+import { downloadWorkspaceBackup } from '../core/backupDownload.js';
 import {
-  exportBackup,
   importBackup,
   inspectBackup,
   loadLastBackup,
-  recordBackupTime,
   loadSettings,
   saveSelectedModel,
   saveSettings,
@@ -84,6 +83,74 @@ function Field({ id, label, badge, hint, children }) {
 }
 
 // ---------------------------------------------------------------------------
+// Masked credentials (v1.9.0). Keys and the OAuth client ID are hidden by default, each with its own Show / Hide toggle,
+// so nothing sensitive appears in a screenshot or on a livestream. Only the first characters are ever previewed.
+// ---------------------------------------------------------------------------
+
+/** "AIza••••••••", "sk-••••••••" or "abc••••••••". Never shows the end of the key. */
+export function maskSecret(value) {
+  const v = String(value || '').trim();
+  if (!v) return '';
+  const head = v.startsWith('AIza') ? 'AIza' : v.startsWith('sk-') ? 'sk-' : v.slice(0, 3);
+  return `${head}${'••••••••••••'}`;
+}
+
+const EyeIcon = ({ off }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {off ? (
+      <>
+        <path d="M17.9 17.9A10.9 10.9 0 0112 20c-7 0-10-8-10-8a18.4 18.4 0 015.1-5.9M9.9 4.2A10.4 10.4 0 0112 4c7 0 10 8 10 8a18.5 18.5 0 01-2.2 3.2M1 1l22 22" />
+        <path d="M14.1 14.1a3 3 0 11-4.2-4.2" />
+      </>
+    ) : (
+      <>
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z" />
+        <circle cx="12" cy="12" r="3" />
+      </>
+    )}
+  </svg>
+);
+
+const ICON_BTN =
+  'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#27272a] bg-[#09090b] text-zinc-300 transition-colors ' +
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
+
+/** One masked secret input with its own eye toggle. With maskedPreview, a hidden filled key shows e.g. "AIza••••"; without it the field is a plain type="password" input. */
+function SecretInput({ id, label, value, onChange, shown, onToggle, placeholder, inputRef, onPaste, right, maskedPreview = true }) {
+  const preview = maskedPreview && !shown && value.trim();
+  return (
+    <div className="flex items-center gap-2">
+      {preview ? (
+        <div id={id} role="img" aria-label={`${label}: hidden`} className={`${INPUT} flex items-center font-mono tracking-wide text-zinc-300`}>{maskSecret(value)}</div>
+      ) : (
+        <input
+          id={id}
+          ref={inputRef}
+          type={shown ? 'text' : 'password'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onPaste={onPaste}
+          placeholder={placeholder}
+          aria-label={label}
+          autoComplete="new-password"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          spellCheck={false}
+          className={`${INPUT} font-mono`}
+        />
+      )}
+      <button type="button" onClick={onToggle} className={ICON_BTN} aria-pressed={shown} aria-label={`${shown ? 'Hide' : 'Show'} ${label}`} title={shown ? 'Hide' : 'Show'}>
+        <EyeIcon off={shown} />
+      </button>
+      {right}
+    </div>
+  );
+}
+
+let rowSeq = 0;
+const newRow = (value = '') => ({ id: `k${++rowSeq}`, value, shown: false });
+
+// ---------------------------------------------------------------------------
 // JSON backup
 // ---------------------------------------------------------------------------
 
@@ -96,17 +163,8 @@ function BackupSection({ onImported }) {
 
   const handleExport = () => {
     try {
-      const blob = new Blob([exportBackup()], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `vscript-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setLastBackup(recordBackupTime());
-      setMessage({ kind: 'ok', text: 'Full backup downloaded: episodes and release dates, lore, series presets, Live Studio sessions, Swipe File, Idea Vault and pinned rules. Your API key is never included.' });
+      setLastBackup(downloadWorkspaceBackup());
+      setMessage({ kind: 'ok', text: 'Full backup downloaded: episodes and release dates, calendar plans, lore, series presets, Live Studio sessions, Q&A deck, supporters sheet, Hook & Title Bank, Idea Vault and pinned rules. Your API key is never included.' });
     } catch (e) {
       setMessage({ kind: 'error', text: e.message });
     }
@@ -134,7 +192,7 @@ function BackupSection({ onImported }) {
       const result = importBackup(pending.text, { mode });
       setMessage({
         kind: 'ok',
-        text: `Restored ${result.imported} episodes (${result.total} in total), ${result.continuityPresets} series presets, ${result.liveStreamDecks} live decks and ${result.ideas} saved ideas, ${result.liveSessions} live sessions and ${result.swipes} swipe entries.`,
+        text: `Restored ${result.imported} episodes (${result.total} in total), ${result.continuityPresets} series presets, ${result.liveStreamDecks} live decks and ${result.ideas} saved ideas, ${result.liveSessions} live sessions, ${result.swipes} Hook Bank entries, ${result.plans} calendar plans and ${result.questions} Q&A questions.`,
       });
       setPending(null);
       onImported?.();
@@ -152,7 +210,7 @@ function BackupSection({ onImported }) {
           Workspace Backup &amp; Restore
         </h3>
         <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-500">
-          Everything lives in this browser, so export a backup before clearing site data or switching computers. The file holds episodes (with release dates), lore, series presets, Live Studio sessions, the Swipe File, the Idea Vault and pinned rules.
+          Everything lives in this browser, so export a backup before clearing site data or switching computers. The file holds episodes (with release dates), calendar plans, lore, series presets, Live Studio sessions with the Q&A deck and supporters sheet, the Hook & Title Bank, the Idea Vault and pinned rules.
         </p>
         <p className="mt-1 text-[13px] text-zinc-400" aria-live="polite">
           Last backed up: <span className={lastBackup ? 'text-emerald-400' : 'text-amber-400'}>{lastBackup ? new Date(lastBackup).toLocaleString() : 'never'}</span>
@@ -182,7 +240,7 @@ function BackupSection({ onImported }) {
             {pending.info.exportedAt ? ` · exported ${new Date(pending.info.exportedAt).toLocaleString()}` : ''}
           </p>
           <p className="text-[13px] text-zinc-400">
-            {c.episodes} episodes · {c.lore} lore rules · {c.series} series presets · {c.ideas} saved ideas · {c.live} live sessions · {c.swipes} swipe entries · {c.pinned} pinned rule set
+            {c.episodes} episodes · {c.lore} lore rules · {c.series} series presets · {c.ideas} saved ideas · {c.live} live sessions · {c.swipes} Hook Bank entries · {c.plans} calendar plans · {c.questions} Q&A questions · {c.supporters} supporters · {c.pinned} pinned rule set
           </p>
           <p className={`text-[13px] ${mode === 'replace' ? 'text-rose-300' : 'text-zinc-500'}`}>
             {mode === 'replace' ? 'Replace mode deletes your current episodes, presets, decks and ideas first.' : 'Merge keeps your current data. The file wins when the same episode or idea exists in both.'}
@@ -212,15 +270,16 @@ function BackupSection({ onImported }) {
 // ---------------------------------------------------------------------------
 
 export default function IntegrationsModal({ open, onClose, onSaved, onRestored }) {
-  const [apiKey, setApiKey] = useState('');
-  const [showKey, setShowKey] = useState(false);
+  const [keyRows, setKeyRows] = useState(() => [newRow()]); // one masked row per Gemini key
   const [clientId, setClientId] = useState('');
+  const [showClientId, setShowClientId] = useState(false);
   const [models, setModels] = useState([]);
   const [selected, setSelected] = useState('');
   const [customModel, setCustomModel] = useState('');
   const [status, setStatus] = useState({ state: 'none' });
   const [saveState, setSaveState] = useState({ kind: 'idle', message: '' });
 
+  const apiKey = keyRows.map((r) => r.value).join('\n'); // saved as one key per line
   const requestId = useRef(0); // ignores answers from outdated requests
   const lastCheckedKey = useRef('');
   const keyInput = useRef(null);
@@ -246,8 +305,9 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
     if (!open) return;
     const s = loadSettings();
     const key = parseApiKeys(s.geminiApiKey)[0] || '';
-    setApiKey(parseApiKeys(s.geminiApiKey).join('\n'));
-    setShowKey(false);
+    const saved = parseApiKeys(s.geminiApiKey);
+    setKeyRows(saved.length ? saved.map((k) => newRow(k)) : [newRow()]); // every row starts hidden
+    setShowClientId(false);
     setClientId(s.googleClientId);
     setCustomModel(s.geminiModelOverride);
     setSelected(s.geminiModel);
@@ -281,15 +341,28 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
 
   if (!open) return null;
 
-  const handleKeyChange = (value) => {
-    setApiKey(value);
+  const handleKeysEdited = (rows) => {
+    setKeyRows(rows);
     setSaveState({ kind: 'idle', message: '' });
-    if (!value.trim()) {
+    if (!rows.some((r) => r.value.trim())) {
       requestId.current += 1; // drop any request still in flight
       setModels([]);
       setSelected('');
       setStatus({ state: 'none' });
     }
+  };
+  const setRow = (id, patchRow) => handleKeysEdited(keyRows.map((r) => (r.id === id ? { ...r, ...patchRow } : r)));
+  const removeRow = (id) => handleKeysEdited(keyRows.length > 1 ? keyRows.filter((r) => r.id !== id) : [newRow()]);
+  const addRow = () => setKeyRows((rows) => [...rows, newRow()]);
+  // Pasting several keys at once (one per line, or separated by commas) fills one row per key.
+  const pasteKeys = (id) => (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    const list = parseApiKeys(text);
+    if (list.length < 2) return;
+    e.preventDefault();
+    const at = keyRows.findIndex((r) => r.id === id);
+    const rest = keyRows.filter((r, i) => i !== at && r.value.trim()).map((r) => r.value);
+    handleKeysEdited([...new Set([...rest, ...list])].map((k) => newRow(k)));
   };
 
   const handleDetectClick = () => {
@@ -382,7 +455,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                   badge={gBadge}
                   hint={
                     <>
-                      One key per line. Get free keys at{' '}
+                      Keys are hidden by default: use the eye button to show one. Paste several keys at once, one per line. Get free keys at{' '}
                       <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline-offset-2 hover:underline">
                         aistudio.google.com/apikey
                       </a>
@@ -390,24 +463,29 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                     </>
                   }
                 >
-                  <div className="flex items-start gap-2">
-                    <textarea
-                      id="gemini-key"
-                      ref={keyInput}
-                      value={apiKey}
-                      onChange={(e) => handleKeyChange(e.target.value)}
-                      rows={3}
-                      wrap="off"
-                      placeholder={'AIza... (key 1)\nAIza... (key 2)'}
-                      autoComplete="off"
-                      spellCheck={false}
-                      style={showKey ? undefined : { WebkitTextSecurity: 'disc' }}
-                      className={`${INPUT} resize-y font-mono`}
-                    />
-                    <button type="button" onClick={() => setShowKey((v) => !v)} className={BUTTON_GHOST} aria-pressed={showKey}>
-                      {showKey ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
+                  <ul className="space-y-2" aria-label="Gemini API keys">
+                    {keyRows.map((r, i) => (
+                      <li key={r.id}>
+                        <SecretInput
+                          id={i === 0 ? 'gemini-key' : `gemini-key-${r.id}`}
+                          label={`Gemini API key ${i + 1}`}
+                          value={r.value}
+                          onChange={(v) => setRow(r.id, { value: v.replace(/\s+/g, '') })}
+                          shown={r.shown}
+                          onToggle={() => setRow(r.id, { shown: !r.shown })}
+                          placeholder={`AIza... (key ${i + 1})`}
+                          inputRef={i === 0 ? keyInput : undefined}
+                          onPaste={pasteKeys(r.id)}
+                          right={
+                            <button type="button" onClick={() => removeRow(r.id)} className={`${ICON_BTN} hover:!border-rose-500/50 hover:!text-rose-300`} aria-label={`Remove Gemini API key ${i + 1}`} title="Remove this key">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                            </button>
+                          }
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  <button type="button" onClick={addRow} className={BUTTON_GHOST}>+ Add another key</button>
                   <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-[13px] leading-relaxed text-zinc-400">
                     Google AI Studio enforces the Free Tier limits (5 requests per minute, 20 per day) per Project / Google account. Add keys from separate projects or Google accounts and VScript rotates to the next key
                     automatically when one hits 429 or its daily limit. Requests are also spaced about 13 seconds apart so you stay under 5 per minute.
@@ -487,18 +565,18 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                     </>
                   }
                 >
-                  <input
+                  <SecretInput
                     id="google-client-id"
-                    type="text"
+                    label="Google OAuth client ID"
                     value={clientId}
-                    onChange={(e) => {
-                      setClientId(e.target.value);
+                    onChange={(v) => {
+                      setClientId(v.trim());
                       setSaveState({ kind: 'idle', message: '' });
                     }}
+                    shown={showClientId}
+                    onToggle={() => setShowClientId((v) => !v)}
                     placeholder="123456789-abc.apps.googleusercontent.com"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className={INPUT}
+                    maskedPreview={false}
                   />
                   <p className="text-[13px] leading-relaxed text-zinc-500">
                     Also enable the YouTube Data API v3 and YouTube Analytics API for the project, and add your Google account as a test user.

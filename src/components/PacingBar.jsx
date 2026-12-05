@@ -2,7 +2,8 @@ import { formatDuration } from '../core/retentionEngine.js';
 import { BTN, CARD } from './ui.jsx';
 
 // 10:00 duration pacing bar: Core vs enabled expansions against the 10 minute line.
-// Props: runtime (calcRuntime result), onShortCut, onFullCut
+// v1.9.0: "Calibrate WPM from Audio" opens the True WPM Calibrator; a calibrated episode shows its pace here.
+// Props: runtime (calcRuntime result), onShortCut, onFullCut, onCalibrate(), calibration ({ wpm } | null)
 
 const STATUS = {
   short: { text: 'Under 10 minutes', cls: 'border-amber-500/30 bg-amber-500/10 text-amber-400' },
@@ -10,7 +11,7 @@ const STATUS = {
   long: { text: 'Over 15 minutes', cls: 'border-zinc-600 bg-zinc-800/50 text-zinc-300' },
 };
 
-export default function PacingBar({ runtime, onShortCut, onFullCut }) {
+export default function PacingBar({ runtime, onShortCut, onFullCut, onCalibrate, calibration }) {
   const max = Math.max(runtime.longSeconds, 900);
   const pct = (s) => `${(s / max) * 100}%`;
   const status = STATUS[runtime.status];
@@ -19,7 +20,9 @@ export default function PacingBar({ runtime, onShortCut, onFullCut }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="text-2xl font-semibold tabular-nums text-zinc-100">{formatDuration(runtime.totalSeconds)}</span>
         <span className={`rounded-full border px-2 py-0.5 text-[13px] font-medium ${status.cls}`}>{status.text}</span>
-        <div className="ml-auto flex gap-2">
+        {calibration && <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[13px] font-medium text-emerald-300" title="Runtime and chapters use your real voice-over pace">Calibrated {calibration.wpm} WPM</span>}
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button type="button" onClick={onCalibrate} title="Pick your edited voice-over file. Reads only its length, in this browser (0 quota)" className={BTN}>Calibrate WPM from Audio</button>
           <button type="button" onClick={onShortCut} disabled={!runtime.expansionCount} className={BTN}>Short cut (~8 min)</button>
           <button type="button" onClick={onFullCut} disabled={!runtime.expansionCount} className={BTN}>Full cut</button>
         </div>

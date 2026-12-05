@@ -29,6 +29,11 @@ export const STORAGE_KEYS = Object.freeze({
   liveSessions: 'vscript_live_sessions_v1', // v1.8.0 Live Studio sessions
   swipeFile: 'vscript_swipe_file_v1', // v1.8.0 Winning Hook & Title Swipe File
   schedulePrefs: 'vscript_schedule_prefs_v1', // v1.8.0 Release Schedule preferences
+  calendarPlans: 'vscript_calendar_plans_v1', // v1.9.0 standalone calendar plans
+  qaDeck: 'vscript_qa_deck_v1', // v1.9.0 Live Studio Google Forms Q&A deck
+  supporters: 'vscript_supporters_v1', // v1.9.0 Regular Supporters & Inside Jokes cheat-sheet
+  focus: 'vscript_focus_v1', // v1.9.0 Focus Sprint Timer (device-local, not part of backups)
+  dailyWords: 'vscript_daily_words_v1', // v1.9.0 Daily Word Target (device-local, not part of backups)
 });
 
 /** Production status of an episode, shown as a badge in the Episode Studio sub-bar. */
@@ -36,18 +41,43 @@ export const EPISODE_STATUSES = Object.freeze(['draft', 'ready', 'published']);
 export const EPISODE_STATUS_LABELS = Object.freeze({ draft: 'Draft', ready: 'Ready to Record', published: 'Published' });
 
 /**
- * v1.7.0 production pipeline. `pipelineStep` = how many steps are done, in order (0-5).
- * The status badge is always derived from it, so the two can never disagree:
- *   0 (Script not done) -> draft | 1-4 -> ready ("Ready to Record", or "In Production" once Recorded is done) | 5 -> published
+ * v1.9.0 production pipeline. The tracker shows ONE active step (yellow, "In Progress"): `currentStep` (1-5).
+ * Steps to the left of it are done (green), steps to the right are pending (grey).
+ * Step 5 only turns green when `published` is true ("Mark Published").
+ *
+ * `pipelineStep` is kept as a derived count of finished steps (0-5) so schedule, export and review code keep working:
+ *   published -> 5 | otherwise currentStep - 1.
+ * Labels: Draft (Script active) | Ready to Record (Recorded active) | In Production (SFX, Thumbnail or Published active) | Published.
  */
 export const PIPELINE_STEPS = Object.freeze(['Script', 'Recorded', 'SFX & Mix', 'Thumbnail & SEO', 'Published']);
 export const statusFromStep = (step) => (step >= 5 ? 'published' : step >= 1 ? 'ready' : 'draft');
-/** Badge text: Draft | Ready to Record | In Production | Published. */
+/** Badge text: Draft | Ready to Record | In Production | Published. Takes the derived finished-step count. */
 export const pipelineLabel = (step) => (step >= 5 ? 'Published' : step >= 2 ? 'In Production' : step >= 1 ? 'Ready to Record' : 'Draft');
 /** Older episodes have no pipelineStep: derive it from the saved status and the script. */
 export const stepFromLegacy = (status, hasScript) => (status === 'published' ? 5 : status === 'ready' ? 1 : hasScript ? 1 : 0);
-/** Click on step n (1-5): completes steps 1..n, or clears n..5 when n is already the last completed step or lower. */
-export const toggleStep = (current, n) => (current >= n ? n - 1 : n);
+/** Pipeline fields for an active step (1-5) and a published flag. Always spread the result into the episode. */
+export function pipelineFields(currentStep, published = false) {
+  const cs = Math.min(5, Math.max(1, Math.round(Number(currentStep)) || 1));
+  const pub = published === true && cs === 5;
+  const pipelineStep = pub ? 5 : cs - 1;
+  return { currentStep: cs, published: pub, pipelineStep, status: statusFromStep(pipelineStep) };
+}
+/** 'done' | 'active' | 'pending' for step n (1-5). */
+export const stepState = (currentStep, published, n) => (published ? 'done' : n < currentStep ? 'done' : n === currentStep ? 'active' : 'pending');
+
+/** v1.9.0 True WPM calibration (from a voice-over file): { wpm, audioSeconds, words, fileName, calibratedAt } or null. */
+export function normalizeWpmCalibration(v) {
+  const x = v && typeof v === 'object' ? v : null;
+  const wpm = Number(x?.wpm);
+  if (!x || !Number.isFinite(wpm) || wpm < 40 || wpm > 260) return null;
+  const n = (k) => (Number.isFinite(Number(x[k])) ? Number(x[k]) : 0);
+  return { wpm: Math.round(wpm), audioSeconds: Math.max(0, Math.round(n('audioSeconds'))), words: Math.max(0, Math.round(n('words'))), fileName: String(x.fileName || '').slice(0, 160), calibratedAt: String(x.calibratedAt || '') };
+}
+/** Re-times blocks at the calibrated pace (derived fields only; text and pauses are untouched). */
+export const applyWpmToBlocks = (blocks, cal) =>
+  cal ? blocks.map((b) => ({ ...b, wpm: cal.wpm, seconds: Math.round((b.words / cal.wpm) * 60 + (b.pauseSeconds || 0)) })) : blocks;
+export const applyWpmToPhases = (phases, cal) =>
+  cal ? phases.map((p) => ({ ...p, lines: p.lines.map((l) => ({ ...l, wpm: cal.wpm, seconds: Math.round((l.words / cal.wpm) * 60 + (l.pauseSeconds || 0)) })) })) : phases;
 
 /** Episodes below this version are upgraded by migrateScriptSchema(). */
 export const SCHEMA_VERSION = 3;
@@ -1221,7 +1251,15 @@ export function normalizeEpisode(e) {
 
   const legacyStatus = EPISODE_STATUSES.includes(x.status) ? x.status : str(yt.videoId) ? 'published' : 'draft';
   const hasScript = (Array.isArray(x.blocks) && x.blocks.some((b) => b && typeof b.text === 'string' && b.text.trim())) || (Array.isArray(x.phases) && x.phases.some((p) => p && Array.isArray(p.lines) && p.lines.length));
-  const pipelineStep = Number.isInteger(x.pipelineStep) && x.pipelineStep >= 0 && x.pipelineStep <= 5 ? x.pipelineStep : stepFromLegacy(legacyStatus, hasScript);
+  // v1.9.0: currentStep (active) + published. Episodes saved before v1.9.0 only have pipelineStep = finished steps.
+  let pipe;
+  if (Number.isInteger(x.currentStep) && x.currentStep >= 1 && x.currentStep <= 5) {
+    pipe = pipelineFields(x.currentStep, x.published === true);
+  } else {
+    const done = Number.isInteger(x.pipelineStep) && x.pipelineStep >= 0 && x.pipelineStep <= 5 ? x.pipelineStep : stepFromLegacy(legacyStatus, hasScript);
+    pipe = done >= 5 ? pipelineFields(5, true) : pipelineFields(done + 1, false);
+  }
+  const wpmCalibration = normalizeWpmCalibration(x.wpmCalibration);
 
   // --- phases <-> blocks bridge ---
   const phasesIn = normalizePhases(x.phases);
@@ -1246,8 +1284,8 @@ export function normalizeEpisode(e) {
     id: str(x.id) || makeId('ep'),
     schemaVersion: Math.round(num(x.schemaVersion) ?? 2),
     title: str(x.title),
-    pipelineStep,
-    status: statusFromStep(pipelineStep),
+    ...pipe,
+    wpmCalibration, // v1.9.0
     thumbArt: normalizeThumbArt(x.thumbArt), // v1.7.0: character framing in the 16:9 thumbnail compositor
     schedule: normalizeSchedule(x.schedule), // v1.8.0: target publish date + release format
     fileName: str(x.fileName), // for example ASMR_Dio_...
@@ -1270,8 +1308,8 @@ export function normalizeEpisode(e) {
     polish: normalizePolish(x.polish), // v1.5.0: AI Script Doctor log + raw snapshot for "Revert to Raw Script"
     structuredAt: str(x.structuredAt),
     ideaSeed: normalizeIdeaSeed(x.ideaSeed), // v1.6.0: viewer comment from the Idea Vault this episode is built from
-    phases,
-    blocks,
+    phases: applyWpmToPhases(phases, wpmCalibration),
+    blocks: applyWpmToBlocks(blocks, wpmCalibration),
     blocksSyncHash: hashBlocks(blocks),
     phasesSyncHash: hashPhases(phases),
     releasePackage: normalizeReleasePackage(x.releasePackage),

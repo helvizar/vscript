@@ -1,4 +1,4 @@
-import { normalizeEpisode } from './schema.js';
+import { normalizeEpisode, pipelineFields } from './schema.js';
 
 // Links a synced YouTube video to an episode. Used by Episode Review > Connect Published YouTube Video.
 // Local only: it copies numbers already in the sync snapshot and never calls Gemini or YouTube.
@@ -8,8 +8,7 @@ export function connectVideoToEpisode(episode, video, syncedAt) {
   const r = video.retention || {};
   return normalizeEpisode({
     ...episode,
-    pipelineStep: 5, // v1.7.0: a linked video means every pipeline step is done
-    status: 'published',
+    ...pipelineFields(5, true), // a linked video means every pipeline step is done
     metrics: {
       ...episode.metrics,
       views: video.views,
@@ -28,7 +27,7 @@ export function connectVideoToEpisode(episode, video, syncedAt) {
 export function unlinkVideoFromEpisode(episode) {
   return normalizeEpisode({
     ...episode,
-    pipelineStep: episode.pipelineStep >= 5 ? 4 : episode.pipelineStep,
+    ...(episode.published ? pipelineFields(4, false) : {}), // unlinking steps back to Thumbnail & SEO
     metrics: {
       ...episode.metrics,
       views: null,

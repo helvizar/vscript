@@ -2,10 +2,10 @@ import PipelineTracker from './PipelineTracker.jsx';
 import { BTN, BTN_AMBER, CARD } from './ui.jsx';
 
 // Episode context sub-bar. Rendered ONLY in Episode Studio, right under the top header.
-// Props: episodes, episode, onSelect(id), onStep(n), onNew, onImport, onDelete, onDuplicate, onCopyNotion, onCopyVo, onExport,
+// Props: episodes, episode, onSelect(id), onStep(n), onPublish(bool), onNew, onImport, onDelete, onDuplicate, onCopyNotion, onCopyVo, onExport,
 //        showRecording (true only on the 5-Act Script & Pacing tab), recordingDisabled, onRecording
 
-export default function EpisodeBar({ episodes, episode, onSelect, onStep, onNew, onImport, onDelete, onDuplicate, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion, onCopyVo }) {
+export default function EpisodeBar({ episodes, episode, onSelect, onStep, onPublish, onNew, onImport, onDelete, onDuplicate, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion, onCopyVo }) {
   return (
     <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2`} aria-label="Episode context">
       <label className="sr-only" htmlFor="episode-select">Active episode</label>
@@ -43,7 +43,7 @@ export default function EpisodeBar({ episodes, episode, onSelect, onStep, onNew,
       </div>
 
       <div className="w-full border-t border-[#27272a] pt-2">
-        <PipelineTracker step={episode.pipelineStep} onStep={onStep} />
+        <PipelineTracker currentStep={episode.currentStep} published={episode.published} pipelineStep={episode.pipelineStep} onStep={onStep} onPublish={onPublish} />
       </div>
     </div>
   );

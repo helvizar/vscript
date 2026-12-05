@@ -3,9 +3,9 @@ import { withPackaging } from '../core/episodeHelpers.js';
 import { SWIPE_TROPES } from '../core/swipeFile.js';
 import { BTN_AMBER, BTN_SMALL, Chevron, CopyButton, INPUT, Pill } from './ui.jsx';
 
-// Episode Studio > Packaging & SEO: collapsible "Insert from Swipe File" drawer.
+// Episode Studio > Packaging & SEO: collapsible "Insert from Hook Bank" drawer.
 // Browse saved winning titles and thumbnail formulas by trope, adapt the wording, then insert into the active episode.
-// Props: items (swipe file), episode, patch(fn), notify
+// Props: items (Hook & Title Bank), episode, patch(fn), notify
 
 export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
   const [open, setOpen] = useState(false);
@@ -34,14 +34,14 @@ export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
     <section className="rounded-xl border border-[#27272a] bg-[#121215]">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="swipe-drawer" className="flex w-full items-center gap-2 px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60">
         <Chevron open={open} />
-        <span className="text-[15px] font-semibold text-zinc-100">Insert from Swipe File</span>
+        <span className="text-[15px] font-semibold text-zinc-100">Insert from Hook Bank</span>
         <Pill>{items.length} saved</Pill>
-        <span className="ml-auto text-[13px] text-zinc-500">{open ? 'Hide' : 'Browse winning titles and thumbnail formulas'}</span>
+        <span className="ml-auto text-[13px] text-zinc-500">{open ? 'Hide' : 'Browse saved titles and thumbnail text'}</span>
       </button>
       {open && (
         <div id="swipe-drawer" className="space-y-3 border-t border-[#27272a] p-4">
           {!items.length ? (
-            <p className="text-sm text-zinc-500">The Swipe File is empty. Save winners from Dashboard &gt; Analytics or add them in Dashboard &gt; Swipe File.</p>
+            <p className="text-sm text-zinc-500">The Hook Bank is empty. Save winners from Dashboard &gt; Analytics or add them in Dashboard &gt; Hook &amp; Title Bank.</p>
           ) : (
             <>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by trope">

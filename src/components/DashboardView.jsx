@@ -9,7 +9,7 @@ import SubTabs, { DASHBOARD_TABS } from './SubTabs.jsx';
 // Dashboard (global). Channel-wide only: it never shows the episode selector, Connect Video or any per-episode control.
 // Props: tab, onTab(id), episodes, onEpisodeChange(ep), onEpisodeFields(id, changes), notify, refreshKey, onOpenSettings,
 //        lore { candidates, onSave, onDismiss, onDismissAll }, vault { ideas, onAdd, onDelete, onUpdate, onTurn },
-//        swipe { items, onAdd, onDelete, has(video), onSaveVideo(video) }, schedule { sessions, prefs, onPrefs, onSessionUpdate }
+//        swipe (Hook & Title Bank) { items, onAdd, onDelete, has(video), onSaveVideo(video) }, schedule { sessions, plans, onPlans, prefs, onPrefs, onSessionUpdate }
 
 export default function DashboardView({ tab, onTab, episodes, onEpisodeChange, onEpisodeFields, notify, refreshKey, onOpenSettings, lore, vault, swipe, schedule }) {
   return (
@@ -22,7 +22,7 @@ export default function DashboardView({ tab, onTab, episodes, onEpisodeChange, o
         )}
         {tab === 'ideas' && <IdeaVaultTab ideas={vault.ideas} episodes={episodes} onAdd={vault.onAdd} onDelete={vault.onDelete} onUpdate={vault.onUpdate} onTurn={vault.onTurn} />}
         {tab === 'swipe' && <SwipeFileTab items={swipe.items} onAdd={swipe.onAdd} onDelete={swipe.onDelete} notify={notify} />}
-        {tab === 'schedule' && <ScheduleTab episodes={episodes} sessions={schedule.sessions} prefs={schedule.prefs} onPrefs={schedule.onPrefs} onEpisodeFields={onEpisodeFields} onSessionUpdate={schedule.onSessionUpdate} notify={notify} />}
+        {tab === 'schedule' && <ScheduleTab episodes={episodes} sessions={schedule.sessions} plans={schedule.plans} onPlans={schedule.onPlans} prefs={schedule.prefs} onPrefs={schedule.onPrefs} onEpisodeFields={onEpisodeFields} onSessionUpdate={schedule.onSessionUpdate} notify={notify} />}
         {tab === 'series' && <SeriesTab refreshKey={refreshKey} episodes={episodes} onEpisodeChange={onEpisodeFields} notify={notify} />}
       </div>
     </div>

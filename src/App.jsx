@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import CommandPaletteModal from './components/CommandPaletteModal.jsx';
 import DashboardView from './components/DashboardView.jsx';
 import EpisodeBar from './components/EpisodeBar.jsx';
 import EpisodeReviewPanel from './components/EpisodeReviewPanel.jsx';
@@ -12,8 +13,10 @@ import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import TopBar from './components/TopBar.jsx';
 import './App.css';
-import { SHORT_CUT_TARGET_SECONDS, statusFromStep, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
+import { SHORT_CUT_TARGET_SECONDS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
 import { mergeLegacyBlocks } from './core/legacyMerge.js';
+import { downloadWorkspaceBackup } from './core/backupDownload.js';
+import { buildCommands } from './core/commands.js';
 import { buildCleanVoText, buildEpisodeExport, buildNotionMarkdown, downloadText, exportFileName } from './core/episodeExport.js';
 import { duplicateEpisode } from './core/episodeHelpers.js';
 import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf, manualIdea } from './core/ideaVault.js';
@@ -31,9 +34,9 @@ import { createLiveSession, duplicateLiveSession } from './core/liveStudio.js';
 import { addSwipe, hasVideoSwipe, swipeFromVideo } from './core/swipeFile.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
-import { deleteEpisode, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadSchedulePrefs, loadSettings, loadShortDraft, loadSwipeFile, parseApiKeys, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveSchedulePrefs, saveShortDraft, saveSwipeFile } from './core/storageAdapter.js';
+import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, parseApiKeys, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
 
-// VScript v1.8.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
+// VScript v1.9.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
 // Layout: top bar (Dashboard | Episode Studio | Live Studio). Dashboard is global; Episode Studio is per episode; Live Studio is per live session.
 // This file owns state and AI calls. Every screen lives in src/components.
 
@@ -66,7 +69,12 @@ export default function App() {
   const [liveSessions, setLiveSessions] = useState(initLiveSessions); // v1.8.0 Live Studio sessions
   const [activeLiveId, setActiveLiveId] = useState(() => liveSessions[0].id);
   const [liveRecording, setLiveRecording] = useState(null); // bedtime story sent to the Recording Studio
-  const [swipeFile, setSwipeFile] = useState(loadSwipeFile); // v1.8.0 Winning Hook & Title Swipe File
+  const [swipeFile, setSwipeFile] = useState(loadSwipeFile); // Hook & Title Bank (was the v1.8.0 Swipe File)
+  const [calendarPlans, setCalendarPlans] = useState(loadCalendarPlans); // v1.9.0 standalone calendar plans
+  const [qaDeck, setQaDeck] = useState(loadQaDeck); // v1.9.0 Live Studio Google Forms Q&A deck
+  const [supporters, setSupporters] = useState(loadSupporters); // v1.9.0 Regular Supporters & Inside Jokes sheet
+  const [paletteOpen, setPaletteOpen] = useState(false); // v1.9.0 Ctrl+K command palette
+  const [focusSignal, setFocusSignal] = useState(0); // v1.9.0 palette -> start a focus sprint
   const [schedulePrefs, setSchedulePrefs] = useState(loadSchedulePrefs); // v1.8.0 Release Schedule pace
   const [pinned, setPinned] = useState(loadPinnedRules); // global pinned next-episode director rules
   const [polishingAct, setPolishingAct] = useState(null); // { act, text }
@@ -136,19 +144,35 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [ideaVault, shortDraft, notify]);
 
-  // v1.8.0: Live Studio sessions, Swipe File and Schedule preferences are saved 400 ms after the last change.
+  // Live Studio sessions, Hook & Title Bank, Schedule preferences and (v1.9.0) calendar plans, Q&A deck and supporters sheet:
+  // saved 400 ms after the last change.
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
         saveLiveSessions(liveSessions);
         saveSwipeFile(swipeFile);
         saveSchedulePrefs(schedulePrefs);
+        saveCalendarPlans(calendarPlans);
+        saveQaDeck(qaDeck);
+        saveSupporters(supporters);
       } catch (e) {
         notify('error', e.message);
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [liveSessions, swipeFile, schedulePrefs, notify]);
+  }, [liveSessions, swipeFile, schedulePrefs, calendarPlans, qaDeck, supporters, notify]);
+
+  // Ctrl+K / Cmd+K opens (or closes) the command palette from anywhere.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Patch by id so slow AI answers still land on the episode they were started for.
   const patchEpisode = useCallback((id, fn) => {
@@ -459,22 +483,22 @@ export default function App() {
     setActiveLiveId(next[0].id);
   };
 
-  // ----- Swipe File -----
-  // Returns true when saved, 'empty' or 'duplicate' otherwise (the Swipe File form reads it).
+  // ----- Hook & Title Bank (formerly Swipe File) -----
+  // Returns true when saved, 'empty' or 'duplicate' otherwise (the Hook Bank form reads it).
   const addSwipeEntry = (fields) => {
     const r = addSwipe(swipeFile, fields);
     if (!r.item) return 'empty';
     if (!r.added) return 'duplicate';
     setSwipeFile(r.list);
-    notify('ok', 'Added to the Swipe File.');
+    notify('ok', 'Added to the Hook & Title Bank.');
     return true;
   };
   const deleteSwipe = (id) => setSwipeFile((l) => l.filter((x) => x.id !== id));
   const saveVideoToSwipe = (video) => {
     const r = addSwipe(swipeFile, swipeFromVideo(video, episodes));
-    if (!r.added) return notify('warn', 'This video is already in the Swipe File.');
+    if (!r.added) return notify('warn', 'This video is already in the Hook Bank.');
     setSwipeFile(r.list);
-    notify('ok', `Saved to the Swipe File under ${r.item.trope}.${r.item.hook ? '' : ' No linked episode, so the hook is empty. Add it in Dashboard > Swipe File.'}`);
+    notify('ok', `Saved to the Hook Bank under ${r.item.trope}.${r.item.hook ? '' : ' No linked episode, so the hook is empty. Add it in Dashboard > Hook & Title Bank.'}`);
   };
 
   // A backup restore wrote to localStorage: reload everything the app keeps in state.
@@ -489,10 +513,13 @@ export default function App() {
     setLiveSessions(live);
     setActiveLiveId(live[0].id);
     setSwipeFile(loadSwipeFile());
+    setCalendarPlans(loadCalendarPlans());
+    setQaDeck(loadQaDeck());
+    setSupporters(loadSupporters());
     setSchedulePrefs(loadSchedulePrefs());
     setPinned(loadPinnedRules());
     setSettings(loadSettings());
-    notify('ok', 'Backup restored. Episodes, lore, series, Live Studio sessions, Swipe File, Idea Vault and pinned rules are reloaded.');
+    notify('ok', 'Backup restored. Episodes, lore, series, Live Studio sessions, Q&A deck, supporters, calendar plans, Hook & Title Bank, Idea Vault and pinned rules are reloaded.');
   };
 
   // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
@@ -667,6 +694,51 @@ export default function App() {
     setActiveId(next[0].id);
   };
 
+  // ----- pipeline (v1.9.0): the clicked step becomes the active "In Progress" step -----
+  const setPipelineStep = (n) => patch((e) => ({ ...e, ...pipelineFields(n, false) }));
+  const setPublished = (on) => patch((e) => ({ ...e, ...(on ? pipelineFields(5, true) : pipelineFields(5, false)) }));
+
+  // ----- Ctrl+K command palette (v1.9.0) -----
+  const goStudioTab = (tab) => {
+    setMode('studio');
+    setStudioTab(tab);
+  };
+  const commands = buildCommands({
+    goMode: setMode,
+    goDashboard: (tab) => goDashboard(tab),
+    goStudio: goStudioTab,
+    newEpisode: () => {
+      newEpisode();
+      setMode('studio');
+    },
+    openRecording: () => {
+      goStudioTab('script');
+      if (!episode.blocks.length) return notify('warn', 'Write or structure the 5 Acts first, then open the Recording Studio.');
+      setStudioOpen(true);
+      return undefined;
+    },
+    autoStructure: () => {
+      goStudioTab('script');
+      if (!scriptText.trim()) {
+        setPanelOpen(true);
+        return notify('warn', 'Paste your script in Full Script Input first, then run AI Auto Structure.');
+      }
+      return runAutoStructure();
+    },
+    copyCleanVo,
+    copyNotion: copyForNotion,
+    exportBackup: () => {
+      try {
+        downloadWorkspaceBackup();
+        notify('ok', 'Workspace backup downloaded. Your API key is never included.');
+      } catch (e) {
+        notify('error', e.message);
+      }
+    },
+    openSettings: () => setIntegrationsOpen(true),
+    startFocus: () => setFocusSignal((n) => n + 1),
+  });
+
   // ----- header status pills -----
   const keyCount = parseApiKeys(settings.geminiApiKey).length;
   const gemini = !keyCount
@@ -686,7 +758,7 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.25rem' }}>
-      <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={() => setIntegrationsOpen(true)} />
+      <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={() => setIntegrationsOpen(true)} onPalette={() => setPaletteOpen(true)} episodes={episodes} liveSessions={liveSessions} notify={notify} focusSignal={focusSignal} />
 
       <main className="mx-auto w-[96%] max-w-[1760px] flex-1 space-y-3.5 py-4">
         {mode === 'dashboard' ? (
@@ -702,7 +774,7 @@ export default function App() {
             lore={{ candidates, onSave: saveCandidate, onDismiss: dismissCandidate, onDismissAll: () => setCandidates([]) }}
             vault={{ ideas: ideaVault, onAdd: addManualIdea, onDelete: deleteIdea, onUpdate: updateIdea, onTurn: turnIdeaIntoEpisode }}
             swipe={{ items: swipeFile, onAdd: addSwipeEntry, onDelete: deleteSwipe, has: (v) => hasVideoSwipe(swipeFile, v), onSaveVideo: saveVideoToSwipe }}
-            schedule={{ sessions: liveSessions, prefs: schedulePrefs, onPrefs: setSchedulePrefs, onSessionUpdate: updateLiveSession }}
+            schedule={{ sessions: liveSessions, plans: calendarPlans, onPlans: setCalendarPlans, prefs: schedulePrefs, onPrefs: setSchedulePrefs, onSessionUpdate: updateLiveSession }}
           />
         ) : mode === 'live' ? (
           <LiveStudioTab
@@ -716,6 +788,8 @@ export default function App() {
             notify={notify}
             hasKey={keyCount > 0}
             onSendToRecording={setLiveRecording}
+            qa={{ questions: qaDeck, onChange: setQaDeck }}
+            supporters={{ sheet: supporters, onChange: setSupporters }}
           />
         ) : (
           <>
@@ -723,7 +797,8 @@ export default function App() {
               episodes={episodes}
               episode={episode}
               onSelect={setActiveId}
-              onStep={(step) => patch((e) => ({ ...e, pipelineStep: step, status: statusFromStep(step) }))}
+              onStep={setPipelineStep}
+              onPublish={setPublished}
               onNew={newEpisode}
               onImport={() => setSopOpen(true)}
               onDelete={removeEpisode}
@@ -829,6 +904,7 @@ export default function App() {
 
       <footer className="mx-auto mt-auto w-[96%] max-w-[1760px] border-t border-[#27272a] pb-6 pt-3 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
 
+      <CommandPaletteModal open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} onRestored={reloadWorkspace} />
       <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
       <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />

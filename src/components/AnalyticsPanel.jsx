@@ -34,12 +34,12 @@ const SORTS = {
   hook: { label: 'Best 30s hook', fn: (a, b) => (hookPct(b) ?? -1) - (hookPct(a) ?? -1) },
 };
 
-function SaveSwipeButton({ video, swipe, label = '+ Swipe', full = false }) {
+function SaveSwipeButton({ video, swipe, label = '+ Bank', full = false }) {
   if (!swipe) return null;
   const saved = swipe.has(video);
   return (
-    <button type="button" onClick={() => swipe.onSaveVideo(video)} disabled={saved} aria-label={`${saved ? 'Saved to' : 'Save to'} Swipe File: ${video.title}`} title={saved ? 'Already in the Swipe File' : 'Save this title (and its hook, when linked to an episode) to the Swipe File'} className="shrink-0 rounded-md border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-default disabled:text-zinc-500 disabled:hover:border-[#27272a]">
-      {saved ? 'Saved' : full ? '+ Save to Swipe File' : label}
+    <button type="button" onClick={() => swipe.onSaveVideo(video)} disabled={saved} aria-label={`${saved ? 'Saved to' : 'Save to'} Hook Bank: ${video.title}`} title={saved ? 'Already in the Hook Bank' : 'Save this title (and its hook, when linked to an episode) to the Hook & Title Bank'} className="shrink-0 rounded-md border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-default disabled:text-zinc-500 disabled:hover:border-[#27272a]">
+      {saved ? 'Saved' : full ? '+ Save to Hook Bank' : label}
     </button>
   );
 }
@@ -64,7 +64,7 @@ function VideoTable({ videos, swipe }) {
         <div className="overflow-x-auto rounded-lg border border-[#27272a]">
           <div className="min-w-[50rem]">
             <div className={`${grid} border-b border-[#27272a] bg-[#09090b] px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-zinc-500`} role="row">
-              <span>Title</span><span>Published</span><span className="text-right">Length</span><span className="text-right">Views</span><span className="text-right">Likes</span><span className="text-right">30s</span><span className="text-right">Avg dur.</span><span className="text-right">Swipe</span>
+              <span>Title</span><span>Published</span><span className="text-right">Length</span><span className="text-right">Views</span><span className="text-right">Likes</span><span className="text-right">30s</span><span className="text-right">Avg dur.</span><span className="text-right">Bank</span>
             </div>
             <ul className="max-h-[30rem] divide-y divide-[#27272a] overflow-y-auto">
               {rows.map((v) => (

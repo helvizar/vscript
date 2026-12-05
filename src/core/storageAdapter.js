@@ -8,14 +8,21 @@
 //   vscript_live_sessions_v1 -> array of Live Studio sessions (v1.8.0 rundown + bedtime story)
 //   vscript_swipe_file_v1  -> array of Swipe File entries (v1.8.0)
 //   vscript_schedule_prefs_v1 -> { perWeek } Release Schedule preferences (v1.8.0)
+//   vscript_calendar_plans_v1 -> array of standalone calendar plans (v1.9.0)
+//   vscript_qa_deck_v1     -> array of Live Studio Q&A questions (v1.9.0)
+//   vscript_supporters_v1  -> { supporters, jokes, reminders } Regular Supporters cheat-sheet (v1.9.0)
+//   vscript_focus_v1 / vscript_daily_words_v1 -> Focus Sprint Timer and Daily Word Target (v1.9.0, device-local, not in backups)
 // Reads never throw: corrupt or missing data returns defaults. Writes throw an Error with a readable
 // message when storage is full or blocked, so callers should wrap saves in try/catch.
 // Unknown settings keys are preserved.
 
+import { normalizePlans } from './calendarPlans.js';
+import { normalizeDailyWords, normalizeTimer } from './focusTimer.js';
+import { normalizeQaDeck, normalizeSupporterSheet, starterSupporterSheet } from './qaDeck.js';
 import { normalizeIdeaVault } from './ideaVault.js';
 import { normalizeLiveSessions } from './liveStudio.js';
 import { normalizeSchedulePrefs } from './schedule.js';
-import { normalizeSwipeFile } from './swipeFile.js';
+import { normalizeSwipeFile, starterBank } from './swipeFile.js';
 import { normalizeShortDraft } from './shortForm.js';
 import {
   STORAGE_KEYS,
@@ -360,7 +367,11 @@ export function saveLiveSessions(list) {
   return clean;
 }
 
-export const loadSwipeFile = () => normalizeSwipeFile(read(STORAGE_KEYS.swipeFile, []));
+// v1.9.0 Hook & Title Bank: never saved yet -> 3 starter @diovesper templates. A saved empty list stays empty.
+export const loadSwipeFile = () => {
+  const raw = read(STORAGE_KEYS.swipeFile, null);
+  return Array.isArray(raw) ? normalizeSwipeFile(raw) : starterBank();
+};
 
 export function saveSwipeFile(list) {
   const clean = normalizeSwipeFile(list);
@@ -370,6 +381,50 @@ export function saveSwipeFile(list) {
 
 export const loadSchedulePrefs = () => normalizeSchedulePrefs(read(STORAGE_KEYS.schedulePrefs, null));
 export const saveSchedulePrefs = (prefs) => write(STORAGE_KEYS.schedulePrefs, normalizeSchedulePrefs(prefs));
+
+// v1.9.0: standalone calendar plans, Live Studio Q&A deck, Regular Supporters cheat-sheet.
+export const loadCalendarPlans = () => normalizePlans(read(STORAGE_KEYS.calendarPlans, []));
+export function saveCalendarPlans(list) {
+  const clean = normalizePlans(list);
+  write(STORAGE_KEYS.calendarPlans, clean);
+  return clean;
+}
+
+export const loadQaDeck = () => normalizeQaDeck(read(STORAGE_KEYS.qaDeck, []));
+export function saveQaDeck(list) {
+  const clean = normalizeQaDeck(list);
+  write(STORAGE_KEYS.qaDeck, clean);
+  return clean;
+}
+
+// Never saved yet -> the two starter regulars. A saved empty sheet stays empty.
+export const loadSupporters = () => {
+  const raw = read(STORAGE_KEYS.supporters, null);
+  return raw && typeof raw === 'object' ? normalizeSupporterSheet(raw) : starterSupporterSheet();
+};
+export function saveSupporters(sheet) {
+  const clean = normalizeSupporterSheet(sheet);
+  write(STORAGE_KEYS.supporters, clean);
+  return clean;
+}
+
+// v1.9.0 device-local productivity state (not part of the backup).
+export const loadFocusTimer = () => normalizeTimer(read(STORAGE_KEYS.focus, null));
+export const saveFocusTimer = (t) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.focus, JSON.stringify({ mode: t.mode, status: t.status, endAt: t.endAt, remainingMs: t.remainingMs, sessions: t.sessions, date: t.date, sound: t.sound }));
+  } catch {
+    // Storage blocked: the timer still works for this session.
+  }
+};
+export const loadDailyWords = () => normalizeDailyWords(read(STORAGE_KEYS.dailyWords, null));
+export const saveDailyWords = (s) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.dailyWords, JSON.stringify({ date: s.date, baseline: s.baseline, goal: s.goal }));
+  } catch {
+    // Storage blocked: today's count still works for this session.
+  }
+};
 
 /** ISO time of the last Export Full Backup, or ''. */
 export function loadLastBackup() {
@@ -383,16 +438,16 @@ export function recordBackupTime(iso = new Date().toISOString()) {
 }
 
 /**
- * v1.8.0 full workspace backup (file format version 5): episodes (with release schedule dates), Character & Lore rules,
- * discovered lore, series presets, live decks, Live Studio sessions, Swipe File, Release Schedule preferences,
- * Idea Vault, pinned rules, TikTok & IG draft and non-secret settings. The Gemini API key is never included.
+ * v1.9.0 full workspace backup (file format version 6): episodes (with release schedule dates and WPM calibration), Character & Lore rules,
+ * discovered lore, series presets, live decks, Live Studio sessions, Hook & Title Bank (`swipeFile`), calendar plans, Q&A deck,
+ * Regular Supporters sheet, Release Schedule preferences, Idea Vault, pinned rules, TikTok & IG draft and non-secret settings. The Gemini API key is never included.
  */
 export function exportBackup() {
   const { geminiApiKey, ...safeSettings } = loadSettings();
   return JSON.stringify(
     {
       app: 'VScript',
-      version: 5,
+      version: 6,
       exportedAt: new Date().toISOString(),
       episodes: loadEpisodes(),
       loreRules: loadLoreRules(),
@@ -402,6 +457,9 @@ export function exportBackup() {
       liveSessions: loadLiveSessions(),
       swipeFile: loadSwipeFile(),
       schedulePrefs: loadSchedulePrefs(),
+      calendarPlans: loadCalendarPlans(),
+      qaDeck: loadQaDeck(),
+      supporterSheet: loadSupporters(),
       ideaVault: loadIdeaVault(),
       pinnedRules: loadPinnedRules(),
       shortDraft: loadShortDraft(),
@@ -425,7 +483,7 @@ export function inspectBackup(json) {
   return {
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : '',
     version: Number(data.version) || 0,
-    counts: { episodes: n(data.episodes), lore: n(data.loreRules), series: n(data.continuityPresets), ideas: n(data.ideaVault), pinned: data.pinnedRules ? 1 : 0, live: n(data.liveSessions), swipes: n(data.swipeFile) },
+    counts: { episodes: n(data.episodes), lore: n(data.loreRules), series: n(data.continuityPresets), ideas: n(data.ideaVault), pinned: data.pinnedRules ? 1 : 0, live: n(data.liveSessions), swipes: n(data.swipeFile), plans: n(data.calendarPlans), questions: n(data.qaDeck), supporters: Array.isArray(data.supporterSheet?.supporters) ? data.supporterSheet.supporters.length : 0 },
   };
 }
 
@@ -434,7 +492,7 @@ export function inspectBackup(json) {
  * presets and decks and lets the imported one win on the same id; 'replace' discards the existing ones first.
  * Older episodes are upgraded on the way in. Lore rules in the file replace the current rules.
  * Presets and decks are only touched if the file contains them. Backup settings never overwrite the saved API key.
- * Returns { imported, total, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes }.
+ * Returns { imported, total, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes, plans, questions }.
  */
 export function importBackup(json, { mode = 'merge' } = {}) {
   let data;
@@ -481,6 +539,31 @@ export function importBackup(json, { mode = 'merge' } = {}) {
     swipes = incomingSwipes.length;
   }
   if (data.schedulePrefs) saveSchedulePrefs(data.schedulePrefs);
+  let plans = 0;
+  if (Array.isArray(data.calendarPlans)) {
+    const incomingPlans = normalizePlans(data.calendarPlans);
+    const planIds = new Set(incomingPlans.map((i) => i.id));
+    const keptPlans = mode === 'replace' ? [] : loadCalendarPlans().filter((i) => !planIds.has(i.id));
+    saveCalendarPlans([...incomingPlans, ...keptPlans]);
+    plans = incomingPlans.length;
+  }
+  let questions = 0;
+  if (Array.isArray(data.qaDeck)) {
+    const incomingQa = normalizeQaDeck(data.qaDeck);
+    const qaIds = new Set(incomingQa.map((i) => i.id));
+    const keptQa = mode === 'replace' ? [] : loadQaDeck().filter((i) => !qaIds.has(i.id));
+    saveQaDeck([...incomingQa, ...keptQa]);
+    questions = incomingQa.length;
+  }
+  if (data.supporterSheet && typeof data.supporterSheet === 'object') {
+    const incomingSheet = normalizeSupporterSheet(data.supporterSheet);
+    if (mode === 'replace') saveSupporters(incomingSheet);
+    else {
+      const cur = loadSupporters();
+      const ids = new Set(incomingSheet.supporters.map((x) => x.id));
+      saveSupporters({ supporters: [...incomingSheet.supporters, ...cur.supporters.filter((x) => !ids.has(x.id))], jokes: incomingSheet.jokes || cur.jokes, reminders: incomingSheet.reminders || cur.reminders });
+    }
+  }
   if (data.settings && typeof data.settings === 'object') {
     const { geminiApiKey, ...rest } = data.settings;
     saveSettings(rest);
@@ -497,5 +580,5 @@ export function importBackup(json, { mode = 'merge' } = {}) {
   const continuityPresets = importList(STORAGE_KEYS.continuity, normalizeContinuityPreset, data.continuityPresets);
   const liveStreamDecks = importList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, data.liveStreamDecks);
 
-  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes };
+  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes, plans, questions };
 }

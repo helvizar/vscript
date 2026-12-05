@@ -1,9 +1,13 @@
-import { DEFAULT_ACT_TITLES, createEpisode } from './schema.js';
+import { DEFAULT_ACT_TITLES, applyWpmToBlocks, createEpisode, pipelineFields } from './schema.js';
 import { buildChapters } from './retentionEngine.js';
 
 // Pure episode transforms shared by App and the Studio views.
 
-export const withBlocks = (episode, blocks) => ({ ...episode, blocks, chapters: buildChapters(blocks) });
+// v1.9.0: blocks are re-timed at the episode's calibrated WPM (if any), so runtime and chapters always follow the real voice-over pace.
+export function withBlocks(episode, blocks) {
+  const timed = applyWpmToBlocks(blocks, episode.wpmCalibration);
+  return { ...episode, blocks: timed, chapters: buildChapters(timed) };
+}
 
 /** "<Title> (Part 2)" for a series episode (next number when it already ends in "(Part N)"), else "<Title> (Copy)". */
 export function duplicateTitle(episode) {
@@ -21,8 +25,7 @@ export function duplicateEpisode(episode) {
   const d = episode.releasePackage?.step4Description || {};
   return createEpisode({
     title: duplicateTitle(episode),
-    status: 'draft',
-    pipelineStep: 0,
+    ...pipelineFields(1, false),
     pronounRegister: episode.pronounRegister,
     continuityPresetId: episode.continuityPresetId,
     pillar: episode.pillar,

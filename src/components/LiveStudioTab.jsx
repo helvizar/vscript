@@ -1,14 +1,18 @@
 import BedtimeStoryEditor from './BedtimeStoryEditor.jsx';
 import LiveRundown from './LiveRundown.jsx';
+import QaDeckCard from './QaDeckCard.jsx';
+import SupportersCard from './SupportersCard.jsx';
 import { BTN, CARD, GRID_60_40, INPUT, STICKY_COL, segmentCls } from './ui.jsx';
 
 // Top-level mode: Live Studio (60% / 40%).
 //   Left   Timed Live Stream Rundown Builder + live countdown timer (LiveRundown.jsx)
 //   Right  2-Character Bedtime Story Script Editor + generator (BedtimeStoryEditor.jsx), sticky
-// Sessions are saved in the local workspace (vscript_live_sessions_v1) and included in the Full Workspace Backup.
-// Props: sessions, activeId, onSelect(id), onNew(), onDuplicate(), onDelete(), onUpdate(id, changes), notify, hasKey, onSendToRecording(episode)
+// v1.9.0: everything for a 1-hour stream on one screen. The left column adds the Google Forms Q&A Deck under the rundown;
+// the right column adds the Regular Supporters & Inside Jokes cheat-sheet under the bedtime story editor.
+// Sessions, the Q&A deck and the supporters sheet are saved in the local workspace and included in the Full Workspace Backup.
+// Props: qa { questions, onChange }, supporters { sheet, onChange }, sessions, activeId, onSelect(id), onNew(), onDuplicate(), onDelete(), onUpdate(id, changes), notify, hasKey, onSendToRecording(episode)
 
-export default function LiveStudioTab({ sessions, activeId, onSelect, onNew, onDuplicate, onDelete, onUpdate, notify, hasKey, onSendToRecording }) {
+export default function LiveStudioTab({ qa, supporters, sessions, activeId, onSelect, onNew, onDuplicate, onDelete, onUpdate, notify, hasKey, onSendToRecording }) {
   const session = sessions.find((s) => s.id === activeId) || sessions[0];
   if (!session) return null;
   const change = (changes) => onUpdate(session.id, changes);
@@ -51,9 +55,13 @@ export default function LiveStudioTab({ sessions, activeId, onSelect, onNew, onD
       </section>
 
       <div className={GRID_60_40}>
-        <LiveRundown session={session} onChange={change} notify={notify} />
+        <div className="min-w-0 space-y-3.5">
+          <LiveRundown session={session} onChange={change} notify={notify} />
+          <QaDeckCard questions={qa.questions} onChange={qa.onChange} notify={notify} />
+        </div>
         <aside className={STICKY_COL} aria-label="Bedtime story editor">
           <BedtimeStoryEditor key={session.id} session={session} onChange={change} notify={notify} hasKey={hasKey} onSendToRecording={onSendToRecording} />
+          <SupportersCard sheet={supporters.sheet} onChange={supporters.onChange} />
         </aside>
       </div>
     </div>

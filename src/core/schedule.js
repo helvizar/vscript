@@ -1,4 +1,4 @@
-// VScript v1.8.0 - Release Schedule & Batch Queue (Dashboard > Schedule). Pure helpers, local dates only.
+// VScript v1.9.0 (from v1.8.0) - Release Schedule & Batch Queue (Dashboard > Schedule). Pure helpers, local dates only.
 // Episodes carry their target date + format in episode.schedule ({ date, format }); live sessions carry session.date.
 // Calendar weeks run Monday to Sunday.
 
@@ -67,14 +67,15 @@ const isPristine = (e) => untitled(e) && !e.blocks.length && !e.rawScript;
 
 export const stageOf = (episode) => (episode.pipelineStep >= 5 ? 'Published' : episode.pipelineStep >= 2 ? 'In Production' : episode.pipelineStep === 1 ? 'Ready to Record' : 'Draft');
 
-/** Every dated item: [{ key, type 'episode' | 'live', id, title, date, format, stage }]. */
-export function scheduledItems(episodes, sessions = []) {
+/** Every dated item: [{ key, type 'episode' | 'live' | 'plan', id, title, date, format, stage }]. Plans are v1.9.0 standalone calendar plans. */
+export function scheduledItems(episodes, sessions = [], plans = []) {
   const out = [];
   for (const e of episodes) {
     const s = normalizeSchedule(e.schedule);
     if (s.date) out.push({ key: `ep:${e.id}`, type: 'episode', id: e.id, title: e.title.trim() || 'Untitled episode', date: s.date, format: s.format, stage: stageOf(e) });
   }
   for (const s of sessions) if (s.date) out.push({ key: `live:${s.id}`, type: 'live', id: s.id, title: s.title, date: s.date, format: 'live', stage: s.status === 'done' ? 'Done' : 'Planned' });
+  for (const p of plans) if (p.date) out.push({ key: `plan:${p.id}`, type: 'plan', id: p.id, title: p.title, date: p.date, format: p.format, stage: 'Planned' });
   return out;
 }
 
@@ -143,3 +144,6 @@ export function contentRunway(episodes, items, perWeek = 1, today = todayYmd()) 
   const scheduledThrough = upcoming.length ? upcoming[upcoming.length - 1] : '';
   return { ready, inProduction, drafts, published, bufferWeeks, scheduledThrough, text: `${ready} Ready to Record · ${drafts} ${drafts === 1 ? 'Draft' : 'Drafts'} · ~${fmtWeeks(bufferWeeks)} ${bufferWeeks === 1 ? 'week' : 'weeks'} buffer` };
 }
+
+/** Long readable date: "Sat, 5 Dec 2026". */
+export const prettyDate = (s) => parseYmd(s).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
