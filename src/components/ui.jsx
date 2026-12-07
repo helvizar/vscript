@@ -20,7 +20,7 @@ export const BTN_AMBER =
 export const GRID_65_35 = 'grid items-start gap-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]';
 export const GRID_60_40 = 'grid items-start gap-4 lg:grid-cols-[minmax(0,60fr)_minmax(0,40fr)]';
 export const GRID_50_50 = 'grid items-start gap-4 lg:grid-cols-2';
-export const STICKY_COL = 'space-y-3.5 lg:sticky lg:top-[calc(var(--vs-header,3.25rem)+0.75rem)] lg:max-h-[calc(100vh-var(--vs-header,3.25rem)-1.5rem)] lg:overflow-y-auto lg:pr-0.5';
+export const STICKY_COL = 'min-w-0 space-y-3.5 lg:sticky lg:top-[calc(var(--vs-header,3.25rem)+0.75rem)] lg:max-h-[calc(100vh-var(--vs-header,3.25rem)-1.5rem)] lg:overflow-y-auto lg:pr-0.5';
 
 const DOT_TONES = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-400', idle: 'bg-zinc-600' };
 export const Dot = ({ tone }) => <span className={`h-2 w-2 shrink-0 rounded-full ${DOT_TONES[tone]}`} aria-hidden="true" />;
@@ -51,7 +51,7 @@ export const Chevron = ({ open }) => (
 /** Compact titled card. */
 export function Panel({ title, hint, action, children, className = '' }) {
   return (
-    <section className={`${CARD} p-4 ${className}`}>
+    <section className={`${CARD} min-w-0 p-4 ${className}`}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1">

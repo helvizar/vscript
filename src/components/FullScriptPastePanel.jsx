@@ -166,8 +166,8 @@ export default function FullScriptPastePanel({
   }, []);
 
   return (
-    <section aria-label="Full Script Input" className="rounded-xl border border-[#27272a] bg-[#121215]">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+    <section aria-label="Full Script Input" className="min-w-0 rounded-xl border border-[#27272a] bg-[#121215]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
@@ -176,11 +176,11 @@ export default function FullScriptPastePanel({
           className="vs-touch flex min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
         >
           <Chevron open={expanded} />
-          <span className="text-base font-semibold text-zinc-100">Full Script Input</span>
+          <span className="whitespace-nowrap text-[15px] font-semibold text-zinc-100">Full Script Input</span>
           <span className="sr-only">{expanded ? 'Collapse' : 'Expand'}</span>
         </button>
 
-        <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-1.5" aria-live="polite">
           <Badge title="Kata yang diucapkan (tag [..] dan (..) tidak dihitung)">{words.toLocaleString()} kata</Badge>
           <Badge title={`Estimasi durasi bicara pada ~${WPM} WPM`}>{formatRuntime(words)}</Badge>
           {scanning && <Badge tone="busy">Scan lore…</Badge>}
@@ -193,17 +193,19 @@ export default function FullScriptPastePanel({
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1.5 text-sm font-medium text-zinc-200 transition-all duration-150 active:scale-[0.97] hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
             Clear
           </button>
-          <button type="button" onClick={onQuickSplit} disabled={!hasText || busy} title="Local split. Locks FASE/ACT headers 1:1, no AI call." className="vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
-            Quick Split (0 Quota)
+          <button type="button" onClick={onQuickSplit} disabled={!hasText || busy} title="Quick Split (0 Quota): local split, locks FASE/ACT headers 1:1 with no AI call." className="vs-touch inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1.5 text-sm font-medium text-zinc-200 transition-all duration-150 active:scale-[0.97] hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
+            <span>Quick Split</span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400">0 quota</span>
           </button>
-          <button type="button" onClick={onToggleBridge} aria-pressed={bridgeOpen} className={`vs-touch rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${bridgeOpen ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'}`}>
-            Manual AI Bridge (0 Quota)
+          <button type="button" onClick={onToggleBridge} aria-pressed={bridgeOpen} title="Manual AI Bridge (0 Quota): copy prompt to a free web chat and paste JSON back." className={`vs-touch inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-all duration-150 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${bridgeOpen ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'}`}>
+            <span>AI Bridge</span>
+            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${bridgeOpen ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>0 quota</span>
           </button>
-          <button type="button" onClick={runAutoStructure} disabled={!hasText || busy} className="vs-touch rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" onClick={runAutoStructure} disabled={!hasText || busy} className="vs-touch whitespace-nowrap rounded-lg bg-amber-500 px-3.5 py-1.5 text-sm font-semibold text-zinc-950 transition-all duration-150 active:scale-[0.97] hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? busyText || 'Menyusun…' : 'AI Auto Structure'}
           </button>
         </div>

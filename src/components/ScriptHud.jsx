@@ -36,7 +36,7 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
     <Panel
       title="Live Script HUD"
       action={
-        <select value={reg} onChange={(e) => onPronounChange(e.target.value)} aria-label="Pronoun register" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-100 focus:border-amber-500/60 focus:outline-none">
+        <select value={reg} onChange={(e) => onPronounChange(e.target.value)} aria-label="Pronoun register" className="min-w-0 max-w-full rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-xs text-zinc-100 focus:border-amber-500/60 focus:outline-none xl:text-[13px]">
           {PRONOUN_REGISTERS.map((r) => <option key={r} value={r}>{r}</option>)}
           {!PRONOUN_REGISTERS.includes(reg) && <option value={reg}>{reg}</option>}
         </select>

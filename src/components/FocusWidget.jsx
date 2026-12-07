@@ -204,17 +204,17 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
   const modeCls = (m) => `rounded-full px-2 py-0.5 text-[12px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed ${timer.mode === m ? (m === 'focus' ? 'bg-amber-500 text-zinc-950' : 'bg-emerald-500 text-zinc-950') : 'text-zinc-400 hover:text-zinc-100 disabled:hover:text-zinc-400'}`;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label="Focus sprint timer" className={`flex items-center gap-1 rounded-full border bg-[#121215] py-0.5 pl-1.5 pr-1 transition-colors ${alerting ? 'border-amber-400 ring-2 ring-amber-400/40' : running ? (timer.mode === 'focus' ? 'border-amber-500/50' : 'border-emerald-500/50') : 'border-[#27272a]'}`}>
-        <span className="flex items-center gap-0.5" role="group" aria-label="Timer mode">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div role="group" aria-label="Focus sprint timer" className={`flex items-center gap-0.5 rounded-full border bg-[#121215] py-0.5 pl-1 pr-1 transition-colors xl:gap-1 xl:pl-1.5 ${alerting ? 'border-amber-400 ring-2 ring-amber-400/40' : running ? (timer.mode === 'focus' ? 'border-amber-500/50' : 'border-emerald-500/50') : 'border-[#27272a]'}`}>
+        <span className="hidden items-center gap-0.5 xl:flex" role="group" aria-label="Timer mode">
           <button type="button" onClick={() => changeMode('focus')} disabled={running} aria-pressed={timer.mode === 'focus'} title={running ? 'Pause or reset to change mode' : 'Focus sprint: 25 minutes'} className={modeCls('focus')}>{MODE_LABELS.focus}</button>
           <button type="button" onClick={() => changeMode('break')} disabled={running} aria-pressed={timer.mode === 'break'} title={running ? 'Pause or reset to change mode' : 'Short break: 5 minutes'} className={modeCls('break')}>{MODE_LABELS.break}</button>
         </span>
-        <span role="timer" aria-label={`${timer.mode === 'focus' ? 'Focus' : 'Break'} time left`} className="min-w-[3.1rem] text-center font-mono text-[15px] font-semibold tabular-nums text-zinc-50" title={`${Math.round((1 - left / total) * 100)}% done`}>{fmtMmSs(left)}</span>
+        <span role="timer" aria-label={`${timer.mode === 'focus' ? 'Focus' : 'Break'} time left`} className="min-w-[2.9rem] text-center font-mono text-[13px] font-semibold tabular-nums text-zinc-50 xl:min-w-[3.1rem] xl:text-[15px]" title={`${Math.round((1 - left / total) * 100)}% done`}>{fmtMmSs(left)}</span>
         <button type="button" onClick={toggle} aria-label={running ? 'Pause timer' : 'Start timer'} title={running ? 'Pause' : timer.status === 'paused' ? 'Resume' : 'Start'} className={`${BTN} ${running ? '' : 'bg-amber-500 !text-zinc-950 hover:!bg-amber-400'}`}><Icon d={running ? PAUSE : PLAY} fill /></button>
         <button type="button" onClick={reset} aria-label="Reset timer" title="Reset" className={BTN} disabled={timer.status === 'idle' && left === total}><Icon d={RESET} /></button>
-        <button type="button" onClick={() => commit({ ...timer, sound: !timer.sound })} aria-pressed={timer.sound} aria-label={timer.sound ? 'Mute completion chime' : 'Unmute completion chime'} title={timer.sound ? 'Chime on' : 'Chime off'} className={BTN}><Icon d={timer.sound ? SPEAKER : MUTE} /></button>
-        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-zinc-300" title={`${timer.sessions} focus ${timer.sessions === 1 ? 'sprint' : 'sprints'} finished today`} aria-label={`${timer.sessions} sprints finished today`}>×{timer.sessions}</span>
+        <button type="button" onClick={() => commit({ ...timer, sound: !timer.sound })} aria-pressed={timer.sound} aria-label={timer.sound ? 'Mute completion chime' : 'Unmute completion chime'} title={timer.sound ? 'Chime on' : 'Chime off'} className={`${BTN} hidden xl:inline-flex`}><Icon d={timer.sound ? SPEAKER : MUTE} /></button>
+        <span className="hidden rounded-full bg-zinc-800 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-300 xl:inline-block xl:px-2 xl:text-[12px]" title={`${timer.sessions} focus ${timer.sessions === 1 ? 'sprint' : 'sprints'} finished today`} aria-label={`${timer.sessions} sprints finished today`}>×{timer.sessions}</span>
       </div>
 
       <div className="relative">
@@ -231,9 +231,9 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
             onClick={() => { setGoalDraft(String(goal)); setEditing(true); }}
             title="Net new words written or structured today. Click to change the daily goal. Resets at midnight."
             aria-label={`Daily word target: ${fmtWords(r.written)} of ${fmtWords(goal)} words today. Click to edit the goal`}
-            className={`flex flex-col rounded-full border bg-[#121215] px-3 py-1 text-left transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${hit ? 'border-emerald-500/50' : 'border-[#27272a]'}`}
+            className={`flex flex-col rounded-full border bg-[#121215] px-2.5 py-1 text-left transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 xl:px-3 ${hit ? 'border-emerald-500/50' : 'border-[#27272a]'}`}
           >
-            <span className={`text-[13px] font-medium tabular-nums ${hit ? 'text-emerald-300' : 'text-zinc-200'}`}>{hit && '✓ '}{fmtWords(r.written)} / {fmtWords(goal)} kata</span>
+            <span className={`whitespace-nowrap text-[12px] font-medium tabular-nums xl:text-[13px] ${hit ? 'text-emerald-300' : 'text-zinc-200'}`}>{hit && '✓ '}{fmtWords(r.written)} / {fmtWords(goal)} kata</span>
             <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Daily word progress" className="mt-0.5 block h-0.5 w-full overflow-hidden rounded-full bg-[#27272a]">
               <span className={`block h-full ${hit ? 'bg-emerald-400' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
             </span>

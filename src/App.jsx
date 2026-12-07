@@ -845,8 +845,8 @@ export default function App() {
     setStudioTab('script');
   };
 
-  const removeEpisode = () => {
-    if (!window.confirm(`Delete "${episode.title || 'Untitled episode'}"? This cannot be undone.`)) return;
+  const removeEpisode = ({ skipConfirm = false } = {}) => {
+    if (!skipConfirm && !window.confirm(`Delete "${episode.title || 'Untitled episode'}"? This cannot be undone.`)) return;
     try {
       deleteEpisode(episode.id);
     } catch (e) {
@@ -983,10 +983,10 @@ export default function App() {
   const activePinned = pinned && pinned.episodeId !== episode.id ? pinned : null; // banner: rules from a previous review
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.25rem' }}>
+    <div className="flex min-h-screen min-w-0 flex-col overflow-x-clip bg-[#09090b] text-zinc-100">
       <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={openSettings} onPalette={openPalette} episodes={episodes} liveSessions={liveSessions} notify={notify} focusSignal={focusSignal} />
 
-      <main className="mx-auto w-[96%] max-w-[1760px] flex-1 space-y-3.5 py-4">
+      <main className="mx-auto w-full max-w-[1760px] min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-4">
         {mode === 'dashboard' ? (
           <DashboardView
             tab={dashTab}
@@ -1137,7 +1137,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mx-auto mt-auto w-[96%] max-w-[1760px] border-t border-[#27272a] pb-6 pt-3 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
+      <footer className="mx-auto mt-auto w-full max-w-[1760px] border-t border-[#27272a] px-3 pb-6 pt-3 text-[13px] text-zinc-500 sm:px-4">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
 
       {paletteOpen && (
         <Suspense fallback={null}>
