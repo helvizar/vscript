@@ -6,7 +6,7 @@ import PackagingSide from './PackagingSide.jsx';
 import ReferenceDropzone from './ReferenceDropzone.jsx';
 import ReleasePackageSection from './ReleasePackageSection.jsx';
 import SwipeInsertDrawer from './SwipeInsertDrawer.jsx';
-import { BTN_AMBER, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, STICKY_COL, segmentCls } from './ui.jsx';
+import { BTN, BTN_AMBER, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, STICKY_COL, segmentCls } from './ui.jsx';
 
 // Episode Studio > Packaging & SEO, 65% / 35%.
 //   Left   title, character reference + 3 A/B packets, 3-layer thumbnail text, tags, Release Package Generator
@@ -37,8 +37,8 @@ function LayerField({ id, label, hint, value, onChange, warn }) {
   );
 }
 
-/** Props: episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo */
-export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onCopyNotion, swipeItems = [] }) {
+/** Props: episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onOpenLore */
+export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onCopyNotion, onOpenLore, swipeItems = [] }) {
   const t = episode.thumbnail;
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
@@ -61,7 +61,11 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
 
         <SwipeInsertDrawer items={swipeItems} episode={episode} patch={patch} notify={notify} />
 
-        <Panel title="Character reference & A/B packets" hint="The AI reads the image, merges it with your Character & Lore rules, and writes 3 thumbnail packages. Option 1 is a POV title, Options 2 and 3 are standard titles.">
+        <Panel
+          title="Character reference & A/B packets"
+          hint="The AI reads the image, merges it with your Character & Lore rules, and writes 3 thumbnail packages. Option 1 is a POV title, Options 2 and 3 are standard titles."
+          action={onOpenLore && <button type="button" onClick={onOpenLore} className={`${BTN} active:scale-[0.97] transition-all duration-150`}>Lore &amp; Visual Prompt</button>}
+        >
           <div className="space-y-3">
             <ReferenceDropzone image={refImage} onPick={onPickImage} onClear={onClearImage} />
             <div className="flex flex-wrap items-center gap-2.5">

@@ -12,6 +12,7 @@ import ScriptHud from './ScriptHud.jsx';
 import { BTN, GRID_65_35, STICKY_COL } from './ui.jsx';
 
 const ManualAiBridge = lazy(() => import('./ManualAiBridge.jsx'));
+const ScriptAuditModal = lazy(() => import('./ScriptAuditModal.jsx'));
 const WpmCalibratorModal = lazy(() => import('./WpmCalibratorModal.jsx'));
 
 // Episode Studio > 5-Act Script & Pacing, 65% / 35%.
@@ -45,7 +46,7 @@ function IdeaSeedBanner({ seed }) {
 }
 
 /** Props: see App. `paste` groups the Full Script Input props, `ai` the polish / expansion handlers. */
-export default function ScriptStudioView({ episode, episodes = [], patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange }) {
+export default function ScriptStudioView({ episode, episodes = [], patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange, onOpenLore }) {
   const runtime = calcRuntime(episode.blocks);
   // Quick Cue Toolbar: remembers the phase text box used last (element kept in a ref, label in state).
   const fieldRef = useRef(null);
@@ -70,6 +71,7 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
   };
   const hasBlocks = episode.blocks.length > 0;
   const [calOpen, setCalOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   // v1.9.0: apply (or clear) the calibrated WPM. withBlocks re-times every Act, so runtime and Auto-Chapters follow it.
   const applyCalibration = (cal) => {
     patch((e) => {
@@ -125,8 +127,27 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
           <WpmCalibratorModal open onClose={() => setCalOpen(false)} episode={episode} onApply={applyCalibration} />
         </Suspense>
       )}
+      {auditOpen && (
+        <Suspense fallback={null}>
+          <ScriptAuditModal
+            open
+            onClose={() => setAuditOpen(false)}
+            episode={episode}
+            extraIssues={auditIssues}
+            onPronounChange={onPronounChange}
+            onOpenLore={onOpenLore}
+          />
+        </Suspense>
+      )}
       <aside className={STICKY_COL} aria-label="Script HUD and production sheet">
-        <ScriptHud episode={episode} episodes={episodes} extraIssues={auditIssues} onPronounChange={onPronounChange} />
+        <ScriptHud
+          episode={episode}
+          episodes={episodes}
+          extraIssues={auditIssues}
+          onPronounChange={onPronounChange}
+          onOpenAudit={() => setAuditOpen(true)}
+          onOpenLore={onOpenLore}
+        />
         <PolishLog polish={episode.polish} onRevert={ai.onRevertPolish} />
         <CueToolbar target={target} onInsert={insertCue} />
         <ProductionSheet episode={episode} patch={patch} notify={notify} />

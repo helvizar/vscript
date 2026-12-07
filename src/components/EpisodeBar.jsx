@@ -5,7 +5,7 @@ import { BTN, BTN_AMBER, CARD } from './ui.jsx';
 // Props: episodes, episode, onSelect(id), onStep(n), onPublish(bool), onNew, onImport, onDelete, onDuplicate, onCopyNotion, onCopyVo, onExport,
 //        showRecording (true only on the 5-Act Script & Pacing tab), recordingDisabled, onRecording
 
-export default function EpisodeBar({ episodes, episode, onSelect, onStep, onPublish, onNew, onImport, onDelete, onDuplicate, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion, onCopyVo }) {
+export default function EpisodeBar({ episodes, episode, onSelect, onStep, onPublish, onNew, onImport, onDelete, onDuplicate, onCoach, showRecording, recordingDisabled, onRecording, onExport, onCopyNotion, onCopyVo }) {
   return (
     <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2`} aria-label="Episode context">
       <label className="sr-only" htmlFor="episode-select">Active episode</label>
@@ -24,6 +24,7 @@ export default function EpisodeBar({ episodes, episode, onSelect, onStep, onPubl
 
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <button type="button" onClick={onNew} className={BTN}>+ New Episode</button>
+        <button type="button" onClick={onCoach} title="Pre-Publish Health Check & AI Coach (0-quota offline audit + optional Gemini analysis)" className={`${BTN} active:scale-[0.97] transition-all duration-150 !border-amber-500/40 !text-amber-300 hover:!bg-amber-500/10`}>Coach</button>
         <button type="button" onClick={onImport} className={BTN}>Import SOP</button>
         <button type="button" onClick={onDuplicate} title="New Draft with the same Series / Universe preset, pronoun register and setup" className={BTN}>Duplicate</button>
         {showRecording && <button type="button" onClick={onCopyVo} title="Only the spoken lines of all 5 Acts: no [SFX], [PAUSE], vocal tags or (stage directions)" className={BTN}>Copy Clean VO Text</button>}

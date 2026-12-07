@@ -30,8 +30,8 @@ export function LorePronounSection({ pronounRegister, onPronounChange }) {
         {active.slice(0, 12).map((r) => (
           <li key={r.id || r.text} className="flex gap-1.5"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{r.text}</span></li>
         ))}
-        {active.length > 12 && <li className="text-zinc-600">+ {active.length - 12} more in Channel Hub › Lore</li>}
-        {!active.length && <li className="text-zinc-600">No canon rules set. Add them in Channel Hub › Lore.</li>}
+        {active.length > 12 && <li className="text-zinc-600">+ {active.length - 12} more in Dashboard › Lore</li>}
+        {!active.length && <li className="text-zinc-600">No canon rules set. Add them in Dashboard › Lore.</li>}
       </ul>
     </PanelSection>
   );

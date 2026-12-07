@@ -3,10 +3,10 @@ import { PRONOUN_REGISTERS } from '../core/schema.js';
 import { formatDuration } from '../core/retentionEngine.js';
 import { analyzeScript } from '../core/scriptHud.js';
 import FreshnessCheck from './FreshnessCheck.jsx';
-import { Dot, Panel, Stat } from './ui.jsx';
+import { BTN_SMALL, Dot, Panel, Stat } from './ui.jsx';
 
 // Live Script HUD (right column, 5-Act Script & Pacing). Pure display, no AI call.
-// Props: episode, episodes (all saved episodes, for the Freshness Check), extraIssues (flags returned by AI Auto Structure), onPronounChange(register)
+// Props: episode, episodes (all saved episodes, for the Freshness Check), extraIssues (flags returned by AI Auto Structure), onPronounChange(register), onOpenAudit(), onOpenLore()
 
 function Check({ tone, label, value, detail }) {
   return (
@@ -23,13 +23,14 @@ function Check({ tone, label, value, detail }) {
   );
 }
 
-export default function ScriptHud({ episode, episodes = [], extraIssues = [], onPronounChange }) {
+export default function ScriptHud({ episode, episodes = [], extraIssues = [], onPronounChange, onOpenAudit, onOpenLore }) {
   const a = useMemo(() => analyzeScript(episode, extraIssues), [episode, extraIssues]);
   const has = episode.blocks.length > 0;
   const gap = a.seconds - 600;
   const sample = (list) => list.slice(0, 3).map((f) => `${f.phaseTitle} L${f.lineNumber}: ${f.match}`).join(' · ');
   const reg = episode.pronounRegister;
   const p = a.pronoun;
+  const totalFlags = a.stiff.length + a.banned.length + p.mismatches + a.canon.length;
 
   return (
     <Panel
@@ -55,6 +56,26 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
           <Check tone={a.canon.length ? 'bad' : 'ok'} label="Canon (ear jewelry, moles, singing)" value={a.canon.length} detail={a.canon.length ? sample(a.canon) : undefined} />
         </ul>
       )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {has && onOpenAudit && (
+          <button
+            type="button"
+            onClick={onOpenAudit}
+            className={`${BTN_SMALL} active:scale-[0.97] transition-all duration-150 ${totalFlags ? '!border-amber-500/40 !text-amber-300 hover:!bg-amber-500/10' : ''}`}
+          >
+            View all flags{totalFlags > 0 ? ` (${totalFlags})` : ''}
+          </button>
+        )}
+        {onOpenLore && (
+          <button
+            type="button"
+            onClick={onOpenLore}
+            className={`${BTN_SMALL} active:scale-[0.97] transition-all duration-150`}
+          >
+            Lore &amp; Visual Prompt
+          </button>
+        )}
+      </div>
       <FreshnessCheck episode={episode} episodes={episodes} />
       <p className="mt-3 border-t border-[#27272a] pt-2.5 text-[13px] leading-relaxed text-zinc-500">
         Dio canon: single tiny black dot ear stud, thin silver chain, minimalist silver rings. No dangling or hoop earrings, no moles. Birthday 24 Dec, tear allergy, never sings.

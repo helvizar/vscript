@@ -27,9 +27,11 @@ import { isAuthenticated } from './core/youtubeService.js';
 import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, parseApiKeys, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
 
 const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal.jsx'));
+const EpisodeCoachModal = lazy(() => import('./components/EpisodeCoachModal.jsx'));
 const EpisodeReviewPanel = lazy(() => import('./components/EpisodeReviewPanel.jsx'));
 const IntegrationsModal = lazy(() => import('./components/IntegrationsModal.jsx'));
 const LiveStudioTab = lazy(() => import('./components/LiveStudioTab.jsx'));
+const LoreManagerModal = lazy(() => import('./components/LoreManagerModal.jsx'));
 const PackagingTab = lazy(() => import('./components/PackagingTab.jsx'));
 const ScriptStudioView = lazy(() => import('./components/ScriptStudioView.jsx'));
 const SopImportModal = lazy(() => import('./components/SopImportModal.jsx'));
@@ -103,6 +105,8 @@ export default function App() {
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false); // Recording Studio
   const [sopOpen, setSopOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false); // Episode Coach & Pre-Publish Health modal
+  const [loreOpen, setLoreOpen] = useState(false); // Quick Lore & Visual Canon modal
   const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | null
   const [busyText, setBusyText] = useState('');
   const [, setOpenIds] = useState(() => new Set());
@@ -861,6 +865,46 @@ export default function App() {
   };
   const openSettings = useCallback(() => setIntegrationsOpen(true), []);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
+  const openCoach = useCallback(() => setCoachOpen(true), []);
+  const openLore = useCallback(() => setLoreOpen(true), []);
+
+  const handleCoachAction = (action) => {
+    if (!action?.type) return;
+    switch (action.type) {
+      case 'applyCut':
+        patch((e) => withBlocks(e, applyCut(e.blocks, action.enabledIds || [])));
+        notify('ok', 'Recommended expansion cut applied.');
+        break;
+      case 'generateExpansions':
+        setMode('studio');
+        setStudioTab('script');
+        suggestExpansions();
+        break;
+      case 'disableBlock':
+        patch((e) => withBlocks(e, setBlockEnabled(e.blocks, action.blockId, false)));
+        notify('ok', 'Expansion block disabled.');
+        break;
+      case 'focusBlock':
+        setMode('studio');
+        setStudioTab('script');
+        setCoachOpen(false);
+        notify('warn', 'Review the flagged core block in 5-Act Script.');
+        break;
+      case 'generateThumbnail':
+        setMode('studio');
+        setStudioTab('packaging');
+        setCoachOpen(false);
+        break;
+      case 'rebuildChapters':
+        patch((e) => withBlocks(e, e.blocks));
+        notify('ok', 'YouTube chapters rebuilt from the current 5 Acts.');
+        break;
+      default:
+        break;
+    }
+  };
+
+  const handleCoachMetrics = (changes) => patch((e) => ({ ...e, metrics: { ...e.metrics, ...changes } }));
 
   const commands = paletteOpen
     ? buildCommands({
@@ -871,6 +915,8 @@ export default function App() {
           newEpisode();
           setMode('studio');
         },
+        openCoach,
+        openLore,
         openRecording: () => {
           goStudioTab('script');
           if (!episode.blocks.length) return notify('warn', 'Write or structure the 5 Acts first, then open the Recording Studio.');
@@ -974,6 +1020,7 @@ export default function App() {
               onStep={setPipelineStep}
               onPublish={setPublished}
               onNew={newEpisode}
+              onCoach={openCoach}
               onImport={() => setSopOpen(true)}
               onDelete={removeEpisode}
               showRecording={onScriptTab}
@@ -999,6 +1046,7 @@ export default function App() {
                     onUnpin={unpinRules}
                     auditIssues={report?.issues || []}
                     onPronounChange={(v) => patch((e) => ({ ...e, pronounRegister: v }))}
+                    onOpenLore={openLore}
                     paste={{
                       text: scriptText,
                       onTextChange: setScriptText,
@@ -1049,6 +1097,7 @@ export default function App() {
                     onGeneratePackets={generatePackets}
                     onGenerateSeo={generateThumbnailAndSeo}
                     onCopyNotion={copyForNotion}
+                    onOpenLore={openLore}
                     swipeItems={swipeFile}
                   />
                 )}
@@ -1088,6 +1137,26 @@ export default function App() {
       {integrationsOpen && (
         <Suspense fallback={null}>
           <IntegrationsModal open onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} onRestored={reloadWorkspace} />
+        </Suspense>
+      )}
+      {coachOpen && (
+        <Suspense fallback={null}>
+          <EpisodeCoachModal
+            open
+            onClose={() => setCoachOpen(false)}
+            episode={episode}
+            hasKey={keyCount > 0}
+            busy={busy}
+            busyText={busyText}
+            onAction={handleCoachAction}
+            onMetricChange={handleCoachMetrics}
+            notify={notify}
+          />
+        </Suspense>
+      )}
+      {loreOpen && (
+        <Suspense fallback={null}>
+          <LoreManagerModal open onClose={() => setLoreOpen(false)} notify={notify} />
         </Suspense>
       )}
       {sopOpen && (

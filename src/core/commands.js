@@ -39,6 +39,8 @@ export function buildCommands(api) {
     ...DASHBOARD_NAV.map(([id, label, kw]) => ({ id: `dash-${id}`, group: 'Dashboard', label, hint: 'Dashboard tab', keywords: kw, run: () => api.goDashboard(id) })),
     ...STUDIO_NAV.map(([id, label, kw]) => ({ id: `studio-${id}`, group: 'Episode Studio', label, hint: 'Episode Studio tab', keywords: kw, run: () => api.goStudio(id) })),
     { id: 'act-new', group: 'Actions', label: '+ New Episode', keywords: 'create draft add', run: api.newEpisode },
+    { id: 'act-coach', group: 'Actions', label: 'Run Episode Coach', hint: '0-quota health check + AI', keywords: 'health audit retention pacing seo chapters', run: api.openCoach },
+    { id: 'act-lore', group: 'Actions', label: 'Quick Lore & Visual Prompt', hint: 'Dio canon + copyable prompt', keywords: 'lore canon visual prompt dio accessories', run: api.openLore },
     { id: 'act-record', group: 'Actions', label: 'Open Recording Studio', hint: 'needs a script', keywords: 'teleprompter record voice', run: api.openRecording },
     { id: 'act-structure', group: 'Actions', label: 'Run AI Auto Structure', hint: 'uses Gemini quota', keywords: 'doctor split acts fase paste script', run: api.autoStructure },
     { id: 'act-vo', group: 'Actions', label: 'Copy Clean VO Text', hint: 'needs a script', keywords: 'capcut davinci caption subtitle', run: api.copyCleanVo },
