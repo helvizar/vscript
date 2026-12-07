@@ -27,7 +27,7 @@ export const SPEAKER_COLORS = Object.freeze([
 
 export const cleanSpeakerName = (name) =>
   String(name || '')
-    .replace(/[\[\]:\n\r]/g, ' ')
+    .replace(/[[\]:\n\r]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 24)

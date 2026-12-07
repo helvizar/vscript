@@ -1,17 +1,18 @@
-import { useRef, useState } from 'react';
+import { Suspense, lazy, useRef, useState } from 'react';
 import { normalizeBlock, normalizeWpmCalibration, pauseFromText } from '../core/schema.js';
 import { withBlocks } from '../core/episodeHelpers.js';
 import { calcRuntime, formatDuration } from '../core/retentionEngine.js';
 import CueToolbar, { insertAtCaret } from './CueToolbar.jsx';
 import PolishLog from './PolishLog.jsx';
 import FullScriptPastePanel from './FullScriptPastePanel.jsx';
-import ManualAiBridge from './ManualAiBridge.jsx';
 import PacingBar from './PacingBar.jsx';
 import PhaseEditor from './PhaseEditor.jsx';
 import ProductionSheet from './ProductionSheet.jsx';
 import ScriptHud from './ScriptHud.jsx';
-import WpmCalibratorModal from './WpmCalibratorModal.jsx';
 import { BTN, GRID_65_35, STICKY_COL } from './ui.jsx';
+
+const ManualAiBridge = lazy(() => import('./ManualAiBridge.jsx'));
+const WpmCalibratorModal = lazy(() => import('./WpmCalibratorModal.jsx'));
 
 // Episode Studio > 5-Act Script & Pacing, 65% / 35%.
 //   Left   pinned director rules, Full Script Input (+ inline Manual AI Bridge), 10:00 pacing bar, 5 phase cards
@@ -85,7 +86,11 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
         {pinned && <PinnedBanner pinned={pinned} onUnpin={onUnpin} />}
 
         <FullScriptPastePanel {...paste} />
-        {bridge.open && <ManualAiBridge scriptText={paste.text} seriesContext={bridge.seriesContext} onApply={bridge.onApply} onClose={bridge.onClose} />}
+        {bridge.open && (
+          <Suspense fallback={<div className="rounded-xl border border-[#27272a] bg-[#121215] p-4 text-sm text-zinc-400">Loading Manual AI Bridge...</div>}>
+            <ManualAiBridge scriptText={paste.text} seriesContext={bridge.seriesContext} onApply={bridge.onApply} onClose={bridge.onClose} />
+          </Suspense>
+        )}
 
         <PacingBar runtime={runtime} onShortCut={() => actions.applyPreset('short')} onFullCut={() => actions.applyPreset('full')} onCalibrate={() => setCalOpen(true)} calibration={episode.wpmCalibration} />
 
@@ -115,7 +120,11 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
         />
       </div>
 
-      <WpmCalibratorModal open={calOpen} onClose={() => setCalOpen(false)} episode={episode} onApply={applyCalibration} />
+      {calOpen && (
+        <Suspense fallback={null}>
+          <WpmCalibratorModal open onClose={() => setCalOpen(false)} episode={episode} onApply={applyCalibration} />
+        </Suspense>
+      )}
       <aside className={STICKY_COL} aria-label="Script HUD and production sheet">
         <ScriptHud episode={episode} episodes={episodes} extraIssues={auditIssues} onPronounChange={onPronounChange} />
         <PolishLog polish={episode.polish} onRevert={ai.onRevertPolish} />

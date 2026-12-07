@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { countWords, selectPacket } from '../core/schema.js';
 import { withPackaging } from '../core/episodeHelpers.js';
 import { buildAutoChapters, chapterWarnings, timestampText } from '../core/releaseText.js';
@@ -14,10 +14,14 @@ import { BTN_AMBER, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, S
 
 function TagsField({ tags, onCommit }) {
   const joined = tags.join(', ');
-  const [text, setText] = useState(joined);
-  useEffect(() => setText(joined), [joined]);
-  const commit = () => onCommit([...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))]);
-  return <textarea id="ep-tags" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} rows={2} placeholder="asmr indonesia, roleplay, comfort story" className={`${INPUT} resize-y`} />;
+  const [draft, setDraft] = useState(null);
+  const text = draft ?? joined;
+  const commit = () => {
+    if (draft === null) return;
+    onCommit([...new Set(draft.split(',').map((t) => t.trim()).filter(Boolean))]);
+    setDraft(null);
+  };
+  return <textarea id="ep-tags" value={text} onChange={(e) => setDraft(e.target.value)} onBlur={commit} rows={2} placeholder="asmr indonesia, roleplay, comfort story" className={`${INPUT} resize-y`} />;
 }
 
 function LayerField({ id, label, hint, value, onChange, warn }) {

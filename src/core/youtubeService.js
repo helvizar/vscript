@@ -310,6 +310,6 @@ export async function syncFromYouTube({ clientId, maxVideos = 10, commentsPerVid
     });
   }
 
-  const { uploadsPlaylistId, ...channelInfo } = channel;
+  const { uploadsPlaylistId: _uploadsPlaylistId, ...channelInfo } = channel;
   return { syncedAt: new Date().toISOString(), channel: channelInfo, videos: enriched };
 }

@@ -30,19 +30,22 @@ export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, on
 
   const acts = useMemo(() => {
     let t = 0;
-    return PHASE_DEFINITIONS.map((def, i) => {
+    const list = [];
+    for (let i = 0; i < PHASE_DEFINITIONS.length; i++) {
+      const def = PHASE_DEFINITIONS[i];
       const act = i + 1;
       const mine = blocks.filter((b) => b.act === act);
       const startSec = t;
       t += mine.filter(isInCut).reduce((s, b) => s + b.seconds, 0);
-      return {
+      list.push({
         act,
         title: def.title,
         core: mine.find((b) => b.kind === 'core'),
         scenes: mine.filter((b) => b.kind === 'expansion'),
         range: { startSec, endSec: t },
-      };
-    });
+      });
+    }
+    return list;
   }, [blocks]);
 
   const split = countSplitActs(blocks);

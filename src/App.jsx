@@ -1,16 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import CommandPaletteModal from './components/CommandPaletteModal.jsx';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DashboardView from './components/DashboardView.jsx';
 import EpisodeBar from './components/EpisodeBar.jsx';
-import EpisodeReviewPanel from './components/EpisodeReviewPanel.jsx';
-import IntegrationsModal from './components/IntegrationsModal.jsx';
-import LiveStudioTab from './components/LiveStudioTab.jsx';
-import PackagingTab from './components/PackagingTab.jsx';
-import ScriptStudioView from './components/ScriptStudioView.jsx';
-import TikTokStudioTab from './components/TikTokStudioTab.jsx';
-import SopImportModal from './components/SopImportModal.jsx';
 import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
-import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import TopBar from './components/TopBar.jsx';
 import './App.css';
 import { SHORT_CUT_TARGET_SECONDS, STORAGE_KEYS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText, selectPacket } from './core/schema.js';
@@ -29,12 +20,27 @@ import { buildLorePromptContext, addDiscoveredLore } from './core/loreStore.js';
 import { actTitleOf, applySeo, withBlocks } from './core/episodeHelpers.js';
 import { applyPhasesToEpisode, applyProductionToEpisode, buildProductionSheet, mergeProductionSheet, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
-import { applySopToEpisode } from './core/sopParser.js';
 import { createLiveSession, duplicateLiveSession } from './core/liveStudio.js';
 import { addSwipe, hasVideoSwipe, swipeFromVideo } from './core/swipeFile.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
 import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, parseApiKeys, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
+
+const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal.jsx'));
+const EpisodeReviewPanel = lazy(() => import('./components/EpisodeReviewPanel.jsx'));
+const IntegrationsModal = lazy(() => import('./components/IntegrationsModal.jsx'));
+const LiveStudioTab = lazy(() => import('./components/LiveStudioTab.jsx'));
+const PackagingTab = lazy(() => import('./components/PackagingTab.jsx'));
+const ScriptStudioView = lazy(() => import('./components/ScriptStudioView.jsx'));
+const SopImportModal = lazy(() => import('./components/SopImportModal.jsx'));
+const TeleprompterModal = lazy(() => import('./components/TeleprompterModal.jsx')); // the Recording Studio
+const TikTokStudioTab = lazy(() => import('./components/TikTokStudioTab.jsx'));
+
+const VIEW_FALLBACK = (
+  <div role="status" aria-live="polite" className="rounded-xl border border-[#27272a] bg-[#121215] px-4 py-8 text-center text-sm text-zinc-400">
+    Loading workspace...
+  </div>
+);
 
 // VScript v1.9.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
 // Layout: top bar (Dashboard | Episode Studio | Live Studio). Dashboard is global; Episode Studio is per episode; Live Studio is per live session.
@@ -54,6 +60,21 @@ function initLiveSessions() {
 function initEpisodes() {
   const list = loadEpisodes();
   return list.length ? list : [createEpisode({})];
+}
+
+function useDebouncedStore(value, syncedRef, saveFn, notify) {
+  useEffect(() => {
+    if (syncedRef.current === value) return undefined;
+    const timer = setTimeout(() => {
+      try {
+        saveFn(value);
+        syncedRef.current = value;
+      } catch (e) {
+        notify('error', e.message);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [value, syncedRef, saveFn, notify]);
 }
 
 export default function App() {
@@ -85,7 +106,7 @@ export default function App() {
   const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | null
   const [busyText, setBusyText] = useState('');
   const [, setOpenIds] = useState(() => new Set());
-  const [refImage, setRefImage] = useState(null); // not saved: images are too large for localStorage
+  const [refImageState, setRefImageState] = useState(null); // { episodeId, data } - not saved: images are too large for localStorage
   const [packetInfo, setPacketInfo] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
@@ -104,6 +125,12 @@ export default function App() {
   }, []);
 
   const episode = episodes.find((e) => e.id === activeId) || episodes[0];
+  // The reference image belongs to the episode being edited, so switching episodes naturally clears it.
+  const refImage = refImageState?.episodeId === episode.id ? refImageState.data : null;
+  const setRefImage = useCallback(
+    (data) => setRefImageState(data ? { episodeId: episode.id, data } : null),
+    [episode.id]
+  );
 
   const notify = useCallback((kind, message) => {
     clearTimeout(toastTimer.current);
@@ -113,11 +140,6 @@ export default function App() {
 
   // Progress text while the AI retries or switches model. Every status object from geminiService carries a ready-to-show `message`.
   const onStatus = useCallback((s) => setBusyText(s.message || 'Working...'), []);
-
-  // The reference image belongs to the episode being edited, so it is cleared when you switch.
-  useEffect(() => {
-    setRefImage(null);
-  }, [activeId]);
 
   // Track the last saved or storage-hydrated reference for each autosaved slice so mount
   // (including React StrictMode) and cross-tab sync never trigger redundant writes or loops.
@@ -131,84 +153,16 @@ export default function App() {
   const syncedQaDeckRef = useRef(qaDeck);
   const syncedSupportersRef = useRef(supporters);
 
-  // Save 400 ms after the last user change.
-  useEffect(() => {
-    if (syncedEpisodesRef.current === episodes) return undefined;
-    const timer = setTimeout(() => {
-      try {
-        saveEpisodes(episodes);
-        syncedEpisodesRef.current = episodes;
-      } catch (e) {
-        notify('error', e.message);
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [episodes, notify]);
-
-  // Idea Vault and the TikTok & IG draft: saved 400 ms after the last user change.
-  useEffect(() => {
-    const dirtyIdeas = syncedIdeaVaultRef.current !== ideaVault;
-    const dirtyShort = syncedShortDraftRef.current !== shortDraft;
-    if (!dirtyIdeas && !dirtyShort) return undefined;
-    const timer = setTimeout(() => {
-      try {
-        if (dirtyIdeas) {
-          saveIdeaVault(ideaVault);
-          syncedIdeaVaultRef.current = ideaVault;
-        }
-        if (dirtyShort) {
-          saveShortDraft(shortDraft);
-          syncedShortDraftRef.current = shortDraft;
-        }
-      } catch (e) {
-        notify('error', e.message);
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [ideaVault, shortDraft, notify]);
-
-  // Live Studio sessions, Hook & Title Bank, Schedule preferences and (v1.9.0) calendar plans, Q&A deck and supporters sheet:
-  // saved 400 ms after the last user change (only dirty slices are written).
-  useEffect(() => {
-    const dirtyLive = syncedLiveSessionsRef.current !== liveSessions;
-    const dirtySwipe = syncedSwipeFileRef.current !== swipeFile;
-    const dirtyPrefs = syncedSchedulePrefsRef.current !== schedulePrefs;
-    const dirtyPlans = syncedCalendarPlansRef.current !== calendarPlans;
-    const dirtyQa = syncedQaDeckRef.current !== qaDeck;
-    const dirtySupporters = syncedSupportersRef.current !== supporters;
-    if (!dirtyLive && !dirtySwipe && !dirtyPrefs && !dirtyPlans && !dirtyQa && !dirtySupporters) return undefined;
-    const timer = setTimeout(() => {
-      try {
-        if (dirtyLive) {
-          saveLiveSessions(liveSessions);
-          syncedLiveSessionsRef.current = liveSessions;
-        }
-        if (dirtySwipe) {
-          saveSwipeFile(swipeFile);
-          syncedSwipeFileRef.current = swipeFile;
-        }
-        if (dirtyPrefs) {
-          saveSchedulePrefs(schedulePrefs);
-          syncedSchedulePrefsRef.current = schedulePrefs;
-        }
-        if (dirtyPlans) {
-          saveCalendarPlans(calendarPlans);
-          syncedCalendarPlansRef.current = calendarPlans;
-        }
-        if (dirtyQa) {
-          saveQaDeck(qaDeck);
-          syncedQaDeckRef.current = qaDeck;
-        }
-        if (dirtySupporters) {
-          saveSupporters(supporters);
-          syncedSupportersRef.current = supporters;
-        }
-      } catch (e) {
-        notify('error', e.message);
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [liveSessions, swipeFile, schedulePrefs, calendarPlans, qaDeck, supporters, notify]);
+  // Independent 400 ms debounced autosave per store (only the changed store is serialized and written).
+  useDebouncedStore(episodes, syncedEpisodesRef, saveEpisodes, notify);
+  useDebouncedStore(ideaVault, syncedIdeaVaultRef, saveIdeaVault, notify);
+  useDebouncedStore(shortDraft, syncedShortDraftRef, saveShortDraft, notify);
+  useDebouncedStore(liveSessions, syncedLiveSessionsRef, saveLiveSessions, notify);
+  useDebouncedStore(swipeFile, syncedSwipeFileRef, saveSwipeFile, notify);
+  useDebouncedStore(schedulePrefs, syncedSchedulePrefsRef, saveSchedulePrefs, notify);
+  useDebouncedStore(calendarPlans, syncedCalendarPlansRef, saveCalendarPlans, notify);
+  useDebouncedStore(qaDeck, syncedQaDeckRef, saveQaDeck, notify);
+  useDebouncedStore(supporters, syncedSupportersRef, saveSupporters, notify);
 
   // Sync changes written by another VScript tab so an older tab never silently overwrites newer data.
   useEffect(() => {
@@ -378,7 +332,8 @@ export default function App() {
   };
 
   // ----- SOP import -----
-  const applySop = (parsed, replaceBlocks) => {
+  const applySop = async (parsed, replaceBlocks) => {
+    const { applySopToEpisode } = await import('./core/sopParser.js');
     patch((e) => {
       const next = applySopToEpisode(e, parsed, { replaceBlocks });
       return next.blocks.length ? withBlocks(next, next.blocks) : next; // chapters follow the imported blocks
@@ -904,62 +859,78 @@ export default function App() {
     setMode('studio');
     setStudioTab(tab);
   };
-  const commands = buildCommands({
-    goMode: setMode,
-    goDashboard: (tab) => goDashboard(tab),
-    goStudio: goStudioTab,
-    newEpisode: () => {
-      newEpisode();
-      setMode('studio');
-    },
-    openRecording: () => {
-      goStudioTab('script');
-      if (!episode.blocks.length) return notify('warn', 'Write or structure the 5 Acts first, then open the Recording Studio.');
-      setStudioOpen(true);
-      return undefined;
-    },
-    autoStructure: () => {
-      goStudioTab('script');
-      if (!scriptText.trim()) {
-        setPanelOpen(true);
-        return notify('warn', 'Paste your script in Full Script Input first, then run AI Auto Structure.');
-      }
-      return runAutoStructure();
-    },
-    copyCleanVo,
-    copyNotion: copyForNotion,
-    exportBackup: () => {
-      try {
-        downloadWorkspaceBackup();
-        notify('ok', 'Workspace backup downloaded. Your API key is never included.');
-      } catch (e) {
-        notify('error', e.message);
-      }
-    },
-    openSettings: () => setIntegrationsOpen(true),
-    startFocus: () => setFocusSignal((n) => n + 1),
-  });
+  const openSettings = useCallback(() => setIntegrationsOpen(true), []);
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
+
+  const commands = paletteOpen
+    ? buildCommands({
+        goMode: setMode,
+        goDashboard: (tab) => goDashboard(tab),
+        goStudio: goStudioTab,
+        newEpisode: () => {
+          newEpisode();
+          setMode('studio');
+        },
+        openRecording: () => {
+          goStudioTab('script');
+          if (!episode.blocks.length) return notify('warn', 'Write or structure the 5 Acts first, then open the Recording Studio.');
+          setStudioOpen(true);
+          return undefined;
+        },
+        autoStructure: () => {
+          goStudioTab('script');
+          if (!scriptText.trim()) {
+            setPanelOpen(true);
+            return notify('warn', 'Paste your script in Full Script Input first, then run AI Auto Structure.');
+          }
+          return runAutoStructure();
+        },
+        copyCleanVo,
+        copyNotion: copyForNotion,
+        exportBackup: () => {
+          try {
+            downloadWorkspaceBackup();
+            notify('ok', 'Workspace backup downloaded. Your API key is never included.');
+          } catch (e) {
+            notify('error', e.message);
+          }
+        },
+        openSettings,
+        startFocus: () => setFocusSignal((n) => n + 1),
+      })
+    : [];
 
   // ----- header status pills -----
-  const keyCount = parseApiKeys(settings.geminiApiKey).length;
-  const gemini = !keyCount
-    ? { tone: 'idle', label: 'AI not set up' }
-    : { tone: 'ok', label: `${MODEL_CHAIN[0].replace('models/', '')}${keyCount > 1 ? ` · ${keyCount} keys` : ''}` };
-  const yt = isAuthenticated()
-    ? { tone: 'ok', label: 'YouTube connected' }
-    : episode.youtube.syncedAt
-      ? { tone: 'ok', label: `Synced ${new Date(episode.youtube.syncedAt).toLocaleDateString()}` }
-      : settings.googleClientId
-        ? { tone: 'warn', label: 'Ready to sync' }
-        : { tone: 'idle', label: 'YouTube not set up' };
+  const keyCount = useMemo(() => parseApiKeys(settings.geminiApiKey).length, [settings.geminiApiKey]);
+  const gemini = useMemo(
+    () =>
+      !keyCount
+        ? { tone: 'idle', label: 'AI not set up' }
+        : { tone: 'ok', label: `${MODEL_CHAIN[0].replace('models/', '')}${keyCount > 1 ? ` · ${keyCount} keys` : ''}` },
+    [keyCount]
+  );
+  const ytConnected = isAuthenticated();
+  const ytSyncedAt = episode.youtube.syncedAt;
+  const ytClientId = settings.googleClientId;
+  const yt = useMemo(
+    () =>
+      ytConnected
+        ? { tone: 'ok', label: 'YouTube connected' }
+        : ytSyncedAt
+          ? { tone: 'ok', label: `Synced ${new Date(ytSyncedAt).toLocaleDateString()}` }
+          : ytClientId
+            ? { tone: 'warn', label: 'Ready to sync' }
+            : { tone: 'idle', label: 'YouTube not set up' },
+    [ytConnected, ytSyncedAt, ytClientId]
+  );
 
   const onScriptTab = studioTab === 'script';
-  const rulesBlock = buildReviewRulesBlock(episodes, episode.id);
+  const rulesBlock = useMemo(() => buildReviewRulesBlock(episodes, episode.id), [episodes, episode.id]);
   const activePinned = pinned && pinned.episodeId !== episode.id ? pinned : null; // banner: rules from a previous review
 
   return (
     <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100" style={{ '--vs-header': '3.25rem' }}>
-      <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={() => setIntegrationsOpen(true)} onPalette={() => setPaletteOpen(true)} episodes={episodes} liveSessions={liveSessions} notify={notify} focusSignal={focusSignal} />
+      <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={openSettings} onPalette={openPalette} episodes={episodes} liveSessions={liveSessions} notify={notify} focusSignal={focusSignal} />
 
       <main className="mx-auto w-[96%] max-w-[1760px] flex-1 space-y-3.5 py-4">
         {mode === 'dashboard' ? (
@@ -971,27 +942,29 @@ export default function App() {
             onEpisodeFields={updateEpisodeFields}
             notify={notify}
             refreshKey={integrationsOpen}
-            onOpenSettings={() => setIntegrationsOpen(true)}
+            onOpenSettings={openSettings}
             lore={{ candidates, onSave: saveCandidate, onDismiss: dismissCandidate, onDismissAll: () => setCandidates([]) }}
             vault={{ ideas: ideaVault, onAdd: addManualIdea, onDelete: deleteIdea, onUpdate: updateIdea, onTurn: turnIdeaIntoEpisode }}
             swipe={{ items: swipeFile, onAdd: addSwipeEntry, onDelete: deleteSwipe, has: (v) => hasVideoSwipe(swipeFile, v), onSaveVideo: saveVideoToSwipe }}
             schedule={{ sessions: liveSessions, plans: calendarPlans, onPlans: setCalendarPlans, prefs: schedulePrefs, onPrefs: setSchedulePrefs, onSessionUpdate: updateLiveSession }}
           />
         ) : mode === 'live' ? (
-          <LiveStudioTab
-            sessions={liveSessions}
-            activeId={activeLiveId}
-            onSelect={setActiveLiveId}
-            onNew={newLiveSession}
-            onDuplicate={duplicateLive}
-            onDelete={deleteLive}
-            onUpdate={updateLiveSession}
-            notify={notify}
-            hasKey={keyCount > 0}
-            onSendToRecording={setLiveRecording}
-            qa={{ questions: qaDeck, onChange: setQaDeck }}
-            supporters={{ sheet: supporters, onChange: setSupporters }}
-          />
+          <Suspense fallback={VIEW_FALLBACK}>
+            <LiveStudioTab
+              sessions={liveSessions}
+              activeId={activeLiveId}
+              onSelect={setActiveLiveId}
+              onNew={newLiveSession}
+              onDuplicate={duplicateLive}
+              onDelete={deleteLive}
+              onUpdate={updateLiveSession}
+              notify={notify}
+              hasKey={keyCount > 0}
+              onSendToRecording={setLiveRecording}
+              qa={{ questions: qaDeck, onChange: setQaDeck }}
+              supporters={{ sheet: supporters, onChange: setSupporters }}
+            />
+          </Suspense>
         ) : (
           <>
             <EpisodeBar
@@ -1014,90 +987,92 @@ export default function App() {
             <SubTabs tabs={STUDIO_TABS} value={studioTab} onChange={setStudioTab} label="Episode Studio sections" />
 
             <div role="tabpanel" aria-label={studioTab}>
-              {studioTab === 'script' && (
-                <ScriptStudioView
-                  episode={episode}
-                  episodes={episodes}
-                  patch={patch}
-                  notify={notify}
-                  actions={actions}
-                  pinned={activePinned}
-                  onUnpin={unpinRules}
-                  auditIssues={report?.issues || []}
-                  onPronounChange={(v) => patch((e) => ({ ...e, pronounRegister: v }))}
-                  paste={{
-                    text: scriptText,
-                    onTextChange: setScriptText,
-                    onPasteText: handlePasteText,
-                    onAutoStructure: runAutoStructure,
-                    onQuickSplit: runQuickSplit,
-                    onClear: clearScript,
-                    busy: structuring,
-                    busyText,
-                    loreCount: candidates.length,
-                    onReviewLore: () => goDashboard('lore'),
-                    report,
-                    onCloseReport: () => setReport(null),
-                    expanded: panelOpen,
-                    onExpandedChange: setPanelOpen,
-                    bridgeOpen,
-                    onToggleBridge: () => setBridgeOpen((v) => !v),
-                    quotaHint,
-                  }}
-                  bridge={{ open: bridgeOpen, seriesContext: currentSeriesContext(), onApply: applyBridgeJson, onClose: () => setBridgeOpen(false) }}
-                  ai={{
-                    busy,
-                    busyText,
-                    polishingAct,
-                    undo: undoPolish && undoPolish.episodeId === episode.id ? undoPolish : null,
-                    onUndo: undoLastPolish,
-                    onSuggest: suggestExpansions,
-                    onPolish: polishPhase,
-                    onCopyPrompt: copyPolishPrompt,
-                    onMergeLegacy: mergeLegacy,
-                    onRevertPolish: revertPolish,
-                  }}
-                />
-              )}
-              {studioTab === 'packaging' && (
-                <PackagingTab
-                  episode={episode}
-                  patch={patch}
-                  notify={notify}
-                  seriesContext={currentSeriesContext()}
-                  busy={busy}
-                  busyText={busyText}
-                  hasKey={keyCount > 0}
-                  refImage={refImage}
-                  onPickImage={setRefImage}
-                  onClearImage={() => setRefImage(null)}
-                  packetInfo={packetInfo}
-                  onGeneratePackets={generatePackets}
-                  onGenerateSeo={generateThumbnailAndSeo}
-                  onCopyNotion={copyForNotion}
-                  swipeItems={swipeFile}
-                />
-              )}
-              {studioTab === 'review' && (
-                <EpisodeReviewPanel
-                  key={episode.id}
-                  episode={episode}
-                  episodes={episodes}
-                  patch={patch}
-                  notify={notify}
-                  seriesContext={currentSeriesContext()}
-                  rulesBlock={rulesBlock}
-                  hasKey={keyCount > 0}
-                  pinned={pinned}
-                  onPin={pinRules}
-                  onUnpin={unpinRules}
-                  onOpenAnalytics={() => goDashboard('analytics')}
-                  vault={{ ideas: ideaVault, has: (idea) => hasIdea(ideaVault, idea), onSave: saveIdea }}
-                />
-              )}
-              {studioTab === 'short' && (
-                <TikTokStudioTab draft={shortDraft} setDraft={setShortDraft} episode={episode} notify={notify} hasKey={keyCount > 0} onSendToRecording={setShortRecording} />
-              )}
+              <Suspense fallback={VIEW_FALLBACK}>
+                {studioTab === 'script' && (
+                  <ScriptStudioView
+                    episode={episode}
+                    episodes={episodes}
+                    patch={patch}
+                    notify={notify}
+                    actions={actions}
+                    pinned={activePinned}
+                    onUnpin={unpinRules}
+                    auditIssues={report?.issues || []}
+                    onPronounChange={(v) => patch((e) => ({ ...e, pronounRegister: v }))}
+                    paste={{
+                      text: scriptText,
+                      onTextChange: setScriptText,
+                      onPasteText: handlePasteText,
+                      onAutoStructure: runAutoStructure,
+                      onQuickSplit: runQuickSplit,
+                      onClear: clearScript,
+                      busy: structuring,
+                      busyText,
+                      loreCount: candidates.length,
+                      onReviewLore: () => goDashboard('lore'),
+                      report,
+                      onCloseReport: () => setReport(null),
+                      expanded: panelOpen,
+                      onExpandedChange: setPanelOpen,
+                      bridgeOpen,
+                      onToggleBridge: () => setBridgeOpen((v) => !v),
+                      quotaHint,
+                    }}
+                    bridge={{ open: bridgeOpen, seriesContext: currentSeriesContext(), onApply: applyBridgeJson, onClose: () => setBridgeOpen(false) }}
+                    ai={{
+                      busy,
+                      busyText,
+                      polishingAct,
+                      undo: undoPolish && undoPolish.episodeId === episode.id ? undoPolish : null,
+                      onUndo: undoLastPolish,
+                      onSuggest: suggestExpansions,
+                      onPolish: polishPhase,
+                      onCopyPrompt: copyPolishPrompt,
+                      onMergeLegacy: mergeLegacy,
+                      onRevertPolish: revertPolish,
+                    }}
+                  />
+                )}
+                {studioTab === 'packaging' && (
+                  <PackagingTab
+                    episode={episode}
+                    patch={patch}
+                    notify={notify}
+                    seriesContext={currentSeriesContext()}
+                    busy={busy}
+                    busyText={busyText}
+                    hasKey={keyCount > 0}
+                    refImage={refImage}
+                    onPickImage={setRefImage}
+                    onClearImage={() => setRefImage(null)}
+                    packetInfo={packetInfo}
+                    onGeneratePackets={generatePackets}
+                    onGenerateSeo={generateThumbnailAndSeo}
+                    onCopyNotion={copyForNotion}
+                    swipeItems={swipeFile}
+                  />
+                )}
+                {studioTab === 'review' && (
+                  <EpisodeReviewPanel
+                    key={episode.id}
+                    episode={episode}
+                    episodes={episodes}
+                    patch={patch}
+                    notify={notify}
+                    seriesContext={currentSeriesContext()}
+                    rulesBlock={rulesBlock}
+                    hasKey={keyCount > 0}
+                    pinned={pinned}
+                    onPin={pinRules}
+                    onUnpin={unpinRules}
+                    onOpenAnalytics={() => goDashboard('analytics')}
+                    vault={{ ideas: ideaVault, has: (idea) => hasIdea(ideaVault, idea), onSave: saveIdea }}
+                  />
+                )}
+                {studioTab === 'short' && (
+                  <TikTokStudioTab draft={shortDraft} setDraft={setShortDraft} episode={episode} notify={notify} hasKey={keyCount > 0} onSendToRecording={setShortRecording} />
+                )}
+              </Suspense>
             </div>
           </>
         )}
@@ -1105,12 +1080,36 @@ export default function App() {
 
       <footer className="mx-auto mt-auto w-[96%] max-w-[1760px] border-t border-[#27272a] pb-6 pt-3 text-[13px] text-zinc-500">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
 
-      <CommandPaletteModal open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
-      <IntegrationsModal open={integrationsOpen} onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} onRestored={reloadWorkspace} />
-      <SopImportModal open={sopOpen} onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
-      <TeleprompterModal open={studioOpen} onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />
-      <TeleprompterModal open={Boolean(shortRecording)} onClose={() => setShortRecording(null)} episode={shortRecording} />
-      <TeleprompterModal open={Boolean(liveRecording)} onClose={() => setLiveRecording(null)} episode={liveRecording} />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPaletteModal open onClose={() => setPaletteOpen(false)} commands={commands} />
+        </Suspense>
+      )}
+      {integrationsOpen && (
+        <Suspense fallback={null}>
+          <IntegrationsModal open onClose={() => setIntegrationsOpen(false)} onSaved={setSettings} onRestored={reloadWorkspace} />
+        </Suspense>
+      )}
+      {sopOpen && (
+        <Suspense fallback={null}>
+          <SopImportModal open onClose={() => setSopOpen(false)} episode={episode} onApply={applySop} />
+        </Suspense>
+      )}
+      {studioOpen && (
+        <Suspense fallback={null}>
+          <TeleprompterModal open onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />
+        </Suspense>
+      )}
+      {Boolean(shortRecording) && (
+        <Suspense fallback={null}>
+          <TeleprompterModal open onClose={() => setShortRecording(null)} episode={shortRecording} />
+        </Suspense>
+      )}
+      {Boolean(liveRecording) && (
+        <Suspense fallback={null}>
+          <TeleprompterModal open onClose={() => setLiveRecording(null)} episode={liveRecording} />
+        </Suspense>
+      )}
 
       {toast && (
         <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>

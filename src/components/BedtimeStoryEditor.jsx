@@ -21,22 +21,29 @@ function Swatch({ hex }) {
 /** Script lines in their speaker colors. A speaker stays active until the next tag or a blank line. */
 function ColorPreview({ script, colors }) {
   let current = null;
-  const rows = script.split('\n').map((line, i) => {
+  const lines = script.split('\n');
+  const rows = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (!line.trim()) {
       current = null;
-      return <div key={i} className="h-2" aria-hidden="true" />;
+      rows.push(<div key={i} className="h-2" aria-hidden="true" />);
+      continue;
     }
     const p = parseSpeakerLine(line);
     if (p) current = p.speaker;
     const hex = current ? colors.get(current)?.hex : undefined;
-    if (!p && /^\s*\[[^\]]*\]\s*$/.test(line)) return <p key={i} className="text-xs italic text-zinc-600">{line.trim()}</p>;
-    return (
+    if (!p && /^\s*\[[^\]]*\]\s*$/.test(line)) {
+      rows.push(<p key={i} className="text-xs italic text-zinc-600">{line.trim()}</p>);
+      continue;
+    }
+    rows.push(
       <p key={i} className="text-sm leading-relaxed" style={{ color: hex || '#d4d4d8' }}>
         {p && <span className="mr-1.5 rounded border px-1 py-px align-middle text-[11px] font-semibold tracking-wide" style={{ borderColor: `${hex}66`, backgroundColor: `${hex}1a` }}>{p.speaker}</span>}
         {p ? p.rest : line}
       </p>
     );
-  });
+  }
   return <div className="max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-[#27272a] bg-[#09090b] p-3">{rows}</div>;
 }
 

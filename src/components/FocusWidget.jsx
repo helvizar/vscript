@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_LABELS, clampGoal, completeTimer, fmtMmSs, fmtWords, modeMs, msLeft, pauseTimer, resetTimer, rollTimerDay, startTimer, switchMode, updateDailyWords } from '../core/focusTimer.js';
 import { todayYmd } from '../core/schedule.js';
 import { storyStats } from '../core/storyScript.js';
@@ -61,7 +61,7 @@ const storyWords = (s) => {
   return storyCache.get(s);
 };
 
-export default function FocusWidget({ episodes, liveSessions, notify, startSignal = 0 }) {
+const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, startSignal = 0 }) {
   const [timer, setTimer] = useState(loadFocusTimer);
   const [now, setNow] = useState(() => Date.now());
   const [today, setToday] = useState(() => todayYmd());
@@ -71,7 +71,9 @@ export default function FocusWidget({ episodes, liveSessions, notify, startSigna
   const [alerting, setAlerting] = useState(false);
   const audioRef = useRef(null);
   const timerRef = useRef(timer);
-  timerRef.current = timer;
+  useEffect(() => {
+    timerRef.current = timer;
+  }, [timer]);
 
   const commit = useCallback((t) => {
     setTimer(t);
@@ -240,5 +242,7 @@ export default function FocusWidget({ episodes, liveSessions, notify, startSigna
       </div>
     </div>
   );
-}
+});
+
+export default FocusWidget;
 

@@ -33,8 +33,10 @@ export default function VideoRenderer({ hook, body, estSeconds, notify }) {
   const type = useMemo(() => pickRecorderType(), []);
 
   // Latest values for the animation loop (so it does not restart on every keystroke).
-  const live = useRef({});
-  live.current = { image, hook, captions, duration };
+  const live = useRef({ image, hook, captions, duration });
+  useEffect(() => {
+    live.current = { image, hook, captions, duration };
+  }, [image, hook, captions, duration]);
 
   const paint = useCallback((t, levels, hookT) => {
     const c = canvasRef.current;

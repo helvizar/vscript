@@ -367,7 +367,7 @@ function EpisodeSeriesSection({ episodes, presets, onEpisodeChange }) {
 const statusOf = (recap) => {
   const text = String(recap || '').trim();
   if (!text) return '';
-  const m = text.match(/status\s*[:\-]\s*([^\n]+)/i);
+  const m = text.match(/status\s*[:-]\s*([^\n]+)/i);
   return (m ? m[1] : text).trim().slice(0, 120);
 };
 

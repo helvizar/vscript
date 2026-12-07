@@ -96,19 +96,22 @@ function Slider({ label, value, min, max, step, unit, onChange, disabled }) {
 
 /** Props: episode, patch(fn), refImage ({ dataUrl } | null), notify */
 export default function PackagingSide({ episode, patch, refImage, notify }) {
-  const [image, setImage] = useState(null);
-  const [imgError, setImgError] = useState('');
+  const [loaded, setLoaded] = useState({ url: '', image: null, error: '' });
   const [busy, setBusy] = useState(false);
   const art = episode.thumbArt;
+  const dataUrl = refImage?.dataUrl || '';
+  const image = dataUrl && loaded.url === dataUrl ? loaded.image : null;
+  const imgError = dataUrl && loaded.url === dataUrl ? loaded.error : '';
 
   // The character reference image from Step 1 is also the artwork of the thumbnail.
   useEffect(() => {
+    if (!dataUrl) return undefined;
     let alive = true;
-    setImgError('');
-    if (!refImage?.dataUrl) { setImage(null); return undefined; }
-    loadImage(refImage.dataUrl).then((img) => alive && setImage(img)).catch((e) => { if (alive) { setImage(null); setImgError(e.message); } });
+    loadImage(dataUrl)
+      .then((img) => alive && setLoaded({ url: dataUrl, image: img, error: '' }))
+      .catch((e) => alive && setLoaded({ url: dataUrl, image: null, error: e.message }));
     return () => { alive = false; };
-  }, [refImage?.dataUrl]);
+  }, [dataUrl]);
 
   const setArt = (changes) => patch((e) => ({ ...e, thumbArt: { ...e.thumbArt, ...changes } }));
   const download = async () => {

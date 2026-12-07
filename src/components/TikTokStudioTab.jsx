@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { generateShortForm } from '../core/geminiService.js';
 import { buildLorePromptContext } from '../core/loreStore.js';
 import { parseLooseJson } from '../core/releaseText.js';
@@ -8,8 +8,9 @@ import {
 } from '../core/shortForm.js';
 import CueToolbar, { insertAtCaret } from './CueToolbar.jsx';
 import MotionPromptCard from './MotionPromptCard.jsx';
-import VideoRenderer from './VideoRenderer.jsx';
 import { BTN, BTN_AMBER, CopyButton, GRID_60_40, INPUT, Panel, Pill, STICKY_COL, segmentCls } from './ui.jsx';
+
+const VideoRenderer = lazy(() => import('./VideoRenderer.jsx'));
 
 // Episode Studio > TikTok & IG Studio, 60% / 40%.
 //   Left   mode picker, mode inputs, generate row (AI / 0-quota template / Manual AI Bridge), 4-part Output Card
@@ -351,7 +352,9 @@ export default function ShortFormStudio({ draft, setDraft, episode, notify, hasK
           )}
         </Panel>
 
-        <VideoRenderer hook={out.hook} body={out.body} estSeconds={est.seconds} notify={notify} />
+        <Suspense fallback={<div role="status" className="rounded-xl border border-[#27272a] bg-[#121215] px-4 py-6 text-center text-sm text-zinc-400">Loading 9:16 Video Renderer...</div>}>
+          <VideoRenderer hook={out.hook} body={out.body} estSeconds={est.seconds} notify={notify} />
+        </Suspense>
         <MotionPromptCard body={out.body} hasKey={hasKey} notify={notify} />
       </div>
 

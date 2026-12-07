@@ -35,7 +35,7 @@ const AMBIENT_PREFS = { autoMute: true, volume: 0.4 };
  * An unclosed note is cut at the end of its line, never further.
  */
 export function stripEditingNotes(text) {
-  const start = /[(\[]\s*(?:catatan\s*editing|editing\s*note)\s*:/gi;
+  const start = /[([]\s*(?:catatan\s*editing|editing\s*note)\s*:/gi;
   let out = '';
   let last = 0;
   let m;
@@ -220,11 +220,13 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
   // Recording time: speaking time from WPM, plus the pauses written into the script.
   const timeline = useMemo(() => {
     let t = 0;
-    return studio.map(({ seconds, pause }) => {
+    const out = [];
+    for (const { seconds, pause } of studio) {
       const startSec = t;
       t += seconds + pause;
-      return { startSec, endSec: t };
-    });
+      out.push({ startSec, endSec: t });
+    }
+    return out;
   }, [studio]);
   const spokenWords = studio.reduce((n, x) => n + x.words, 0);
   const legacy = episode ? countSplitActs(episode.blocks) > 0 || blocks.filter((b) => b.kind === 'core').length > 5 : false;
