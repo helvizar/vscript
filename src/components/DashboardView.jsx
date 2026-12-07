@@ -31,7 +31,7 @@ export default function DashboardView({ tab, onTab, episodes, onEpisodeChange, o
           )}
           {tab === 'ideas' && <IdeaVaultTab ideas={vault.ideas} episodes={episodes} onAdd={vault.onAdd} onDelete={vault.onDelete} onUpdate={vault.onUpdate} onTurn={vault.onTurn} />}
           {tab === 'swipe' && <SwipeFileTab items={swipe.items} onAdd={swipe.onAdd} onDelete={swipe.onDelete} notify={notify} />}
-          {tab === 'schedule' && <ScheduleTab episodes={episodes} sessions={schedule.sessions} plans={schedule.plans} onPlans={schedule.onPlans} prefs={schedule.prefs} onPrefs={schedule.onPrefs} onEpisodeFields={onEpisodeFields} onSessionUpdate={schedule.onSessionUpdate} notify={notify} />}
+          {tab === 'schedule' && <ScheduleTab episodes={episodes} sessions={schedule.sessions} plans={schedule.plans} onPlans={schedule.onPlans} prefs={schedule.prefs} onPrefs={schedule.onPrefs} onEpisodeFields={onEpisodeFields} onSessionUpdate={schedule.onSessionUpdate} onPickIdea={vault.onOpenPicker} notify={notify} />}
           {tab === 'series' && <SeriesTab refreshKey={refreshKey} episodes={episodes} onEpisodeChange={onEpisodeFields} notify={notify} />}
         </Suspense>
       </div>

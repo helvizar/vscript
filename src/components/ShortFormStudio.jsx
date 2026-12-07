@@ -83,7 +83,7 @@ function DurationMeter({ seconds, mode }) {
   );
 }
 
-export default function ShortFormStudio({ draft, setDraft, episode, notify, hasKey, onSendToRecording }) {
+export default function ShortFormStudio({ draft, setDraft, episode, notify, hasKey, onSendToRecording, extraSections = null }) {
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState('');
   const [bridgeOpen, setBridgeOpen] = useState(false);
@@ -348,6 +348,7 @@ export default function ShortFormStudio({ draft, setDraft, episode, notify, hasK
             </ul>
           )}
         </Panel>
+        {typeof extraSections === 'function' ? extraSections({ out, est }) : extraSections}
       </div>
 
       <aside className={STICKY_COL} aria-label="9:16 preview and actions">

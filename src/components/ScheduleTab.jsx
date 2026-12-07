@@ -325,7 +325,7 @@ function QueueRow({ row, allItems, today, onSchedule }) {
   );
 }
 
-export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs, onPrefs, onEpisodeFields, onSessionUpdate, notify }) {
+export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs, onPrefs, onEpisodeFields, onSessionUpdate, onPickIdea, notify }) {
   const today = todayYmd();
   const [view, setView] = useState(() => ({ year: parseYmd(today).getFullYear(), month: parseYmd(today).getMonth() }));
   const [selected, setSelected] = useState(''); // YYYY-MM-DD of the open "Plan for" panel
@@ -453,7 +453,23 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
             </div>
           )}
         </div>
-        <Panel title="Content runway" hint="How far ahead the channel is stocked" className="border-amber-500/30">
+        <Panel
+          title="Content runway"
+          hint="How far ahead the channel is stocked"
+          className="border-amber-500/30"
+          action={
+            onPickIdea && (
+              <button
+                type="button"
+                onClick={onPickIdea}
+                title="Pick a saved idea from the Idea Vault to turn into a Draft episode"
+                className={`${BTN_SMALL} active:scale-[0.97] transition-all duration-150 !border-amber-500/40 !text-amber-300 hover:!bg-amber-500/10`}
+              >
+                + From Idea
+              </button>
+            )
+          }
+        >
           <p className="text-[15px] font-semibold text-amber-300" aria-live="polite">{runway.text}</p>
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
             <Stat label="Ready to Record" value={runway.ready} />

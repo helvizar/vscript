@@ -33,6 +33,8 @@ const IntegrationsModal = lazy(() => import('./components/IntegrationsModal.jsx'
 const LiveStudioTab = lazy(() => import('./components/LiveStudioTab.jsx'));
 const LoreManagerModal = lazy(() => import('./components/LoreManagerModal.jsx'));
 const PackagingTab = lazy(() => import('./components/PackagingTab.jsx'));
+const QuickIdeaPickerModal = lazy(() => import('./components/QuickIdeaPickerModal.jsx'));
+const QuickTeaserModal = lazy(() => import('./components/QuickTeaserModal.jsx'));
 const ScriptStudioView = lazy(() => import('./components/ScriptStudioView.jsx'));
 const SopImportModal = lazy(() => import('./components/SopImportModal.jsx'));
 const TeleprompterModal = lazy(() => import('./components/TeleprompterModal.jsx')); // the Recording Studio
@@ -107,6 +109,8 @@ export default function App() {
   const [sopOpen, setSopOpen] = useState(false);
   const [coachOpen, setCoachOpen] = useState(false); // Episode Coach & Pre-Publish Health modal
   const [loreOpen, setLoreOpen] = useState(false); // Quick Lore & Visual Canon modal
+  const [ideaPickerOpen, setIdeaPickerOpen] = useState(false); // Quick Idea Vault Picker modal
+  const [teaserOpen, setTeaserOpen] = useState(false); // Quick Short-Form Teaser modal
   const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | null
   const [busyText, setBusyText] = useState('');
   const [, setOpenIds] = useState(() => new Set());
@@ -867,6 +871,8 @@ export default function App() {
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openCoach = useCallback(() => setCoachOpen(true), []);
   const openLore = useCallback(() => setLoreOpen(true), []);
+  const openIdeaPicker = useCallback(() => setIdeaPickerOpen(true), []);
+  const openTeaser = useCallback(() => setTeaserOpen(true), []);
 
   const handleCoachAction = (action) => {
     if (!action?.type) return;
@@ -915,6 +921,8 @@ export default function App() {
           newEpisode();
           setMode('studio');
         },
+        openIdeaPicker,
+        openTeaser,
         openCoach,
         openLore,
         openRecording: () => {
@@ -990,7 +998,7 @@ export default function App() {
             refreshKey={integrationsOpen}
             onOpenSettings={openSettings}
             lore={{ candidates, onSave: saveCandidate, onDismiss: dismissCandidate, onDismissAll: () => setCandidates([]) }}
-            vault={{ ideas: ideaVault, onAdd: addManualIdea, onDelete: deleteIdea, onUpdate: updateIdea, onTurn: turnIdeaIntoEpisode }}
+            vault={{ ideas: ideaVault, onAdd: addManualIdea, onDelete: deleteIdea, onUpdate: updateIdea, onTurn: turnIdeaIntoEpisode, onOpenPicker: openIdeaPicker }}
             swipe={{ items: swipeFile, onAdd: addSwipeEntry, onDelete: deleteSwipe, has: (v) => hasVideoSwipe(swipeFile, v), onSaveVideo: saveVideoToSwipe }}
             schedule={{ sessions: liveSessions, plans: calendarPlans, onPlans: setCalendarPlans, prefs: schedulePrefs, onPrefs: setSchedulePrefs, onSessionUpdate: updateLiveSession }}
           />
@@ -1020,6 +1028,8 @@ export default function App() {
               onStep={setPipelineStep}
               onPublish={setPublished}
               onNew={newEpisode}
+              onFromIdea={openIdeaPicker}
+              onQuickTeaser={openTeaser}
               onCoach={openCoach}
               onImport={() => setSopOpen(true)}
               onDelete={removeEpisode}
@@ -1157,6 +1167,33 @@ export default function App() {
       {loreOpen && (
         <Suspense fallback={null}>
           <LoreManagerModal open onClose={() => setLoreOpen(false)} notify={notify} />
+        </Suspense>
+      )}
+      {ideaPickerOpen && (
+        <Suspense fallback={null}>
+          <QuickIdeaPickerModal
+            open
+            onClose={() => setIdeaPickerOpen(false)}
+            ideas={ideaVault}
+            episodes={episodes}
+            onDelete={deleteIdea}
+            onUpdate={updateIdea}
+            onTurn={turnIdeaIntoEpisode}
+          />
+        </Suspense>
+      )}
+      {teaserOpen && (
+        <Suspense fallback={null}>
+          <QuickTeaserModal
+            open
+            onClose={() => setTeaserOpen(false)}
+            draft={shortDraft}
+            setDraft={setShortDraft}
+            episode={episode}
+            notify={notify}
+            hasKey={keyCount > 0}
+            onSendToRecording={setShortRecording}
+          />
         </Suspense>
       )}
       {sopOpen && (
