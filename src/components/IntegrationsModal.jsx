@@ -121,10 +121,19 @@ function SecretInput({ id, label, value, onChange, shown, onToggle, placeholder,
   return (
     <div className="flex items-center gap-2">
       {preview ? (
-        <div id={id} role="img" aria-label={`${label}: hidden`} className={`${INPUT} flex items-center font-mono tracking-wide text-zinc-300`}>{maskSecret(value)}</div>
+        <input
+          id={id}
+          name={id}
+          type="text"
+          readOnly
+          value={maskSecret(value)}
+          aria-label={`${label}: hidden`}
+          className={`${INPUT} font-mono tracking-wide text-zinc-300`}
+        />
       ) : (
         <input
           id={id}
+          name={id}
           ref={inputRef}
           type={shown ? 'text' : 'password'}
           value={value}
@@ -223,14 +232,14 @@ function BackupSection({ onImported }) {
         <button type="button" onClick={() => fileInput.current?.click()} className={BUTTON_GHOST}>
           Import Backup (.json)
         </button>
-        <label className="flex items-center gap-2 text-[13px] text-zinc-500">
+        <label htmlFor="backup-import-mode" className="flex items-center gap-2 text-[13px] text-zinc-400">
           <span>Import mode</span>
-          <select value={mode} onChange={(e) => setMode(e.target.value)} className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5 text-sm text-zinc-200">
+          <select id="backup-import-mode" name="backup-import-mode" value={mode} onChange={(e) => setMode(e.target.value)} className="rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1.5 text-sm text-zinc-200">
             <option value="merge">Merge with current data</option>
             <option value="replace">Replace current data</option>
           </select>
         </label>
-        <input ref={fileInput} type="file" accept="application/json,.json" onChange={handleFile} className="hidden" aria-label="Backup file" />
+        <input id="backup-file-input" name="backup-file-input" ref={fileInput} type="file" accept="application/json,.json" onChange={handleFile} className="hidden" aria-label="Backup file" />
       </div>
 
       {pending && (
@@ -507,12 +516,13 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                     type="button"
                     onClick={handleDetectClick}
                     disabled={checking}
-                    className="w-full rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="vs-spring w-full rounded-lg bg-[#F5A6BA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {checking ? 'Detecting models...' : 'Detect and select latest model (Hydrogen / Flash)'}
                   </button>
                   <select
                     id="gemini-model"
+                    name="gemini-model"
                     value={selected}
                     onChange={(e) => setSelected(e.target.value)}
                     disabled={!models.length}
@@ -535,6 +545,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                 >
                   <input
                     id="gemini-custom-model"
+                    name="gemini-custom-model"
                     type="text"
                     value={customModel}
                     onChange={(e) => setCustomModel(e.target.value)}

@@ -58,7 +58,7 @@ export default function SopImportModal({ open, onClose, episode, onApply }) {
         </header>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={9} placeholder="Paste the full SOP output here, including its section headings." aria-label="SOP output" className={`${INPUT} resize-y font-mono text-[13px] leading-relaxed`} />
+          <textarea id="sop-import-text" name="sop-import-text" value={text} onChange={(e) => setText(e.target.value)} rows={9} placeholder="Paste the full SOP output here, including its section headings." aria-label="SOP output" className={`${INPUT} resize-y font-mono text-[13px] leading-relaxed`} />
 
           {parsed && (
             <>
@@ -84,8 +84,8 @@ export default function SopImportModal({ open, onClose, episode, onApply }) {
               )}
 
               {p.blocks.length > 0 && episode.blocks.length > 0 && (
-                <label className="flex items-start gap-2 text-sm text-zinc-300">
-                  <input type="checkbox" checked={replaceBlocks} onChange={(e) => setReplaceBlocks(e.target.checked)} className="mt-0.5 accent-amber-500" />
+                <label htmlFor="sop-replace-blocks" className="flex items-start gap-2 text-sm text-zinc-300">
+                  <input id="sop-replace-blocks" name="sop-replace-blocks" type="checkbox" checked={replaceBlocks} onChange={(e) => setReplaceBlocks(e.target.checked)} className="mt-0.5 accent-[#F5A6BA]" />
                   <span>Replace the current {episode.blocks.length} script blocks with the imported ones</span>
                 </label>
               )}

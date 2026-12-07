@@ -34,8 +34,8 @@ function TimerHud({ segments, timer, setTimer, running, setRunning, auto, setAut
       title="Live countdown"
       hint={v.seg ? `Segment ${timer.idx + 1} of ${segments.length}` : 'Add a segment to start the timer.'}
       action={
-        <label className="flex cursor-pointer items-center gap-2 text-[13px] text-zinc-400">
-          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="accent-amber-500" />
+        <label htmlFor="live-rundown-autoadvance" className="flex cursor-pointer items-center gap-2 text-[13px] text-zinc-400">
+          <input id="live-rundown-autoadvance" name="live-rundown-autoadvance" type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="accent-[#F5A6BA]" />
           Auto-advance
         </label>
       }

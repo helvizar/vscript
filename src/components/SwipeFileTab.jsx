@@ -76,11 +76,11 @@ export default function SwipeFileTab({ items, onAdd, onDelete, notify }) {
           hint="Your personal vault of high-performing video titles, 30s opening hooks, and thumbnail text formulas ready to reuse"
           action={
             <span className="flex flex-wrap items-center gap-2">
-              <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Filter by category" className={selectCls}>
+              <select id="sw-filter-cat" name="sw-filter-cat" value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Filter by category" className={selectCls}>
                 <option value="all">All categories</option>
                 {SWIPE_CATEGORIES.map((c) => <option key={c} value={c}>{c} ({byCat[c].length})</option>)}
               </select>
-              <select value={tropeFilter} onChange={(e) => setTropeFilter(e.target.value)} aria-label="Filter by trope" className={selectCls}>
+              <select id="sw-filter-trope" name="sw-filter-trope" value={tropeFilter} onChange={(e) => setTropeFilter(e.target.value)} aria-label="Filter by trope" className={selectCls}>
                 <option value="all">All tropes</option>
                 {SWIPE_TROPES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
@@ -116,40 +116,40 @@ export default function SwipeFileTab({ items, onAdd, onDelete, notify }) {
           <form onSubmit={submit} className="space-y-3">
             <div role="group" aria-label="Category" className="inline-flex w-full overflow-hidden rounded-lg border border-[#27272a]">
               {SWIPE_CATEGORIES.map((c) => (
-                <button key={c} type="button" aria-pressed={form.category === c} onClick={() => setForm((f) => ({ ...f, category: c }))} className={`flex-1 px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60 ${form.category === c ? 'bg-amber-500 text-zinc-950' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'}`}>
+                <button key={c} type="button" aria-pressed={form.category === c} onClick={() => setForm((f) => ({ ...f, category: c }))} className={`flex-1 px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F5A6BA]/60 ${form.category === c ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F5A6BA]' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'}`}>
                   {c}
                 </button>
               ))}
             </div>
             <div>
               <label htmlFor="sw-trope" className="text-sm font-medium text-zinc-200">Trope</label>
-              <select id="sw-trope" value={form.trope} onChange={set('trope')} className={`${INPUT} mt-1`}>{SWIPE_TROPES.map((t) => <option key={t}>{t}</option>)}</select>
+              <select id="sw-trope" name="sw-trope" value={form.trope} onChange={set('trope')} className={`${INPUT} mt-1`}>{SWIPE_TROPES.map((t) => <option key={t}>{t}</option>)}</select>
             </div>
             {form.category === 'Title Formula' && (
               <div>
                 <label htmlFor="sw-title" className="text-sm font-medium text-zinc-200">Winning YouTube title</label>
-                <input id="sw-title" value={form.title} onChange={set('title')} maxLength={200} className={`${INPUT} mt-1`} />
+                <input id="sw-title" name="sw-title" value={form.title} onChange={set('title')} maxLength={200} className={`${INPUT} mt-1`} />
               </div>
             )}
             {form.category === '30s Hook' && (
               <div>
                 <label htmlFor="sw-hook" className="text-sm font-medium text-zinc-200">30-second open-loop hook</label>
-                <textarea id="sw-hook" value={form.hook} onChange={set('hook')} rows={4} maxLength={900} placeholder="Kalimat pembuka yang bikin penasaran..." className={`${INPUT} mt-1 resize-y`} />
+                <textarea id="sw-hook" name="sw-hook" value={form.hook} onChange={set('hook')} rows={4} maxLength={900} placeholder="Kalimat pembuka yang bikin penasaran..." className={`${INPUT} mt-1 resize-y`} />
               </div>
             )}
             {form.category === 'Thumbnail Text' && (
               <fieldset>
                 <legend className="text-sm font-medium text-zinc-200">3-layer thumbnail formula</legend>
                 <div className="mt-1 grid gap-2">
-                  <input aria-label="Top tag" value={form.topTag} onChange={set('topTag')} placeholder="Top tag, e.g. Romance Comedy / POV" maxLength={80} className={INPUT} />
-                  <input aria-label="Main hook" value={form.mainHook} onChange={set('mainHook')} placeholder="Main hook, 6 words or fewer" maxLength={80} className={INPUT} />
-                  <input aria-label="Bottom tag" value={form.bottomTag} onChange={set('bottomTag')} placeholder="Bottom tag, e.g. [Slice of Life]" maxLength={80} className={INPUT} />
+                  <input id="sw-top-tag" name="sw-top-tag" aria-label="Top tag" value={form.topTag} onChange={set('topTag')} placeholder="Top tag, e.g. Romance Comedy / POV" maxLength={80} className={INPUT} />
+                  <input id="sw-main-hook" name="sw-main-hook" aria-label="Main hook" value={form.mainHook} onChange={set('mainHook')} placeholder="Main hook, 6 words or fewer" maxLength={80} className={INPUT} />
+                  <input id="sw-bottom-tag" name="sw-bottom-tag" aria-label="Bottom tag" value={form.bottomTag} onChange={set('bottomTag')} placeholder="Bottom tag, e.g. [Slice of Life]" maxLength={80} className={INPUT} />
                 </div>
               </fieldset>
             )}
             <div>
               <label htmlFor="sw-note" className="text-sm font-medium text-zinc-200">Note <span className="font-normal text-zinc-500">(optional)</span></label>
-              <input id="sw-note" value={form.note} onChange={set('note')} maxLength={200} className={`${INPUT} mt-1`} />
+              <input id="sw-note" name="sw-note" value={form.note} onChange={set('note')} maxLength={200} className={`${INPUT} mt-1`} />
             </div>
             <button type="submit" disabled={!canAdd} className={`${BTN_AMBER} w-full`}>+ Add to Hook Bank</button>
           </form>

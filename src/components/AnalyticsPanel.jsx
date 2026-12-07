@@ -53,7 +53,7 @@ function VideoTable({ videos, swipe }) {
       title="Channel videos"
       hint={`${videos.length} synced from @diovesper`}
       action={
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort videos" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-amber-500/60 focus:outline-none">
+        <select id="analytics-video-sort" name="analytics-video-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort videos" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-[#F5A6BA]/50 focus:outline-none">
           {Object.entries(SORTS).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
         </select>
       }

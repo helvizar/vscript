@@ -330,10 +330,12 @@ function EpisodeSeriesSection({ episodes, presets, onEpisodeChange }) {
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-100">{ep.title || 'Untitled episode'}</span>
                     {isLinked && <Badge tone={earlier ? 'ok' : 'idle'}>{earlier ? `${earlier} earlier ${earlier === 1 ? 'episode' : 'episodes'} feed this one` : 'First in series'}</Badge>}
                     <select
+                      id={`series-link-${ep.id}`}
+                      name={`series-link-${ep.id}`}
                       value={isLinked ? ep.continuityPresetId : ''}
                       onChange={(e) => onEpisodeChange?.(ep.id, { continuityPresetId: e.target.value })}
                       aria-label={`Series for ${ep.title || 'untitled episode'}`}
-                      className="min-h-[2.25rem] max-w-[14rem] rounded-lg border border-[#27272a] bg-[#121215] px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none"
+                      className="min-h-[2.25rem] max-w-[14rem] rounded-lg border border-[#27272a] bg-[#121215] px-2 py-1.5 text-sm text-zinc-100 focus:border-[#F5A6BA]/50 focus:outline-none"
                     >
                       <option value="">No series</option>
                       {presets.map((p) => (

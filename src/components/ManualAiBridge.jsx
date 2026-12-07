@@ -19,7 +19,7 @@ const STEPS = [
     body: (
       <>
         Paste your Indonesian script in <b className="text-zinc-200">Full Script Input</b> above, then click <b className="text-zinc-200">Copy AI Prompt</b>. It copies the numbered{' '}
-        <code className="rounded bg-zinc-800 px-1 text-[13px]">[L001]</code> script, the active Dio Vesper lore rules and the strict JSON schema.
+        <code className="rounded bg-zinc-800 px-1 text-[13px]">[L001]</code> script, the active Dio lore rules and the strict JSON schema.
       </>
     ),
   },
@@ -36,16 +36,16 @@ const STEPS = [
     body: (
       <>
         Paste the JSON below and click <b className="text-zinc-200">Apply JSON to Editor</b>. All 5 Acts, the Production Sheet and Lore suggestions fill in using{' '}
-        <b className="text-emerald-300">0 API quota</b>.
+        <b className="text-[#34D399]">0 API quota</b>.
       </>
     ),
   },
 ];
 
 const BTN =
-  'vs-touch rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-1.5 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-50';
 const BTN_PRIMARY =
-  'vs-touch rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring rounded-lg bg-[#F5A6BA] px-4 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:bg-[#E88EA6] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function ManualAiBridge({ scriptText = '', seriesContext = '', onApply, onClose }) {
   const [jsonText, setJsonText] = useState('');
@@ -129,16 +129,17 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
         {copyFailed && prompt && (
           <div>
             <p className="mb-1 text-[13px] text-amber-300">Your browser blocked copying. Select all the text below and copy it by hand.</p>
-            <textarea readOnly value={prompt.text} onFocus={(e) => e.target.select()} rows={6} className="w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 font-mono text-[13px] text-zinc-300" aria-label="AI prompt" />
+            <textarea id={`${jsonId}-prompt`} name="manual-ai-prompt" readOnly value={prompt.text} onFocus={(e) => e.target.select()} rows={6} className="w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 font-mono text-[13px] text-zinc-300" aria-label="AI prompt" />
           </div>
         )}
 
         <div>
-          <label htmlFor={jsonId} className="mb-1.5 block text-[13px] font-medium text-zinc-400">
+          <label htmlFor={jsonId} className="mb-1.5 block text-[13px] font-medium text-zinc-300">
             JSON returned by the AI
           </label>
           <textarea
             id={jsonId}
+            name="manual-ai-json"
             value={jsonText}
             onChange={(e) => {
               setJsonText(e.target.value);
@@ -147,7 +148,7 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
             spellCheck={false}
             rows={8}
             placeholder={'{ "lineCount": 120, "phases": [ ... ] }'}
-            className="max-h-96 w-full resize-y rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 font-mono text-[13px] leading-5 text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40"
+            className="vs-smooth max-h-96 w-full resize-y rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 font-mono text-[13px] leading-5 text-[#FAFAFA] placeholder:text-zinc-500 focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35"
           />
         </div>
 

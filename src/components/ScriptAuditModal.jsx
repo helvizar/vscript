@@ -33,15 +33,15 @@ export default function ScriptAuditModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="audit-modal-title"
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl"
+        className="vs-modal-in flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#27272a] bg-[#121215] shadow-2xl"
       >
         <div className="flex flex-wrap items-center gap-3 border-b border-[#27272a] px-5 py-4">
           <div className="min-w-0">
             <h2 id="audit-modal-title" className="text-lg font-semibold text-zinc-100">
               Full Script Audit &amp; Canon Inspector
             </h2>
-            <p className="truncate text-[13px] text-zinc-500">
-              Line-by-line style, pronoun, and Dio Vesper canon checks (0 API quota)
+            <p className="truncate text-[13px] text-zinc-400">
+              Line-by-line style, pronoun, and Dio canon checks (0 API quota)
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">

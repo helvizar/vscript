@@ -18,9 +18,9 @@ export function LorePronounSection({ pronounRegister, onPronounChange }) {
   const active = rules.filter((r) => r.enabled !== false);
   return (
     <PanelSection title="Active Lore & Pronoun Rules">
-      <label className="block text-[13px] text-zinc-500">
+      <label htmlFor="ctx-pronoun-register" className="block text-[13px] text-zinc-400">
         Pronouns
-        <select value={pronounRegister} onChange={(e) => onPronounChange(e.target.value)} className="mt-1 w-full rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none">
+        <select id="ctx-pronoun-register" name="ctx-pronoun-register" value={pronounRegister} onChange={(e) => onPronounChange(e.target.value)} className="mt-1 w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1.5 text-sm text-[#FAFAFA] focus:border-[#F5A6BA]/50 focus:outline-none">
           {PRONOUN_REGISTERS.map((p) => <option key={p} value={p}>{p}</option>)}
           {!PRONOUN_REGISTERS.includes(pronounRegister) && <option value={pronounRegister}>{pronounRegister}</option>}
         </select>

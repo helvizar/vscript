@@ -86,10 +86,11 @@ function Checklist({ episode }) {
 }
 
 function Slider({ label, value, min, max, step, unit, onChange, disabled }) {
+  const sliderId = `thumb-slider-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   return (
-    <label className="block text-sm text-zinc-300">
+    <label htmlFor={sliderId} className="block text-sm text-zinc-300">
       <span className="flex items-center justify-between"><span>{label}</span><span className="tabular-nums text-zinc-500">{value}{unit}</span></span>
-      <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 w-full accent-amber-500 disabled:opacity-40" />
+      <input id={sliderId} name={sliderId} type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 w-full accent-[#F5A6BA] disabled:opacity-40" />
     </label>
   );
 }

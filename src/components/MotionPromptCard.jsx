@@ -60,8 +60,8 @@ export default function MotionPromptCard({ body, hasKey, notify }) {
             {MOTION_TOOLS.map((t) => <button key={t.id} type="button" aria-pressed={tool === t.id} onClick={() => changeTool(t.id)} className={segmentCls(tool === t.id)}>{t.label}</button>)}
           </div>
         </div>
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
-          <input type="checkbox" checked={useScene} onChange={(e) => { setUseScene(e.target.checked); setResult(null); }} className="accent-amber-500" />
+        <label htmlFor="motion-use-scene" className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+          <input id="motion-use-scene" name="motion-use-scene" type="checkbox" checked={useScene} onChange={(e) => { setUseScene(e.target.checked); setResult(null); }} className="accent-[#F5A6BA]" />
           Use the short-form script as a scene hint <span className="text-[13px] text-zinc-500">(stripped of cues)</span>
         </label>
         <p className="text-[13px] text-zinc-500">{moodOf(mood).feel}. Canon locked: single tiny black dot stud, minimalist silver rings, thin silver chain, no dangling or hoop earrings, no singing.</p>
@@ -76,11 +76,11 @@ export default function MotionPromptCard({ body, hasKey, notify }) {
               <span className="text-[13px] text-zinc-500">{toolOf(tool).label}</span>
               <span className="ml-auto"><CopyButton value={result.positive} label="Copy prompt" notify={notify} /></span>
             </div>
-            <textarea value={result.positive} onChange={(e) => setResult({ ...result, positive: e.target.value })} rows={6} aria-label="Motion prompt" className={`${INPUT} resize-y text-[14px] leading-6`} />
+            <textarea id="motion-positive-prompt" name="motion-positive-prompt" value={result.positive} onChange={(e) => setResult({ ...result, positive: e.target.value })} rows={6} aria-label="Motion prompt" className={`${INPUT} resize-y text-[14px] leading-6`} />
             {result.negative && (
               <>
                 <div className="flex items-center gap-2"><span className="text-sm font-medium text-zinc-200">Negative prompt</span><span className="ml-auto"><CopyButton value={result.negative} label="Copy negative" notify={notify} /></span></div>
-                <textarea value={result.negative} onChange={(e) => setResult({ ...result, negative: e.target.value })} rows={2} aria-label="Negative prompt" className={`${INPUT} resize-y text-[14px]`} />
+                <textarea id="motion-negative-prompt" name="motion-negative-prompt" value={result.negative} onChange={(e) => setResult({ ...result, negative: e.target.value })} rows={2} aria-label="Negative prompt" className={`${INPUT} resize-y text-[14px]`} />
               </>
             )}
             <p className="text-[13px] text-zinc-500">{result.note}</p>

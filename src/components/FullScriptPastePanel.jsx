@@ -1,12 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { rawSpokenWords } from '../core/scriptStructurer.js';
 
-// Full Script Input: top of the workspace. Starts collapsed.
-// Rendered only inside the 5-Act Script & Pacing tab, so the Ctrl+V listener below exists only while that tab is open.
-// Ctrl+V anywhere (focus not in an input, textarea or contenteditable) stores the pasted text here,
-// updates the badges and starts a background lore scan without opening the panel.
+// Full Script Input: top of 5-Act Script & Pacing. Starts collapsed as a slim single-row bar
+// so Act 1 stays high above the fold at 1024x904 and 1440px.
+// Global Ctrl+V anywhere outside form fields stores the pasted script and updates counts immediately.
 
-const WPM = 130; // estimated spoken pace for the runtime badge
+const WPM = 130;
 
 export const formatRuntime = (words) => {
   const total = Math.round((words / WPM) * 60);
@@ -14,30 +13,32 @@ export const formatRuntime = (words) => {
 };
 
 const SEVERITY_STYLE = {
-  error: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
+  error: 'border-[#FB7185]/40 bg-[#E11D48]/15 text-rose-200',
   warn: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
   info: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
 };
 const TYPE_LABEL = { canon: 'Canon', banned: 'Kata dilarang', stiff: 'Kaku' };
 
 const Chevron = ({ open }) => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}>
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`shrink-0 text-zinc-400 vs-smooth ${open ? 'rotate-180' : ''}`}>
     <path d="M6 9l6 6 6-6" />
   </svg>
 );
 
 function Badge({ children, tone = 'neutral', title }) {
   const tones = {
-    neutral: 'border-[#27272a] bg-[#09090b] text-zinc-300',
+    neutral: 'border-white/[0.08] bg-[#18181D] text-zinc-200',
     amber: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-    busy: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+    busy: 'border-sky-500/35 bg-sky-500/10 text-sky-300',
   };
   return (
-    <span title={title} className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[13px] font-medium tabular-nums ${tones[tone]}`}>
+    <span title={title} className={`inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-medium tabular-nums ${tones[tone]}`}>
       {children}
     </span>
   );
 }
+
+const QUOTA_BADGE = 'rounded border border-white/[0.12] bg-[#24242C] px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-zinc-200';
 
 function Report({ report, onClose }) {
   const [showAll, setShowAll] = useState(false);
@@ -47,44 +48,44 @@ function Report({ report, onClose }) {
   issues.forEach((i) => counts[i.severity]++);
 
   return (
-    <div className="mt-4 rounded-lg border border-[#27272a] bg-[#09090b] p-4" aria-label="Structure report">
+    <div className="mt-3 rounded-lg border border-white/[0.06] bg-[#09090B] p-3.5" aria-label="Structure report">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-zinc-100">Hasil AI Auto Structure</h3>
-        <span className="text-[13px] text-zinc-500">
+        <h3 className="text-sm font-semibold text-[#FAFAFA]">Hasil AI Auto Structure</h3>
+        <span className="text-[13px] tabular-nums text-zinc-400">
           {report.lineCount} baris · {report.words} kata · {report.locked ? 'FASE = Act terkunci · ' : ''}{report.manual ? 'Manual AI Bridge (0 kuota)' : report.offline ? 'split lokal (tanpa AI)' : report.polish ? 'Gemini + AI Script Doctor' : 'Gemini'}
         </span>
-        <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+        <button type="button" onClick={onClose} className="vs-spring ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
           Tutup
         </button>
       </div>
 
       {report.warnings?.map((w) => (
-        <p key={w} role="alert" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-300">
+        <p key={w} role="alert" className="mt-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-300">
           {w}
         </p>
       ))}
-      {report.error && <p className="mt-3 text-[13px] text-amber-300">Gemini gagal: {report.error}</p>}
+      {report.error && <p className="mt-2.5 text-[13px] text-amber-300">Gemini gagal: {report.error}</p>}
 
-      <div className="mt-3 flex flex-wrap gap-2 text-[13px]">
+      <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px]">
         {report.phaseCounts.map((p) => (
-          <span key={p.key} className="rounded-md border border-[#27272a] px-2 py-1 text-zinc-400">
-            {p.title}: <span className="tabular-nums text-zinc-200">{p.lines}</span>
+          <span key={p.key} className="rounded-md border border-white/[0.08] bg-[#18181D] px-2 py-0.5 text-zinc-300">
+            {p.title}: <span className="tabular-nums text-[#FAFAFA]">{p.lines}</span>
           </span>
         ))}
       </div>
 
       {issues.length === 0 ? (
-        <p className="mt-3 text-sm text-emerald-300">Lolos cek gaya dan canon. Tidak ada temuan.</p>
+        <p className="mt-2.5 text-sm text-[#34D399]">Lolos cek gaya dan canon. Tidak ada temuan.</p>
       ) : (
         <>
-          <p className="mt-3 text-[13px] text-zinc-400">
+          <p className="mt-2.5 text-[13px] tabular-nums text-zinc-400">
             {counts.error} canon error · {counts.warn} kata dilarang · {counts.info} catatan gaya
           </p>
           <ul className="mt-2 space-y-1.5">
             {shown.map((i) => (
               <li key={i.id} className={`flex flex-wrap items-baseline gap-x-2 rounded-md border px-3 py-1.5 text-[13px] ${SEVERITY_STYLE[i.severity]}`}>
                 <span className="font-semibold">{TYPE_LABEL[i.type]}</span>
-                <span className="text-zinc-400">
+                <span className="tabular-nums text-zinc-400">
                   {i.phaseTitle} · baris {i.lineNumber}
                 </span>
                 <span className="basis-full sm:basis-auto">{i.message}</span>
@@ -92,7 +93,7 @@ function Report({ report, onClose }) {
             ))}
           </ul>
           {issues.length > 8 && (
-            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-[13px] font-medium text-amber-400 hover:text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-[13px] font-medium text-[#F5A6BA] hover:text-[#F9BDD0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
               {showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${issues.length})`}
             </button>
           )}
@@ -122,7 +123,6 @@ export default function FullScriptPastePanel({
   onToggleBridge,
   quotaHint = false,
 }) {
-  // Live progress from the Gemini pacer / retry / key rotation, shown while AI Auto Structure runs.
   const [status, setStatus] = useState('');
   const runAutoStructure = async () => {
     setStatus('');
@@ -133,7 +133,6 @@ export default function FullScriptPastePanel({
     }
   };
   const showQuotaHint = !bridgeOpen && (quotaHint || /quota|429|503|busy|cooling|server/i.test(report?.error || ''));
-  // Collapsed on load. App can own the state so it survives tab switches; otherwise it is local.
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = expandedProp ?? localExpanded;
   const setExpanded = (fn) => {
@@ -147,7 +146,6 @@ export default function FullScriptPastePanel({
   const words = useMemo(() => rawSpokenWords(text), [text]);
   const hasText = text.trim().length > 0;
 
-  // Global Ctrl+V. Ignored while focus is in a field or dialog, so normal pasting keeps working there.
   const pasteRef = useRef(onPasteText);
   useEffect(() => {
     pasteRef.current = onPasteText;
@@ -166,26 +164,27 @@ export default function FullScriptPastePanel({
   }, []);
 
   return (
-    <section aria-label="Full Script Input" className="min-w-0 rounded-xl border border-[#27272a] bg-[#121215]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3">
+    <section aria-label="Full Script Input" className="min-w-0 rounded-xl border border-white/[0.06] bg-[#111114]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-controls={bodyId}
-          className="vs-touch flex min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+          className="vs-touch vs-spring flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
         >
           <Chevron open={expanded} />
-          <span className="whitespace-nowrap text-[15px] font-semibold text-zinc-100">Full Script Input</span>
+          <span className="whitespace-nowrap text-sm font-semibold text-[#FAFAFA]">Full Script Input</span>
           <span className="sr-only">{expanded ? 'Collapse' : 'Expand'}</span>
         </button>
 
         <div className="flex flex-wrap items-center gap-1.5" aria-live="polite">
-          <Badge title="Kata yang diucapkan (tag [..] dan (..) tidak dihitung)">{words.toLocaleString()} kata</Badge>
-          <Badge title={`Estimasi durasi bicara pada ~${WPM} WPM`}>{formatRuntime(words)}</Badge>
+          <Badge title={`Kata diucapkan (tag [..] & (..) diabaikan) · estimasi pada ~${WPM} WPM`}>
+            {words.toLocaleString()} kata · {formatRuntime(words)}
+          </Badge>
           {scanning && <Badge tone="busy">Scan lore…</Badge>}
           {!scanning && loreCount > 0 && (
-            <button type="button" onClick={onReviewLore} className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            <button type="button" onClick={onReviewLore} className="vs-spring rounded-full active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
               <Badge tone="amber" title="Lore baru terdeteksi. Klik untuk lihat.">
                 {loreCount} lore baru
               </Badge>
@@ -193,55 +192,86 @@ export default function FullScriptPastePanel({
           )}
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onClear} disabled={!hasText || busy} className="vs-touch whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1.5 text-sm font-medium text-zinc-200 transition-all duration-150 active:scale-[0.97] hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
-            Clear
-          </button>
-          <button type="button" onClick={onQuickSplit} disabled={!hasText || busy} title="Quick Split (0 Quota): local split, locks FASE/ACT headers 1:1 with no AI call." className="vs-touch inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1.5 text-sm font-medium text-zinc-200 transition-all duration-150 active:scale-[0.97] hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {hasText && (
+            <button
+              type="button"
+              onClick={onClear}
+              disabled={busy}
+              className="vs-touch vs-spring whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1 text-xs font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onQuickSplit}
+            disabled={!hasText || busy}
+            title="Quick Split (0 Quota): local split, locks FASE/ACT headers 1:1 with no AI call."
+            className="vs-touch vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
+          >
             <span>Quick Split</span>
-            <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400">0 quota</span>
+            <span className={QUOTA_BADGE}>0 quota</span>
           </button>
-          <button type="button" onClick={onToggleBridge} aria-pressed={bridgeOpen} title="Manual AI Bridge (0 Quota): copy prompt to a free web chat and paste JSON back." className={`vs-touch inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-all duration-150 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${bridgeOpen ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'}`}>
+          <button
+            type="button"
+            onClick={onToggleBridge}
+            aria-pressed={bridgeOpen}
+            title="Manual AI Bridge (0 Quota): copy prompt to a free web chat and paste JSON back."
+            className={`vs-touch vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
+              bridgeOpen
+                ? 'border-[#34D399]/50 bg-[#34D399]/12 text-[#34D399]'
+                : 'border-white/[0.08] bg-[#18181D] text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA]'
+            }`}
+          >
             <span>AI Bridge</span>
-            <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${bridgeOpen ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>0 quota</span>
+            <span className={bridgeOpen ? 'rounded border border-[#34D399]/35 bg-[#34D399]/15 px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-[#34D399]' : QUOTA_BADGE}>
+              0 quota
+            </span>
           </button>
-          <button type="button" onClick={runAutoStructure} disabled={!hasText || busy} className="vs-touch whitespace-nowrap rounded-lg bg-amber-500 px-3.5 py-1.5 text-sm font-semibold text-zinc-950 transition-all duration-150 active:scale-[0.97] hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50">
+          <button
+            type="button"
+            onClick={runAutoStructure}
+            disabled={!hasText || busy}
+            className="vs-touch vs-spring whitespace-nowrap rounded-lg bg-[#F5A6BA] px-3 py-1 text-xs font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] hover:bg-[#F9BDD0] active:bg-[#E88EA6] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 sm:text-[13px]"
+          >
             {busy ? busyText || 'Menyusun…' : 'AI Auto Structure'}
           </button>
         </div>
       </div>
 
       {(busy || status) && (
-        <p role="status" aria-live="polite" className="border-t border-[#27272a] px-4 py-2 text-[13px] text-sky-300">
+        <p role="status" aria-live="polite" className="border-t border-white/[0.06] px-3.5 py-2 text-[13px] text-sky-300">
           {status || busyText || 'Menyusun…'}
         </p>
       )}
       {showQuotaHint && (
-        <p className="border-t border-[#27272a] px-4 py-2 text-[13px] text-amber-300">
+        <p className="border-t border-white/[0.06] px-3.5 py-2 text-[13px] text-amber-300">
           API quota or server is the problem right now.{' '}
-          <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+          <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
             Open Manual AI Bridge (0 Quota)
           </button>{' '}
           to do the same job in a free web chat.
         </p>
       )}
 
-      <div id={bodyId} hidden={!expanded} className="border-t border-[#27272a] p-4">
-        <label htmlFor={taId} className="mb-2 block text-[13px] font-medium text-zinc-400">
-          Script lengkap. Tempel dengan Ctrl+V, di mana saja di halaman ini.
+      <div id={bodyId} hidden={!expanded} className="border-t border-white/[0.06] p-3.5">
+        <label htmlFor={taId} className="mb-1.5 block text-[13px] font-medium text-zinc-300">
+          Script lengkap. Tempel dengan Ctrl+V di mana saja di halaman ini.
         </label>
         <textarea
           id={taId}
+          name="full-script-paste"
           value={text}
           onChange={(e) => onTextChange(e.target.value)}
           spellCheck={false}
           placeholder="Tempel seluruh script (12–14 menit, ~1.500–1.850 kata) di sini…"
-          className="vs-script-text max-h-80 min-h-[12rem] w-full resize-y overflow-y-auto rounded-lg border border-[#27272a] bg-[#09090b] px-4 py-3 text-[15px] leading-7 text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40"
+          className="vs-script-text vs-smooth max-h-80 min-h-[10.5rem] w-full resize-y overflow-y-auto rounded-lg border border-white/[0.06] bg-[#18181D] px-3.5 py-2.5 text-[15px] leading-7 text-[#FAFAFA] placeholder:text-zinc-500 hover:border-white/[0.12] focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35"
         />
       </div>
 
       {report && (
-        <div className="px-4 pb-4">
+        <div className="px-3.5 pb-3.5">
           <Report report={report} onClose={onCloseReport} />
         </div>
       )}

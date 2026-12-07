@@ -329,7 +329,7 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
                 {r.rules.map((rule, i) => (
                   <li key={i} className="flex gap-2">
                     <span className="mt-1.5 text-[13px] font-semibold tabular-nums text-amber-400">{i + 1}.</span>
-                    <textarea value={rule} onChange={(e) => setRule(i, e.target.value)} rows={2} aria-label={`Rule ${i + 1}`} className={`${INPUT} resize-y`} />
+                    <textarea id={`review-rule-${i + 1}`} name={`review-rule-${i + 1}`} value={rule} onChange={(e) => setRule(i, e.target.value)} rows={2} aria-label={`Rule ${i + 1}`} className={`${INPUT} resize-y`} />
                   </li>
                 ))}
               </ol>
@@ -342,7 +342,7 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
           <summary className="cursor-pointer text-sm font-medium text-zinc-300">Paste an AI answer from a free web chat (0 quota)</summary>
           <div className="mt-2.5 space-y-2">
             <p className="text-[13px] text-zinc-500">Copy Prompt (0 Quota), run it in Gemini or Claude web chat, paste the JSON answer here.</p>
-            <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder='{ "hookAudit": "...", "rules": ["...", "...", "..."] }' aria-label="Pasted review JSON" className={`${INPUT} resize-y font-mono text-[13px]`} />
+            <textarea id="review-paste-json" name="review-paste-json" value={paste} onChange={(e) => setPaste(e.target.value)} rows={4} placeholder='{ "hookAudit": "...", "rules": ["...", "...", "..."] }' aria-label="Pasted review JSON" className={`${INPUT} resize-y font-mono text-[13px]`} />
             <button type="button" onClick={applyPasted} disabled={!paste.trim()} className={BTN}>Apply review</button>
           </div>
         </details>

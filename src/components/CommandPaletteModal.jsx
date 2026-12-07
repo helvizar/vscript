@@ -93,6 +93,8 @@ export default function CommandPaletteModal({ open, onClose, commands }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-zinc-500" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
           <input
             ref={inputRef}
+            id="cmd-palette-search"
+            name="cmd-palette-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             role="combobox"
@@ -103,7 +105,7 @@ export default function CommandPaletteModal({ open, onClose, commands }) {
             placeholder="Type a command or tab name..."
             autoComplete="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
           <Kbd>Esc</Kbd>
         </div>
@@ -122,7 +124,7 @@ export default function CommandPaletteModal({ open, onClose, commands }) {
                   aria-selected={i === active}
                   onMouseMove={() => i !== active && setActive(i)}
                   onClick={() => run(c)}
-                  className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-amber-500/15 text-amber-100' : 'text-zinc-200'}`}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_2px_0_0_0_#F5A6BA]' : 'text-zinc-300'}`}
                 >
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
                   {c.hint && <span className="shrink-0 text-xs text-zinc-500">{c.hint}</span>}

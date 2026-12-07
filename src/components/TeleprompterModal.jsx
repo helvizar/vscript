@@ -615,13 +615,13 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
           Show / Hide SFX
         </button>
 
-        <label className="flex items-center gap-2 text-xs text-zinc-400">
+        <label htmlFor="tp-pace-slider" className="flex items-center gap-2 text-xs tabular-nums text-zinc-400">
           Pace {pace.toFixed(2)}x
-          <input type="range" min="0.5" max="1.5" step="0.05" value={pace} onChange={(e) => setPace(Number(e.target.value))} className="w-24 accent-amber-500" />
+          <input id="tp-pace-slider" name="tp-pace-slider" type="range" min="0.5" max="1.5" step="0.05" value={pace} onChange={(e) => setPace(Number(e.target.value))} className="w-24 accent-[#F5A6BA]" />
         </label>
-        <label className="flex items-center gap-2 text-xs text-zinc-400">
+        <label htmlFor="tp-font-slider" className="flex items-center gap-2 text-xs tabular-nums text-zinc-400">
           Text {fontSize}px
-          <input type="range" min="24" max="72" step="2" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-24 accent-amber-500" />
+          <input id="tp-font-slider" name="tp-font-slider" type="range" min="24" max="72" step="2" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-24 accent-[#F5A6BA]" />
         </label>
         <button type="button" onClick={() => setMirror((m) => !m)} aria-pressed={mirror} className={`${BUTTON} ${mirror ? 'border-emerald-500/50 text-emerald-400' : ''}`}>
           Mirror
@@ -642,8 +642,8 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Pre-flight</span>
             {PREFLIGHT.map((label, i) => (
-              <label key={label} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-[13px] transition-colors ${checks[i] ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] text-zinc-300 hover:border-zinc-600'}`}>
-                <input type="checkbox" checked={checks[i]} onChange={() => setChecks((c) => c.map((v, k) => (k === i ? !v : v)))} className="accent-emerald-500" />
+              <label key={label} htmlFor={`tp-preflight-${i}`} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-[13px] transition-colors ${checks[i] ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-[#27272a] text-zinc-300 hover:border-zinc-600'}`}>
+                <input id={`tp-preflight-${i}`} name={`tp-preflight-${i}`} type="checkbox" checked={checks[i]} onChange={() => setChecks((c) => c.map((v, k) => (k === i ? !v : v)))} className="accent-emerald-500" />
                 {label}
               </label>
             ))}
@@ -729,7 +729,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
               <li key={m.id} className="flex items-center gap-2 rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5">
                 <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-rose-300">{mmss(m.sec)}</span>
                 {marks.some((x) => x.take !== m.take) && <span className="shrink-0 rounded border border-zinc-700 px-1 text-[11px] text-zinc-500">T{m.take}</span>}
-                <input value={m.note} onChange={(e) => setNote(m.id, e.target.value)} placeholder="Note (optional)" aria-label={`Note for ${mmss(m.sec)}`} className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-zinc-200 placeholder:text-zinc-600 focus:border-amber-500/50 focus:outline-none" />
+                <input id={`tp-retake-note-${m.id}`} name={`tp-retake-note-${m.id}`} value={m.note} onChange={(e) => setNote(m.id, e.target.value)} placeholder="Note (optional)" aria-label={`Note for ${mmss(m.sec)}`} className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-zinc-200 placeholder:text-zinc-600 focus:border-[#F5A6BA]/50 focus:outline-none" />
                 <button type="button" onClick={() => setMarks((l) => l.filter((x) => x.id !== m.id))} aria-label={`Delete mark ${mmss(m.sec)}`} className="shrink-0 rounded px-1.5 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
                   ✕
                 </button>

@@ -1,10 +1,12 @@
 import { memo, useEffect, useRef } from 'react';
 import { APP_VERSION } from '../core/version.js';
+import BrandMark from './BrandMark.jsx';
 import FocusWidget from './FocusWidget.jsx';
 import { Dot } from './ui.jsx';
 
-// Top header bar: brand + version, Dashboard / Episode Studio / Live Studio switcher, Focus widget, shortcuts, status pills, settings.
-// Syncs --vs-header on documentElement via ResizeObserver so sticky sidebars never collide with the header at any viewport width.
+// Top header bar: VScript brand mark + version, Dashboard / Episode Studio / Live Studio switcher,
+// Focus widget, shortcuts, explicit AI & YT status badges (< xl) / full pills (>= xl), settings.
+// Syncs --vs-header on documentElement via ResizeObserver so sticky sidebars never collide with the header.
 
 const MODES = [
   ['dashboard', 'Dashboard'],
@@ -37,32 +39,48 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
   }, []);
 
   const pill =
-    'hidden xl:inline-flex items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121215] px-2.5 py-1 text-[13px] text-zinc-300 transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
+    'vs-spring hidden xl:inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-[13px] text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60';
+  const compactBadge =
+    'vs-spring inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.08] bg-[#18181D] px-1.5 py-1 text-[11px] font-semibold tracking-wide text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:hidden';
 
   return (
-    <header ref={headerRef} className="sticky top-0 z-30 border-b border-[#27272a] bg-[#09090b]/95 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-[1760px] flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-2 sm:px-4">
-        <div className="flex shrink-0 items-center gap-1.5">
-          <h1 className="text-base font-semibold tracking-tight text-amber-400 sm:text-lg">VScript</h1>
-          <span className="hidden rounded-md border border-[#27272a] bg-[#121215] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-zinc-500 sm:inline-block" title="Version">
+    <header ref={headerRef} className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#09090B]/95 backdrop-blur-md">
+      <div className="mx-auto flex w-full max-w-[1760px] flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-1.5 sm:px-4">
+        <div className="flex shrink-0 items-center gap-2">
+          <BrandMark size={26} />
+          <h1 className="text-base font-semibold tracking-tight text-[#FAFAFA] sm:text-[17px]">VScript</h1>
+          <span
+            className="hidden rounded-md border border-white/[0.08] bg-[#18181D] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-zinc-300 sm:inline-block"
+            title={`VScript v${APP_VERSION}`}
+          >
             v{APP_VERSION}
           </span>
         </div>
 
-        <div role="group" aria-label="Workspace mode" className="inline-flex shrink-0 overflow-hidden rounded-lg border border-[#27272a]">
-          {MODES.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={mode === id}
-              onClick={() => onMode(id)}
-              className={`whitespace-nowrap px-2.5 py-1 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300 xl:px-3.5 xl:py-1.5 xl:text-sm ${
-                mode === id ? 'bg-amber-500 text-zinc-950' : 'bg-[#121215] text-zinc-300 hover:bg-zinc-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div
+          role="group"
+          aria-label="Workspace mode"
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/[0.06] bg-[#111114] p-0.5"
+        >
+          {MODES.map(([id, label]) => {
+            const active = mode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onMode(id)}
+                className={`vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:px-3 xl:py-1.5 xl:text-sm ${
+                  active
+                    ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F5A6BA]'
+                    : 'text-zinc-400 hover:bg-[#18181D] hover:text-zinc-200'
+                }`}
+              >
+                {active && <span className="h-1.5 w-1.5 rounded-full bg-[#F5A6BA]" aria-hidden="true" />}
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
@@ -73,29 +91,39 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
             aria-label="Open command palette and keyboard shortcuts (Ctrl+K)"
             aria-keyshortcuts="Control+K Meta+K"
             title="Command palette and keyboard shortcuts (Ctrl+K)"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#27272a] bg-[#121215] px-2.5 py-1 text-[12px] font-medium text-zinc-200 transition-all duration-150 active:scale-[0.97] hover:border-amber-500/50 hover:text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 xl:px-3 xl:text-[13px]"
+            className="vs-spring inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-[12px] font-medium text-zinc-200 hover:border-[#F5A6BA]/50 hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:px-3 xl:text-[13px]"
           >
             <span className="hidden 2xl:inline">Shortcuts</span>
-            <span className="font-mono text-zinc-400">Ctrl+K</span>
+            <span className="font-mono text-zinc-300">Ctrl+K</span>
           </button>
 
-          {/* Compact status dots below xl so 1024px-1279px stays single-row without clipping */}
+          {/* Clear labeled AI & YT status badges below xl (replaces the old 2-dot pill that looked like a toggle switch) */}
           <button
             type="button"
             onClick={onSettings}
-            title={`Gemini: ${gemini.label} · YouTube: ${yt.label}. Click to open Settings`}
-            aria-label={`Gemini: ${gemini.label}. YouTube: ${yt.label}. Open settings`}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#27272a] bg-[#121215] px-2 py-1 text-xs text-zinc-300 transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 xl:hidden"
+            title={`Gemini AI: ${gemini.label} · Click to open Settings`}
+            aria-label={`Gemini AI status: ${gemini.label}. Click to open settings`}
+            className={compactBadge}
           >
             <Dot tone={gemini.tone} />
+            <span>AI</span>
+          </button>
+          <button
+            type="button"
+            onClick={onSettings}
+            title={`YouTube: ${yt.label} · Click to open Settings`}
+            aria-label={`YouTube status: ${yt.label}. Click to open settings`}
+            className={compactBadge}
+          >
             <Dot tone={yt.tone} />
+            <span>YT</span>
           </button>
 
-          <button type="button" onClick={onSettings} className={pill} aria-label={`Gemini model: ${gemini.label}. Open settings`}>
+          <button type="button" onClick={onSettings} title={`Gemini AI: ${gemini.label} · Click to open Settings`} className={pill} aria-label={`Gemini model: ${gemini.label}. Open settings`}>
             <Dot tone={gemini.tone} />
             <span className="max-w-[9.5rem] truncate">{gemini.label}</span>
           </button>
-          <button type="button" onClick={onSettings} className={pill} aria-label={`YouTube: ${yt.label}. Open settings`}>
+          <button type="button" onClick={onSettings} title={`YouTube: ${yt.label} · Click to open Settings`} className={pill} aria-label={`YouTube: ${yt.label}. Open settings`}>
             <Dot tone={yt.tone} />
             <span className="max-w-[8rem] truncate">{yt.label}</span>
           </button>
@@ -103,8 +131,8 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
             type="button"
             onClick={onSettings}
             aria-label="Settings"
-            title="Settings"
-            className="vs-touch inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#27272a] bg-[#121215] text-zinc-400 transition-all duration-150 active:scale-[0.97] hover:border-zinc-600 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+            title="Open Settings"
+            className="vs-touch vs-spring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#18181D] text-zinc-300 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
           >
             <GearIcon />
           </button>

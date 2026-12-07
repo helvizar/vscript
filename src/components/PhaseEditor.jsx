@@ -4,17 +4,30 @@ import { isInCut } from '../core/retentionEngine.js';
 import PhaseCard from './PhaseCard.jsx';
 
 const BTN =
-  'vs-touch inline-flex min-h-[2rem] items-center justify-center whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-200 transition-colors ' +
-  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring inline-flex min-h-[1.9rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-xs font-medium text-zinc-200 ' +
+  'hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/55 disabled:cursor-not-allowed disabled:opacity-45';
 
 /**
- * The 5-Act editor: exactly five collapsible cards, one per phase. No per-sentence cards.
- * Props: blocks, actions, polishingAct ({ act, text } | null), anyBusy, onPolish, onCopyPrompt, onMergeLegacy
+ * The 5-Act editor: five collapsible cards, one per phase, plus Focus Mode (Zen) toggle in the toolbar.
  */
-export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, onPolish, onCopyPrompt, onMergeLegacy, headers = {}, formal = false, onFocusField, expandKey = '' }) {
+export default function PhaseEditor({
+  blocks,
+  actions,
+  notify,
+  polishingAct,
+  anyBusy,
+  onPolish,
+  onCopyPrompt,
+  onMergeLegacy,
+  headers = {},
+  formal = false,
+  onFocusField,
+  expandKey = '',
+  zenMode = false,
+  onToggleZen,
+}) {
   const populated = () => new Set(PHASE_DEFINITIONS.map((_, i) => i + 1).filter((act) => blocks.some((b) => b.act === act && b.text.trim())));
   const [open, setOpen] = useState(() => (populated().size ? populated() : new Set([1])));
-  // Auto-expand every Act that has script text when an episode is loaded or (re)structured.
   const [seenKey, setSeenKey] = useState(expandKey);
   if (seenKey !== expandKey) {
     setSeenKey(expandKey);
@@ -51,16 +64,45 @@ export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, on
   const split = countSplitActs(blocks);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {split > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-200">
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-sm text-amber-200">
           {split} {split === 1 ? 'act is' : 'acts are'} still split into many small beat cards. Merge them into one card per phase. Your text and pauses are kept.
           <button type="button" onClick={onMergeLegacy} className={`${BTN} ml-auto`}>Merge into 5 phase cards</button>
         </div>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold uppercase tracking-wide text-zinc-400">5-Act script</h2>
-        <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-zinc-400">5-Act Script</h2>
+          {zenMode && (
+            <span className="rounded-full border border-[#F5A6BA]/40 bg-[#F5A6BA]/12 px-2 py-0.5 text-[11px] font-semibold text-[#F5A6BA]">
+              Zen Active
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onToggleZen && (
+            <button
+              type="button"
+              onClick={onToggleZen}
+              aria-pressed={zenMode}
+              title={zenMode ? 'Exit Focus Mode and restore HUD & panels' : 'Focus Mode (Zen): hide side panels so the 5-Act editor spans full width'}
+              className={`${BTN} ${
+                zenMode
+                  ? '!border-[#F5A6BA]/55 !bg-[#1E1E26] !text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F5A6BA]'
+                  : ''
+              }`}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {zenMode ? (
+                  <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+                ) : (
+                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                )}
+              </svg>
+              <span>{zenMode ? 'Exit Focus Mode' : 'Focus Mode (Zen)'}</span>
+            </button>
+          )}
           <button type="button" onClick={() => setOpen(new Set([1, 2, 3, 4, 5]))} className={BTN}>Expand all</button>
           <button type="button" onClick={() => setOpen(new Set())} className={BTN}>Collapse all</button>
         </div>
@@ -74,6 +116,7 @@ export default function PhaseEditor({ blocks, actions, polishingAct, anyBusy, on
           onFocusField={onFocusField}
           open={open.has(a.act)}
           onToggle={() => toggle(a.act)}
+          notify={notify}
           actions={{
             ...actions,
             addBlock: (act, kind) => {

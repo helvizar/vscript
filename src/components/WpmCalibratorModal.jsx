@@ -99,7 +99,7 @@ export default function WpmCalibratorModal({ open, onClose, episode, onApply }) 
             onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}
             className={`rounded-xl border border-dashed p-4 text-center transition-colors ${drag ? 'border-amber-400 bg-amber-500/10' : 'border-[#3f3f46] bg-[#09090b]'}`}
           >
-            <input ref={input} type="file" accept={WPM_ACCEPT} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} className="hidden" aria-label="Voice-over audio file" />
+            <input id="wpm-audio-file" name="wpm-audio-file" ref={input} type="file" accept={WPM_ACCEPT} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} className="hidden" aria-label="Voice-over audio file" />
             <button type="button" onClick={() => input.current?.click()} className={BTN_AMBER}>{file ? 'Choose another audio file' : 'Choose audio file'}</button>
             <p className="mt-2 text-[13px] text-zinc-500">.mp3, .wav, .m4a or .ogg, or drop it here</p>
             {file && <p className="mt-2 truncate text-sm text-zinc-300" title={file.name}>{file.name}</p>}

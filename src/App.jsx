@@ -1,7 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DashboardView from './components/DashboardView.jsx';
 import EpisodeBar from './components/EpisodeBar.jsx';
+import QuickCreateEpisodeModal from './components/QuickCreateEpisodeModal.jsx';
 import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
+import ToastViewport from './components/ToastViewport.jsx';
 import TopBar from './components/TopBar.jsx';
 import './App.css';
 import { SHORT_CUT_TARGET_SECONDS, STORAGE_KEYS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText, selectPacket } from './core/schema.js';
@@ -9,7 +11,7 @@ import { mergeLegacyBlocks } from './core/legacyMerge.js';
 import { downloadWorkspaceBackup } from './core/backupDownload.js';
 import { buildCommands } from './core/commands.js';
 import { buildCleanVoText, buildEpisodeExport, buildNotionMarkdown, downloadText, exportFileName } from './core/episodeExport.js';
-import { duplicateEpisode } from './core/episodeHelpers.js';
+import { actTitleOf, applySeo, duplicateEpisode, withBlocks, withPackaging } from './core/episodeHelpers.js';
 import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf, manualIdea } from './core/ideaVault.js';
 import { applyCut, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
 import { analyzeReferenceImageAndGenerateThumbnailPackets, architectScript, generateExpansionModules, insertExpansions, MODEL_CHAIN, polishPhaseText, structureFullScript } from './core/geminiService.js';
@@ -17,11 +19,11 @@ import { buildPolishPrompt } from './core/phasePolish.js';
 import { buildReviewRulesBlock, ACT_LABELS } from './core/reviewEngine.js';
 import { buildPinnedRulesBlock, makePinned } from './core/pinnedRules.js';
 import { buildLorePromptContext, addDiscoveredLore } from './core/loreStore.js';
-import { actTitleOf, applySeo, withBlocks } from './core/episodeHelpers.js';
 import { applyPhasesToEpisode, applyProductionToEpisode, buildProductionSheet, mergeProductionSheet, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
 import { createLiveSession, duplicateLiveSession } from './core/liveStudio.js';
 import { addSwipe, hasVideoSwipe, swipeFromVideo } from './core/swipeFile.js';
+import { nextUntitledEpisodeTitle, shortLabel } from './core/uiFeedback.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
 import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, parseApiKeys, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
@@ -41,20 +43,10 @@ const TeleprompterModal = lazy(() => import('./components/TeleprompterModal.jsx'
 const TikTokStudioTab = lazy(() => import('./components/TikTokStudioTab.jsx'));
 
 const VIEW_FALLBACK = (
-  <div role="status" aria-live="polite" className="rounded-xl border border-[#27272a] bg-[#121215] px-4 py-8 text-center text-sm text-zinc-400">
+  <div role="status" aria-live="polite" className="rounded-xl border border-white/[0.06] bg-[#111114] px-4 py-8 text-center text-sm text-zinc-400">
     Loading workspace...
   </div>
 );
-
-// VScript v1.9.0. UI language: English. Creator content (scripts, titles, descriptions) is Bahasa Indonesia.
-// Layout: top bar (Dashboard | Episode Studio | Live Studio). Dashboard is global; Episode Studio is per episode; Live Studio is per live session.
-// This file owns state and AI calls. Every screen lives in src/components.
-
-const TOAST_TONES = {
-  ok: 'border-emerald-500/40 text-emerald-300',
-  warn: 'border-amber-500/40 text-amber-300',
-  error: 'border-rose-500/40 text-rose-300',
-};
 
 function initLiveSessions() {
   const list = loadLiveSessions();
@@ -84,40 +76,46 @@ function useDebouncedStore(value, syncedRef, saveFn, notify) {
 export default function App() {
   const [episodes, setEpisodes] = useState(initEpisodes);
   const [activeId, setActiveId] = useState(() => episodes[0].id);
+  const [flashEpKey, setFlashEpKey] = useState('');
   const [settings, setSettings] = useState(loadSettings);
   const [mode, setMode] = useState('dashboard'); // dashboard | studio | live
   const [dashTab, setDashTab] = useState('analytics'); // analytics | lore | series | ideas | swipe | schedule
   const [studioTab, setStudioTab] = useState('script'); // script | packaging | review | short
-  const [ideaVault, setIdeaVault] = useState(loadIdeaVault); // Comment-to-Idea Vault (v1.6.0)
-  const [shortDraft, setShortDraft] = useState(loadShortDraft); // TikTok & IG Studio draft (v1.6.0)
-  const [shortRecording, setShortRecording] = useState(null); // short-form script sent to the Recording Studio
-  const [liveSessions, setLiveSessions] = useState(initLiveSessions); // v1.8.0 Live Studio sessions
+  const [ideaVault, setIdeaVault] = useState(loadIdeaVault);
+  const [shortDraft, setShortDraft] = useState(loadShortDraft);
+  const [shortRecording, setShortRecording] = useState(null);
+  const [liveSessions, setLiveSessions] = useState(initLiveSessions);
   const [activeLiveId, setActiveLiveId] = useState(() => liveSessions[0].id);
-  const [liveRecording, setLiveRecording] = useState(null); // bedtime story sent to the Recording Studio
-  const [swipeFile, setSwipeFile] = useState(loadSwipeFile); // Hook & Title Bank (was the v1.8.0 Swipe File)
-  const [calendarPlans, setCalendarPlans] = useState(loadCalendarPlans); // v1.9.0 standalone calendar plans
-  const [qaDeck, setQaDeck] = useState(loadQaDeck); // v1.9.0 Live Studio Google Forms Q&A deck
-  const [supporters, setSupporters] = useState(loadSupporters); // v1.9.0 Regular Supporters & Inside Jokes sheet
-  const [paletteOpen, setPaletteOpen] = useState(false); // v1.9.0 Ctrl+K command palette
-  const [focusSignal, setFocusSignal] = useState(0); // v1.9.0 palette -> start a focus sprint
-  const [schedulePrefs, setSchedulePrefs] = useState(loadSchedulePrefs); // v1.8.0 Release Schedule pace
-  const [pinned, setPinned] = useState(loadPinnedRules); // global pinned next-episode director rules
-  const [polishingAct, setPolishingAct] = useState(null); // { act, text }
-  const [undoPolish, setUndoPolish] = useState(null); // { episodeId, blockId, act, text }
+  const [liveRecording, setLiveRecording] = useState(null);
+  const [swipeFile, setSwipeFile] = useState(loadSwipeFile);
+  const [calendarPlans, setCalendarPlans] = useState(loadCalendarPlans);
+  const [qaDeck, setQaDeck] = useState(loadQaDeck);
+  const [supporters, setSupporters] = useState(loadSupporters);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [focusSignal, setFocusSignal] = useState(0);
+  const [schedulePrefs, setSchedulePrefs] = useState(loadSchedulePrefs);
+  const [pinned, setPinned] = useState(loadPinnedRules);
+  const [polishingAct, setPolishingAct] = useState(null);
+  const [undoPolish, setUndoPolish] = useState(null);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
-  const [studioOpen, setStudioOpen] = useState(false); // Recording Studio
+  const [studioOpen, setStudioOpen] = useState(false);
   const [sopOpen, setSopOpen] = useState(false);
-  const [coachOpen, setCoachOpen] = useState(false); // Episode Coach & Pre-Publish Health modal
-  const [loreOpen, setLoreOpen] = useState(false); // Quick Lore & Visual Canon modal
-  const [ideaPickerOpen, setIdeaPickerOpen] = useState(false); // Quick Idea Vault Picker modal
-  const [teaserOpen, setTeaserOpen] = useState(false); // Quick Short-Form Teaser modal
-  const [busy, setBusy] = useState(null); // 'seo' | 'exp' | 'packets' | null
+  const [coachOpen, setCoachOpen] = useState(false);
+  const [loreOpen, setLoreOpen] = useState(false);
+  const [ideaPickerOpen, setIdeaPickerOpen] = useState(false);
+  const [teaserOpen, setTeaserOpen] = useState(false);
+  const [busy, setBusy] = useState(null);
   const [busyText, setBusyText] = useState('');
   const [, setOpenIds] = useState(() => new Set());
-  const [refImageState, setRefImageState] = useState(null); // { episodeId, data } - not saved: images are too large for localStorage
+  const [refImageState, setRefImageState] = useState(null);
   const [packetInfo, setPacketInfo] = useState(null);
-  const [toast, setToast] = useState(null);
-  const toastTimer = useRef(null);
+
+  // Expressive stacked Toast state (up to 3 concurrent notifications, individual timers)
+  const [toasts, setToasts] = useState([]);
+  const toastTimersRef = useRef(new Map());
+  const toastSeqRef = useRef(0);
+  const flashTimerRef = useRef(null);
 
   // Full Script Input panel + lore discovery
   const [scriptText, setScriptText] = useState('');
@@ -125,32 +123,57 @@ export default function App() {
   const [candidates, setCandidates] = useState([]);
   const [report, setReport] = useState(null);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [bridgeOpen, setBridgeOpen] = useState(false); // Manual AI Bridge (0 Quota), inline under the Full Script Input
+  const [bridgeOpen, setBridgeOpen] = useState(false);
   const [quotaHint, setQuotaHint] = useState(false);
 
   useEffect(() => {
     document.title = 'VScript';
+    const timers = toastTimersRef.current;
+    return () => {
+      clearTimeout(flashTimerRef.current);
+      timers.forEach((id) => clearTimeout(id));
+      timers.clear();
+    };
   }, []);
 
+  const triggerEpisodeFlash = useCallback((tag) => {
+    clearTimeout(flashTimerRef.current);
+    setFlashEpKey(`${tag}:${Date.now()}`);
+    flashTimerRef.current = setTimeout(() => setFlashEpKey(''), 700);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((list) => list.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (kind, message) => {
+      const id = `t_${++toastSeqRef.current}_${Date.now()}`;
+      const duration = kind === 'error' || kind === 'warn' ? 6500 : 4500;
+      setToasts((list) => [...list.slice(-2), { id, kind, message }]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((list) => list.filter((t) => t.id !== id));
+      }, duration);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
+
   const episode = episodes.find((e) => e.id === activeId) || episodes[0];
-  // The reference image belongs to the episode being edited, so switching episodes naturally clears it.
   const refImage = refImageState?.episodeId === episode.id ? refImageState.data : null;
   const setRefImage = useCallback(
     (data) => setRefImageState(data ? { episodeId: episode.id, data } : null),
     [episode.id]
   );
 
-  const notify = useCallback((kind, message) => {
-    clearTimeout(toastTimer.current);
-    setToast({ kind, message });
-    toastTimer.current = setTimeout(() => setToast(null), 7000);
-  }, []);
-
-  // Progress text while the AI retries or switches model. Every status object from geminiService carries a ready-to-show `message`.
   const onStatus = useCallback((s) => setBusyText(s.message || 'Working...'), []);
 
-  // Track the last saved or storage-hydrated reference for each autosaved slice so mount
-  // (including React StrictMode) and cross-tab sync never trigger redundant writes or loops.
   const syncedEpisodesRef = useRef(episodes);
   const syncedIdeaVaultRef = useRef(ideaVault);
   const syncedShortDraftRef = useRef(shortDraft);
@@ -161,7 +184,6 @@ export default function App() {
   const syncedQaDeckRef = useRef(qaDeck);
   const syncedSupportersRef = useRef(supporters);
 
-  // Independent 400 ms debounced autosave per store (only the changed store is serialized and written).
   useDebouncedStore(episodes, syncedEpisodesRef, saveEpisodes, notify);
   useDebouncedStore(ideaVault, syncedIdeaVaultRef, saveIdeaVault, notify);
   useDebouncedStore(shortDraft, syncedShortDraftRef, saveShortDraft, notify);
@@ -172,7 +194,6 @@ export default function App() {
   useDebouncedStore(qaDeck, syncedQaDeckRef, saveQaDeck, notify);
   useDebouncedStore(supporters, syncedSupportersRef, saveSupporters, notify);
 
-  // Sync changes written by another VScript tab so an older tab never silently overwrites newer data.
   useEffect(() => {
     const hydrateAll = () => {
       const nextEps = initEpisodes();
@@ -312,7 +333,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Patch by id so slow AI answers still land on the episode they were started for.
   const patchEpisode = useCallback((id, fn) => {
     setEpisodes((list) => list.map((e) => (e.id === id ? { ...fn(e), updatedAt: new Date().toISOString() } : e)));
   }, []);
@@ -330,7 +350,7 @@ export default function App() {
     removeBlock: (id) => patch((e) => withBlocks(e, e.blocks.filter((b) => b.id !== id))),
     addBlock: (act, kind) => {
       const block = normalizeBlock({ act, actTitle: actTitleOf(episode.blocks, act), kind, expansionCategory: 'Extended Banter' });
-      patch((e) => withBlocks(e, insertExpansions(e.blocks, [block]))); // inserts after the last block of that act
+      patch((e) => withBlocks(e, insertExpansions(e.blocks, [block])));
     },
     applyPreset: (m) =>
       patch((e) => {
@@ -344,12 +364,12 @@ export default function App() {
     const { applySopToEpisode } = await import('./core/sopParser.js');
     patch((e) => {
       const next = applySopToEpisode(e, parsed, { replaceBlocks });
-      return next.blocks.length ? withBlocks(next, next.blocks) : next; // chapters follow the imported blocks
+      return next.blocks.length ? withBlocks(next, next.blocks) : next;
     });
     setOpenIds(new Set());
     const p = parsed.episode;
     const n = parsed.warnings.length;
-    notify(n ? 'warn' : 'ok', `SOP applied: ${p.blocks.length} blocks, ${p.abPackets.length} A/B packages.${n ? ` ${n} ${n === 1 ? 'warning' : 'warnings'}, review them in the import dialog next time.` : ''}`);
+    notify(n ? 'warn' : 'saved', `SOP applied: ${p.blocks.length} blocks, ${p.abPackets.length} A/B packages.${n ? ` ${n} ${n === 1 ? 'warning' : 'warnings'}.` : ''}`);
   };
 
   const generateThumbnailAndSeo = async () => {
@@ -365,7 +385,7 @@ export default function App() {
       const r = await architectScript(script, { onStatus });
       patchEpisode(id, (e) => applySeo(e, r));
       if (r.offline) notify('warn', `Basic text used for empty fields only: ${r.error ? `Gemini failed (${r.error})` : 'no Gemini key saved'}.`);
-      else notify('ok', 'Title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords updated.');
+      else notify('saved', 'Title, thumbnail text, tags, Notion notes, Shorts cut and SFX keywords updated.');
     } catch (e) {
       notify('error', e.message);
     } finally {
@@ -393,7 +413,7 @@ export default function App() {
         return;
       }
       patchEpisode(id, (e) => selectPacket({ ...e, abPackets: r.packets }, 0));
-      notify(r.warnings.length ? 'warn' : 'ok', `3 A/B packets ready. Option 1 is active.${r.warnings.length ? ' Check the warnings below the button.' : ''}`);
+      notify(r.warnings.length ? 'warn' : 'saved', `3 A/B packets ready. Option 1 is active.${r.warnings.length ? ' Check the warnings below the button.' : ''}`);
     } catch (e) {
       notify('error', e.message);
     } finally {
@@ -411,12 +431,11 @@ export default function App() {
         notify('warn', r.reason || 'No modules were returned. Try again.');
         return;
       }
-      // Offline modules are placeholders, so they start switched OFF and stay out of the cut.
       const mods = r.modules.map((m) => normalizeBlock({ ...m, isEnabled: !r.offline }));
       patchEpisode(id, (e) => withBlocks(e, insertExpansions(e.blocks, mods)));
       setOpenIds((s) => new Set([...s, ...mods.map((m) => m.id)]));
       const added = mods.reduce((sum, m) => sum + m.seconds, 0);
-      notify(r.offline ? 'warn' : 'ok', r.offline ? `Added ${mods.length} draft modules, switched OFF. ${r.error ? `Gemini failed (${r.error}). ` : ''}Write your own lines in each card.` : `Added ${mods.length} expansion modules (${formatImpact(added)}).`);
+      notify(r.offline ? 'warn' : 'created', r.offline ? `Added ${mods.length} draft modules, switched OFF. ${r.error ? `Gemini failed (${r.error}). ` : ''}Write your own lines in each card.` : `Added ${mods.length} expansion scenes (${formatImpact(added)}).`);
     } catch (e) {
       notify('error', e.message);
     } finally {
@@ -425,12 +444,11 @@ export default function App() {
     }
   };
 
-  // Pasting only stores the text. No API call happens until AI Auto Structure or the Manual AI Bridge runs.
   const handlePasteText = useCallback(
     (text) => {
       setScriptText(text);
       setReport(null);
-      notify('ok', `Script ditempel: ${rawSpokenWords(text).toLocaleString()} kata.`);
+      notify('saved', `Script ditempel: ${rawSpokenWords(text).toLocaleString()} kata.`);
     },
     [notify]
   );
@@ -438,9 +456,9 @@ export default function App() {
   const clearScript = () => {
     setScriptText('');
     setReport(null);
+    notify('info', 'Full Script Input cleared.');
   };
 
-  // Everything the AI must know besides the script: series recap, pinned director rules, rules from past reviews.
   const currentSeriesContext = () =>
     [
       buildSeriesContext(episode, episodes, loadContinuityPresets()),
@@ -451,7 +469,6 @@ export default function App() {
       .filter(Boolean)
       .join('\n\n');
 
-  // ----- Polish Phase: one request, one phase -----
   const coreOfAct = (act) => episode.blocks.find((b) => b.act === act && b.kind === 'core');
   const polishInput = (act, mode, includeSystem = false) => ({
     act,
@@ -477,7 +494,7 @@ export default function App() {
       );
       setUndoPolish({ episodeId: id, blockId: core.id, act, text: core.text });
       setBlockText(id, core.id, r.text);
-      notify('ok', `${ACT_LABELS[act - 1]} ${mode === 'expand' ? 'expanded' : 'polished'}. Other phases untouched.${r.fellBack ? ' A backup model answered.' : ''}`);
+      notify('saved', `${ACT_LABELS[act - 1]} ${mode === 'expand' ? 'expanded' : 'polished'}. Other phases untouched.${r.fellBack ? ' A backup model answered.' : ''}`);
     } catch (e) {
       notify('error', e.kind === 'quota' ? `${e.message} Use Copy Prompt (0 Quota) for this phase.` : e.message);
     } finally {
@@ -488,7 +505,7 @@ export default function App() {
   const copyPolishPrompt = async (act, mode) => {
     try {
       await navigator.clipboard.writeText(buildPolishPrompt(polishInput(act, mode, true)));
-      notify('ok', `Prompt for ${ACT_LABELS[act - 1]} copied. Paste it in a free web chat, then paste the new text into the card. 0 quota used.`);
+      notify('copied', `Prompt for ${ACT_LABELS[act - 1]} copied (0 quota).`);
     } catch {
       notify('error', 'Could not copy automatically.');
     }
@@ -498,9 +515,9 @@ export default function App() {
     if (!undoPolish) return;
     setBlockText(undoPolish.episodeId, undoPolish.blockId, undoPolish.text);
     setUndoPolish(null);
+    notify('info', `Restored Act ${undoPolish.act} prior to polish.`);
   };
 
-  // Merge Legacy Blocks: dozens of one-line blocks -> 5 Act cards. Headers, notes and the title leave the dialogue.
   const mergeLegacy = () => {
     const r = mergeLegacyBlocks(episode.blocks, episode.phases);
     patch((e) => {
@@ -516,15 +533,14 @@ export default function App() {
       }
       return { ...next, productionSheet: sheet };
     });
-    notify('ok', `Merged ${r.before} blocks into ${r.after} Act cards. Every spoken line kept.`);
+    notify('saved', `Merged ${r.before} blocks into ${r.after} Act cards. Every spoken line kept.`);
   };
 
   const exportEpisode = (format) => {
     downloadText(exportFileName(episode, format), buildEpisodeExport(episode, format), format === 'md' ? 'text/markdown' : 'text/plain');
-    notify('ok', `Exported ${exportFileName(episode, format)}.`);
+    notify('saved', `Exported “${exportFileName(episode, format)}”.`);
   };
 
-  // Clipboard with a textarea fallback for browsers that block navigator.clipboard.
   const copyText = async (text, okMessage) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -539,26 +555,24 @@ export default function App() {
       ta.remove();
       if (!ok) return notify('error', 'Could not copy automatically.');
     }
-    notify('ok', okMessage);
+    notify('copied', okMessage);
   };
 
-  // v1.6.0 Copy for Notion: one Markdown block (title, status, series, pronouns, words, runtime, chapters, SFX / EQ sheet).
-  const copyForNotion = () => copyText(buildNotionMarkdown(episode, loadContinuityPresets()), 'Copied for Notion. Paste it into a Notion page: headings, bullets and the SFX checklist keep their format.');
+  const copyForNotion = () => copyText(buildNotionMarkdown(episode, loadContinuityPresets()), `Copied “${shortLabel(episode.title, 34)}” for Notion.`);
 
-  // v1.7.0 Copy Clean VO Text: spoken lines only, ready for CapCut PC / DaVinci Resolve auto-caption.
   const copyCleanVo = () => {
     const text = buildCleanVoText(episode);
     if (!text) return notify('warn', 'No spoken script yet. Write or structure the 5 Acts first.');
-    return copyText(text, 'Clean VO text copied: spoken lines only, no [SFX], [PAUSE], vocal tags or stage directions.');
+    return copyText(text, `Clean VO text copied for “${shortLabel(episode.title, 34)}”.`);
   };
 
-  // v1.7.0 Duplicate: new Draft with the same series preset, pronoun register and setup (no script).
   const duplicateActive = () => {
     const ep = duplicateEpisode(episode);
     setEpisodes((list) => [ep, ...list]);
     setActiveId(ep.id);
     setStudioTab('script');
-    notify('ok', `Duplicated as "${ep.title}". Series preset, pronoun register and setup were copied.`);
+    triggerEpisodeFlash(`dup:${ep.id}`);
+    notify('created', `Episode “${ep.title}” created (duplicated).`);
   };
 
   // ----- Comment-to-Idea Vault -----
@@ -567,16 +581,19 @@ export default function App() {
     if (!r.idea) return;
     if (!r.added) return notify('warn', 'This comment is already in the Idea Vault.');
     setIdeaVault(r.list);
-    notify('ok', 'Saved to the Idea Vault (Dashboard > Idea Vault).');
+    notify('created', `Idea “${shortLabel(r.idea.text, 36)}” saved to Idea Vault.`);
   };
-  const deleteIdea = (id) => setIdeaVault((l) => l.filter((i) => i.id !== id));
+  const deleteIdea = (id) => {
+    const target = ideaVault.find((i) => i.id === id);
+    setIdeaVault((l) => l.filter((i) => i.id !== id));
+    notify('deleted', `Idea “${shortLabel(target?.text || 'Idea', 36)}” deleted from Idea Vault.`);
+  };
   const updateIdea = (id, changes) => setIdeaVault((l) => l.map((i) => (i.id === id ? { ...i, ...changes } : i)));
-  // v1.7.0 manual Quick-Add. Returns false for a duplicate so the form can say so.
   const addManualIdea = (fields) => {
     const r = addIdea(ideaVault, manualIdea(fields));
     if (!r.added) return r.idea ? false : true;
     setIdeaVault(r.list);
-    notify('ok', 'Idea added to the vault.');
+    notify('created', `Idea “${shortLabel(r.idea.text, 36)}” added to Idea Vault.`);
     return true;
   };
   const turnIdeaIntoEpisode = (idea) => {
@@ -595,7 +612,8 @@ export default function App() {
     setIdeaVault((l) => l.map((i) => (i.id === idea.id ? { ...i, usedEpisodeId: ep.id } : i)));
     setStudioTab('script');
     setMode('studio');
-    notify('ok', 'New Draft episode created from the idea. It is open in Episode Studio.');
+    triggerEpisodeFlash(`idea:${ep.id}`);
+    notify('created', `Episode “${ep.title}” created from Idea Vault.`);
   };
 
   // ----- Live Studio sessions -----
@@ -604,14 +622,14 @@ export default function App() {
     const s = createLiveSession({});
     setLiveSessions((l) => [s, ...l]);
     setActiveLiveId(s.id);
-    notify('ok', 'New live session with the 65-minute rundown template.');
+    notify('created', `Live session “${s.title}” created.`);
   };
   const duplicateLive = () => {
     const cur = liveSessions.find((x) => x.id === activeLiveId) || liveSessions[0];
     const s = duplicateLiveSession(cur);
     setLiveSessions((l) => [s, ...l]);
     setActiveLiveId(s.id);
-    notify('ok', 'Session duplicated (rundown and cast kept, story text cleared).');
+    notify('created', `Live session “${s.title}” duplicated.`);
   };
   const deleteLive = () => {
     const cur = liveSessions.find((x) => x.id === activeLiveId) || liveSessions[0];
@@ -620,27 +638,30 @@ export default function App() {
     const next = rest.length ? rest : [createLiveSession({})];
     setLiveSessions(next);
     setActiveLiveId(next[0].id);
+    notify('deleted', `Live session “${cur.title}” deleted.`);
   };
 
-  // ----- Hook & Title Bank (formerly Swipe File) -----
-  // Returns true when saved, 'empty' or 'duplicate' otherwise (the Hook Bank form reads it).
+  // ----- Hook & Title Bank -----
   const addSwipeEntry = (fields) => {
     const r = addSwipe(swipeFile, fields);
     if (!r.item) return 'empty';
     if (!r.added) return 'duplicate';
     setSwipeFile(r.list);
-    notify('ok', 'Added to the Hook & Title Bank.');
+    notify('created', `Added “${shortLabel(r.item.title || r.item.hook || r.item.thumbHook, 34)}” to Hook & Title Bank.`);
     return true;
   };
-  const deleteSwipe = (id) => setSwipeFile((l) => l.filter((x) => x.id !== id));
+  const deleteSwipe = (id) => {
+    const target = swipeFile.find((x) => x.id === id);
+    setSwipeFile((l) => l.filter((x) => x.id !== id));
+    notify('deleted', `Removed “${shortLabel(target?.title || target?.hook || 'Entry', 34)}” from Hook & Title Bank.`);
+  };
   const saveVideoToSwipe = (video) => {
     const r = addSwipe(swipeFile, swipeFromVideo(video, episodes));
     if (!r.added) return notify('warn', 'This video is already in the Hook Bank.');
     setSwipeFile(r.list);
-    notify('ok', `Saved to the Hook Bank under ${r.item.trope}.${r.item.hook ? '' : ' No linked episode, so the hook is empty. Add it in Dashboard > Hook & Title Bank.'}`);
+    notify('created', `Saved “${shortLabel(video.title, 34)}” to Hook Bank (${r.item.trope}).`);
   };
 
-  // A backup restore wrote to localStorage: reload everything the app keeps in state.
   const reloadWorkspace = () => {
     const list = loadEpisodes();
     const next = list.length ? list : [createEpisode({})];
@@ -683,10 +704,9 @@ export default function App() {
 
     setPinned(loadPinnedRules());
     setSettings(loadSettings());
-    notify('ok', 'Backup restored. Episodes, lore, series, Live Studio sessions, Q&A deck, supporters, calendar plans, Hook & Title Bank, Idea Vault and pinned rules are reloaded.');
+    notify('saved', 'Workspace backup restored cleanly.');
   };
 
-  // Shared by the direct Gemini call and the Manual AI Bridge: same result shape, same episode update.
   const applyStructured = (r, raw) => {
     const now = new Date().toISOString();
     patchEpisode(episode.id, (e) => {
@@ -695,7 +715,6 @@ export default function App() {
       ep = { ...ep, phaseHeaders: normalizePhaseHeaders(r.headers), structuredAt: now };
       if (r.title && (!e.title.trim() || e.title.trim() === 'Untitled episode')) ep = { ...ep, title: r.title };
       if (r.polish && r.rawPhases) {
-        // Snapshot of the raw 5-phase split + its production sheet, for "Revert to Raw Script".
         const rawSheet = buildProductionSheet(r.rawPhases, {}, r.notes || {});
         ep = {
           ...ep,
@@ -757,7 +776,7 @@ export default function App() {
       const blocking = r.issues.filter((i) => i.severity === 'error').length;
       const lockNote = r.locked ? 'FASE = Act terkunci 1:1. ' : '';
       notify(
-        r.offline || blocking || !r.polish ? 'warn' : 'ok',
+        r.offline || blocking || !r.polish ? 'warn' : 'saved',
         r.polish
           ? `${lockNote}AI Script Doctor selesai: ${r.polish.polishedCount}/5 phase dipolish.${r.lore.length ? ` ${r.lore.length} lore baru.` : ''}${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
           : `${lockNote}Dibagi ke 5 phase tanpa polish: ${r.error ? `Gemini gagal (${r.error})` : 'tidak ada Gemini key'}.`
@@ -770,7 +789,6 @@ export default function App() {
     }
   };
 
-  // Quick Split (0 Quota): FASE/ACT headers locked 1:1 locally, or the proportional local split. No AI call.
   const runQuickSplit = () => {
     const raw = scriptText.trim();
     if (!raw) return;
@@ -778,7 +796,7 @@ export default function App() {
     try {
       const r = structureLocally(raw, { pronounRegister: episode.pronounRegister });
       applyStructured(r, raw);
-      notify('ok', `${r.locked ? 'FASE = Act terkunci 1:1. ' : ''}Quick Split selesai. 0 quota dipakai.`);
+      notify('saved', `${r.locked ? 'FASE = Act terkunci 1:1. ' : ''}Quick Split selesai (0 quota).`);
     } catch (e) {
       notify('error', e.message);
     }
@@ -793,10 +811,9 @@ export default function App() {
       ep = { ...ep, productionSheet: mergeProductionSheet(e.productionSheet, snap.productionSheet), structuredAt: new Date().toISOString() };
       return { ...ep, polish: { ...e.polish, applied: false, revertedAt: new Date().toISOString() } };
     });
-    notify('ok', 'Reverted to the raw 5-phase split.');
+    notify('info', 'Reverted to the raw 5-phase split.');
   };
 
-  // Manual AI Bridge: JSON text from a free web chat -> the same pipeline. Throws readable errors for the bridge panel.
   const applyBridgeJson = async (jsonText) => {
     const raw = scriptText.trim();
     if (!raw) throw new Error('Paste your script in Full Script Input first.');
@@ -811,20 +828,23 @@ export default function App() {
     try {
       addDiscoveredLore({ text, category, source: c.source });
       setCandidates((list) => list.filter((x) => x.id !== c.id));
-      notify('ok', 'Masuk ke Lore Dio. Dipakai di prompt Gemini berikutnya.');
+      notify('created', `Lore “${shortLabel(text, 36)}” disimpan ke database.`);
     } catch (e) {
       notify('error', e.message);
     }
   };
-  const dismissCandidate = (id) => setCandidates((list) => list.filter((x) => x.id !== id));
+  const dismissCandidate = (id) => {
+    const target = candidates.find((x) => x.id === id);
+    setCandidates((list) => list.filter((x) => x.id !== id));
+    if (target) notify('info', `Saran lore “${shortLabel(target.text, 32)}” diabaikan.`);
+  };
 
-  // Episode Review > Pin Rules to Next Episode: saved in the global studio state, read by every prompt of another episode.
   const pinRules = () => {
     const p = makePinned(episode);
     if (!p) return;
     try {
       setPinned(savePinnedRules(p));
-      notify('ok', 'Rules pinned. Your next script and every new prompt will follow them.');
+      notify('saved', 'Director rules pinned for your next episode.');
     } catch (e) {
       notify('error', e.message);
     }
@@ -832,37 +852,59 @@ export default function App() {
   const unpinRules = () => {
     savePinnedRules(null);
     setPinned(null);
+    notify('info', 'Pinned director rules cleared.');
   };
 
-  // Series tab: link an episode to a series and edit its recap.
   const updateEpisodeFields = useCallback((id, changes) => patchEpisode(id, (e) => ({ ...e, ...changes })), [patchEpisode]);
 
-  // ----- episode list -----
-  const newEpisode = () => {
-    const ep = createEpisode({});
-    setEpisodes((list) => [ep, ...list]);
-    setActiveId(ep.id);
-    setStudioTab('script');
-  };
+  // ----- episode list (Quick Create, Inline Rename, Delete with named expressive feedback) -----
+  const openQuickCreate = useCallback(() => setQuickCreateOpen(true), []);
+
+  const createNewEpisodeWithTitle = useCallback(
+    (rawTitle) => {
+      const finalTitle = String(rawTitle || '').trim() || nextUntitledEpisodeTitle(episodes);
+      const ep = createEpisode({ title: finalTitle });
+      setEpisodes((list) => [ep, ...list]);
+      setActiveId(ep.id);
+      setMode('studio');
+      setStudioTab('script');
+      triggerEpisodeFlash(`new:${ep.id}`);
+      notify('created', `Episode “${ep.title}” dibuat.`);
+    },
+    [episodes, notify, triggerEpisodeFlash]
+  );
+
+  const renameActiveEpisode = useCallback(
+    (nextTitle) => {
+      const trimmed = String(nextTitle || '').trim();
+      if (!trimmed || trimmed === (episode.title || '').trim()) return;
+      patch((ep) => withPackaging(ep, { title: trimmed }));
+      triggerEpisodeFlash(`rename:${episode.id}`);
+      notify('renamed', `Episode diubah menjadi “${trimmed}”.`);
+    },
+    [episode.id, episode.title, notify, patch, triggerEpisodeFlash]
+  );
 
   const removeEpisode = ({ skipConfirm = false } = {}) => {
-    if (!skipConfirm && !window.confirm(`Delete "${episode.title || 'Untitled episode'}"? This cannot be undone.`)) return;
+    const deletedTitle = episode.title || 'Untitled episode';
+    if (!skipConfirm && !window.confirm(`Delete "${deletedTitle}"? This cannot be undone.`)) return;
     try {
       deleteEpisode(episode.id);
     } catch (e) {
       notify('error', e.message);
     }
     const rest = episodes.filter((e) => e.id !== episode.id);
-    const next = rest.length ? rest : [createEpisode({})];
+    const next = rest.length ? rest : [createEpisode({ title: nextUntitledEpisodeTitle([]) })];
     setEpisodes(next);
     setActiveId(next[0].id);
+    notify('deleted', `Episode “${deletedTitle}” dihapus.`);
   };
 
-  // ----- pipeline (v1.9.0): the clicked step becomes the active "In Progress" step -----
+  // ----- pipeline -----
   const setPipelineStep = (n) => patch((e) => ({ ...e, ...pipelineFields(n, false) }));
   const setPublished = (on) => patch((e) => ({ ...e, ...(on ? pipelineFields(5, true) : pipelineFields(5, false)) }));
 
-  // ----- Ctrl+K command palette (v1.9.0) -----
+  // ----- Ctrl+K command palette -----
   const goStudioTab = (tab) => {
     setMode('studio');
     setStudioTab(tab);
@@ -879,7 +921,7 @@ export default function App() {
     switch (action.type) {
       case 'applyCut':
         patch((e) => withBlocks(e, applyCut(e.blocks, action.enabledIds || [])));
-        notify('ok', 'Recommended expansion cut applied.');
+        notify('saved', 'Recommended expansion cut applied.');
         break;
       case 'generateExpansions':
         setMode('studio');
@@ -888,7 +930,7 @@ export default function App() {
         break;
       case 'disableBlock':
         patch((e) => withBlocks(e, setBlockEnabled(e.blocks, action.blockId, false)));
-        notify('ok', 'Expansion block disabled.');
+        notify('saved', 'Expansion block disabled.');
         break;
       case 'focusBlock':
         setMode('studio');
@@ -903,7 +945,7 @@ export default function App() {
         break;
       case 'rebuildChapters':
         patch((e) => withBlocks(e, e.blocks));
-        notify('ok', 'YouTube chapters rebuilt from the current 5 Acts.');
+        notify('saved', 'YouTube chapters rebuilt from the current 5 Acts.');
         break;
       default:
         break;
@@ -917,10 +959,7 @@ export default function App() {
         goMode: setMode,
         goDashboard: (tab) => goDashboard(tab),
         goStudio: goStudioTab,
-        newEpisode: () => {
-          newEpisode();
-          setMode('studio');
-        },
+        newEpisode: openQuickCreate,
         openIdeaPicker,
         openTeaser,
         openCoach,
@@ -944,7 +983,7 @@ export default function App() {
         exportBackup: () => {
           try {
             downloadWorkspaceBackup();
-            notify('ok', 'Workspace backup downloaded. Your API key is never included.');
+            notify('saved', 'Workspace backup downloaded. Your API key is never included.');
           } catch (e) {
             notify('error', e.message);
           }
@@ -980,13 +1019,13 @@ export default function App() {
 
   const onScriptTab = studioTab === 'script';
   const rulesBlock = useMemo(() => buildReviewRulesBlock(episodes, episode.id), [episodes, episode.id]);
-  const activePinned = pinned && pinned.episodeId !== episode.id ? pinned : null; // banner: rules from a previous review
+  const activePinned = pinned && pinned.episodeId !== episode.id ? pinned : null;
 
   return (
-    <div className="flex min-h-screen min-w-0 flex-col overflow-x-clip bg-[#09090b] text-zinc-100">
+    <div className="flex min-h-screen min-w-0 flex-col overflow-x-clip bg-[#09090B] text-[#FAFAFA]">
       <TopBar mode={mode} onMode={setMode} gemini={gemini} yt={yt} onSettings={openSettings} onPalette={openPalette} episodes={episodes} liveSessions={liveSessions} notify={notify} focusSignal={focusSignal} />
 
-      <main className="mx-auto w-full max-w-[1760px] min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-4">
+      <main className="mx-auto w-full max-w-[1760px] min-w-0 flex-1 space-y-2.5 px-3 py-2.5 sm:px-4">
         {mode === 'dashboard' ? (
           <DashboardView
             tab={dashTab}
@@ -1024,10 +1063,12 @@ export default function App() {
             <EpisodeBar
               episodes={episodes}
               episode={episode}
+              flashKey={flashEpKey}
               onSelect={setActiveId}
+              onRename={renameActiveEpisode}
               onStep={setPipelineStep}
               onPublish={setPublished}
-              onNew={newEpisode}
+              onNew={openQuickCreate}
               onFromIdea={openIdeaPicker}
               onQuickTeaser={openTeaser}
               onCoach={openCoach}
@@ -1137,8 +1178,20 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mx-auto mt-auto w-full max-w-[1760px] border-t border-[#27272a] px-3 pb-6 pt-3 text-[13px] text-zinc-500 sm:px-4">VScript v{APP_VERSION} · Dark audio workstation for @diovesper</footer>
+      <footer className="mx-auto mt-auto w-full max-w-[1760px] border-t border-white/[0.06] px-3 pb-6 pt-3 text-[13px] text-zinc-400 sm:px-4">
+        VScript v{APP_VERSION} · Sakura Noir Audio Workstation
+      </footer>
 
+      {quickCreateOpen && (
+        <Suspense fallback={null}>
+          <QuickCreateEpisodeModal
+            open
+            onClose={() => setQuickCreateOpen(false)}
+            episodes={episodes}
+            onCreate={createNewEpisodeWithTitle}
+          />
+        </Suspense>
+      )}
       {paletteOpen && (
         <Suspense fallback={null}>
           <CommandPaletteModal open onClose={() => setPaletteOpen(false)} commands={commands} />
@@ -1217,11 +1270,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {toast && (
-        <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border bg-[#121215] px-4 py-3 text-sm shadow-xl ${TOAST_TONES[toast.kind]}`}>
-          {toast.message}
-        </div>
-      )}
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

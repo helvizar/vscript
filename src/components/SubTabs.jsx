@@ -1,25 +1,34 @@
-// Underline sub-tab bar for Dashboard (Analytics / Lore / Series / Idea Vault / Hook & Title Bank / Schedule) and Episode Studio (Script / Packaging / Review / TikTok & IG Studio).
-// Props: tabs [{id,label}], value, onChange(id), label (aria), right (optional node)
+// Underline sub-tab bar for Dashboard and Episode Studio.
+// Active tab uses quiet luxury surface (#1E1E26) + crisp #FAFAFA text + thin Sakura Pink underline (#F5A6BA).
 
 export default function SubTabs({ tabs, value, onChange, label, right }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-[#27272a]">
+    <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.06]">
       <div role="tablist" aria-label={label} className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={value === t.id}
-            onClick={() => onChange(t.id)}
-            className={`vs-touch whitespace-nowrap border-b-2 px-4 py-2.5 text-[15px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60 ${
-              value === t.id ? 'border-amber-500 text-amber-400' : 'border-transparent text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            {t.label}
-            {t.count > 0 && <span className="ml-1.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs tabular-nums text-amber-300">{t.count}</span>}
-          </button>
-        ))}
+        {tabs.map((t) => {
+          const active = value === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onChange(t.id)}
+              className={`vs-touch vs-spring whitespace-nowrap rounded-t-lg border-b-2 px-3.5 py-2 text-[14px] font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F5A6BA]/60 sm:px-4 sm:text-[15px] ${
+                active
+                  ? 'border-[#F5A6BA] bg-[#1E1E26]/75 text-[#FAFAFA]'
+                  : 'border-transparent text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
+              }`}
+            >
+              {t.label}
+              {t.count > 0 && (
+                <span className="ml-1.5 rounded-full border border-[#F5A6BA]/35 bg-[#F5A6BA]/15 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-[#F5A6BA]">
+                  {t.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
       {right && <div className="ml-auto pb-1">{right}</div>}
     </div>

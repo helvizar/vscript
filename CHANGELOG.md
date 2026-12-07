@@ -3,6 +3,27 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.11.0] - 2026-12-07
+
+**Sakura Noir Design System Revamp, New VScript Brand Mark, Hybrid Tactile Spring & Expressive 3-Layer Feedback Engine, Quick Create & Inline Rename, Writer-First Script Studio (Focus Mode / Zen), and Zero Form Accessibility Issues**
+
+### Added
+- **New `VScript` Brand Mark & Favicon (`public/favicon.svg`, `BrandMark.jsx`, `TopBar.jsx`, `public/manifest.json`, `index.html`).** Replaced the legacy Vite icon and `VesperScript` manifest naming with a clean 2D geometric **Bold Ribbon Two-Tone `V` + Sparkle** mark (`#09090B` Matte Obsidian rounded tile, `#FAFAFA` left stem flowing smoothly at the bottom bend into `#F5A6BA` Sakura Pink right stem, accompanied by a 4-point Sakura sparkle engineered for `16×16` sharpness). Unified brand identity strictly around **`VScript`** across HTML `<title>`, PWA `manifest.json`, `TopBar`, footer, and tooltips.
+- **Quick Create Episode Modal (`QuickCreateEpisodeModal.jsx`).** Clicking `New Blank Episode` in `+ New ▾` (or `+ New Episode` in `Ctrl+K`) opens a focused single-field title dialog with immediate auto-focus, `Enter`-to-create, guaranteed-unique fallback numbering (`Untitled episode`, `Untitled episode 2`, …), highlight flash on `EpisodeBar`, and a named Emerald confirmation toast.
+- **1-Click Inline Episode Rename (`EpisodeBar.jsx`).** Added a pencil **Rename** button directly beside the episode selector (plus `Rename Episode` inside the `⋯` menu) that transforms the selector into an auto-focused inline text field (`Enter` or click-outside saves with toast confirmation; `Esc` cancels cleanly).
+- **Focus Mode / Zen (`ScriptStudioView.jsx`, `PhaseEditor.jsx`).** Added a **`Focus Mode (Zen)`** toggle (`Esc` to exit) in the 5-Act Script toolbar that hides non-essential side and paste panels so the 5-Act editor spans full width with a compact inline quick-cue strip.
+- **Expressive 3-Layer Feedback Engine (`ToastViewport.jsx`, `src/core/uiFeedback.js`).** Upgraded notifications to a stacked spring-animated toast viewport with status icons, semantic accent bars (Emerald `#34D399` for Created/Renamed/Saved, Crimson `#E11D48`/`#FB7185` for Deleted/Error, Sakura `#F5A6BA` for Copied/Info, Amber `#F59E0B` for Warning), item-specific naming, `.vs-flash-new` / `.vs-item-enter` / `.vs-item-exit` transitions, and `useActionLock` anti-double-click guards across **Episodes**, **Scenes / Acts (`PhaseCard`)**, **SFX Rows (`ProductionSheet`)**, **Idea Vault**, and **Lore**.
+
+### Changed
+- **Sakura Noir Design System (`src/index.css`, `ui.jsx`, `formKit.jsx`, `AppShell.jsx`, `TopBar.jsx`, `SubTabs.jsx`, `FocusWidget.jsx`, `ErrorBoundary.jsx`).** Elevated surfaces replace heavy border noise (`#09090B` Matte Obsidian canvas, `#111114` elevated panels, `#18181D` / `#202027` interactive fields, `border-white/[0.06]` subtle hairlines). Disciplined Sakura Pink (`#F5A6BA`, hover `#F9BDD0`, active `#E88EA6`) is reserved for primary CTAs with high-contrast `#09090B` `font-semibold` text, focus rings, and progress bars, while active navigation tabs use quiet-luxury `#1E1E26` surfaces with thin Sakura indicators and destructive actions use distinct Crimson (`#E11D48` / `#FB7185`). Raised micro-badge contrast (`0 quota`, version, sprint counter) and enforced `tabular-nums` across timers, durations, and word counters.
+- **Writer-First Above-the-Fold Script Studio (`FullScriptPastePanel.jsx`, `PacingBar.jsx`, `ScriptHud.jsx`, `CueToolbar.jsx`, `FreshnessCheck.jsx`).** Compacted `PacingBar` into a single horizontal strip, slimmed `FullScriptPastePanel` into a 1-row bar when collapsed/empty, and converted `ScriptHud`'s canon paragraph into a 1-line collapsible **`Dio Canon Summary ▾`** so **Act 1** and **Quick Cue Toolbar** both sit completely above the fold at `1024×904` and `1440px`.
+- **Dead Vite template asset cleanup.** Verified zero imports via impact audit and removed `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/vite.svg`, and unused `src/index.html` (retaining active `src/App.css` imported by `src/App.jsx`).
+
+### Fixed
+- **`TopBar.jsx` `< xl` status indicator.** Replaced the ambiguous 2-dot pill that resembled a toggle switch with explicit clickable **`AI`** and **`YT`** status badges opening Settings with descriptive tooltips.
+- **`PipelineTracker.jsx` step styling consistency.** Unified all non-active pending steps (including `3. SFX & Mix`) under consistent subdued Sakura Noir styling with clear Emerald done checks and Sakura active indicators.
+- **Chrome DevTools Form Accessibility Issues (`91 → 0`).** Added `useId()` automatic `id`/`name` injection in `formKit.jsx` `Field`, replaced non-input `<label htmlFor>` target in `IntegrationsModal.jsx` `SecretInput` preview with a `readOnly` `<input>`, and added unique `id`, `name`, and `aria-label` attributes across all `<input>`, `<select>`, and `<textarea>` controls.
+
 ## [1.10.0] - 2026-12-07
 
 **P0 Security & Stability Hardening, Atomic Backup Rollback & Multi-Tab Sync, Code-Splitting (-75% Entry Bundle), Revived Coach & Quick Modals, and 1024px Responsive Layout Declutter**

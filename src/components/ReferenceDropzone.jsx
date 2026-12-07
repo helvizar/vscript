@@ -72,6 +72,9 @@ export default function ReferenceDropzone({ image, onPick, onClear }) {
         )}
       </div>
       <input
+        id="ref-character-image"
+        name="ref-character-image"
+        aria-label="Character reference image file"
         ref={input}
         type="file"
         accept="image/png,image/jpeg,image/webp"

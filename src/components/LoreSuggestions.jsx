@@ -19,11 +19,11 @@ function Candidate({ c, onSave, onDismiss }) {
         <div className="mt-3 space-y-3">
           <div>
             <label htmlFor={`lt-${c.id}`} className="mb-1 block text-[13px] font-medium text-zinc-400">Fakta lore</label>
-            <textarea id={`lt-${c.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={2} className="w-full resize-y rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm leading-relaxed text-zinc-100 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40" />
+            <textarea id={`lt-${c.id}`} name={`lt-${c.id}`} value={text} onChange={(e) => setText(e.target.value)} rows={2} className="w-full resize-y rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 text-sm leading-relaxed text-[#FAFAFA] focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35" />
           </div>
           <div>
             <label htmlFor={`lc-${c.id}`} className="mb-1 block text-[13px] font-medium text-zinc-400">Kategori</label>
-            <select id={`lc-${c.id}`} value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 focus:border-amber-500/60 focus:outline-none">
+            <select id={`lc-${c.id}`} name={`lc-${c.id}`} value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 text-sm text-[#FAFAFA] focus:border-[#F5A6BA]/50 focus:outline-none">
               {LORE_CATEGORIES.map((k) => (
                 <option key={k} value={k}>{k}</option>
               ))}
@@ -32,31 +32,31 @@ function Candidate({ c, onSave, onDismiss }) {
         </div>
       ) : (
         <div className="mt-2 flex flex-wrap items-start gap-2">
-          <span className="rounded-full border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-[13px] text-zinc-400">{c.category}</span>
-          <p className="min-w-0 flex-1 text-sm leading-relaxed text-zinc-100">{c.text}</p>
+          <span className="rounded-full border border-white/[0.08] bg-[#18181D] px-2 py-0.5 text-[13px] text-zinc-300">{c.category}</span>
+          <p className="min-w-0 flex-1 text-sm leading-relaxed text-[#FAFAFA]">{c.text}</p>
         </div>
       )}
 
       {c.source && (
-        <blockquote className="mt-3 border-l-2 border-[#3f3f46] pl-3 text-[13px] italic leading-relaxed text-zinc-500">“{c.source}”</blockquote>
+        <blockquote className="mt-3 border-l-2 border-white/[0.14] pl-3 text-[13px] italic leading-relaxed text-zinc-400">“{c.source}”</blockquote>
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {editing ? (
           <>
-            <button type="button" disabled={!valid} onClick={() => onSave(c, { text: text.trim(), category })} className={`${BTN} border-amber-500 bg-amber-500 text-zinc-950 hover:bg-amber-400`}>
+            <button type="button" disabled={!valid} onClick={() => onSave(c, { text: text.trim(), category })} className={`${BTN} border-[#F5A6BA] bg-[#F5A6BA] font-semibold text-[#09090B] hover:bg-[#F9BDD0]`}>
               Simpan ke Lore
             </button>
-            <button type="button" onClick={() => { setEditing(false); setText(c.text); setCategory(c.category); }} className={`${BTN} border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600`}>
+            <button type="button" onClick={() => { setEditing(false); setText(c.text); setCategory(c.category); }} className={`${BTN} border-white/[0.08] bg-[#18181D] text-zinc-200 hover:border-white/[0.14]`}>
               Batal
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={() => onSave(c, { text: c.text, category: c.category })} className={`${BTN} border-amber-500 bg-amber-500 text-zinc-950 hover:bg-amber-400`}>
+            <button type="button" onClick={() => onSave(c, { text: c.text, category: c.category })} className={`${BTN} border-[#F5A6BA] bg-[#F5A6BA] font-semibold text-[#09090B] hover:bg-[#F9BDD0]`}>
               Masukin ke Lore
             </button>
-            <button type="button" onClick={() => setEditing(true)} className={`${BTN} border-[#27272a] bg-[#09090b] text-zinc-200 hover:border-zinc-600`}>
+            <button type="button" onClick={() => setEditing(true)} className={`${BTN} border-white/[0.08] bg-[#18181D] text-zinc-200 hover:border-white/[0.14]`}>
               Edit Dulu
             </button>
             <button type="button" onClick={() => onDismiss(c.id)} className={`${BTN} border-transparent bg-transparent text-zinc-400 hover:text-zinc-200`}>

@@ -27,12 +27,12 @@ export default function AmbientTester({ mode, volume, autoMute, muted, playing, 
           </button>
         ))}
       </div>
-      <label className="flex items-center gap-2 text-xs text-zinc-400">
+      <label htmlFor="ambient-volume" className="flex items-center gap-2 text-xs text-zinc-400">
         Volume {Math.round(volume * 100)}%
-        <input type="range" min="0" max="1" step="0.05" value={volume} onChange={(e) => onVolume(Number(e.target.value))} disabled={!supported || mode === 'off'} className="w-24 accent-amber-500" />
+        <input id="ambient-volume" name="ambient-volume" type="range" min="0" max="1" step="0.05" value={volume} onChange={(e) => onVolume(Number(e.target.value))} disabled={!supported || mode === 'off'} className="w-24 accent-[#F5A6BA]" />
       </label>
-      <label className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-[13px] transition-colors ${autoMute ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/40 text-amber-300'}`}>
-        <input type="checkbox" checked={autoMute} onChange={(e) => onAutoMute(e.target.checked)} className="accent-emerald-500" />
+      <label htmlFor="ambient-automute" className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-[13px] transition-colors ${autoMute ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/40 text-amber-300'}`}>
+        <input id="ambient-automute" name="ambient-automute" type="checkbox" checked={autoMute} onChange={(e) => onAutoMute(e.target.checked)} className="accent-emerald-500" />
         Auto-Mute on Play
       </label>
       {mode !== 'off' && (

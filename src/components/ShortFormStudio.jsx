@@ -276,8 +276,8 @@ export default function ShortFormStudio({ draft, setDraft, episode, notify, hasK
               </>
             )}
             {draft.mode !== 'teaser' && (
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
-                <input type="checkbox" checked={draft.promote} onChange={(e) => set({ promote: e.target.checked })} className="accent-amber-500" />
+              <label htmlFor={`${ids.topic}-promote`} className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+                <input id={`${ids.topic}-promote`} name="sf-promote" type="checkbox" checked={draft.promote} onChange={(e) => set({ promote: e.target.checked })} className="accent-[#F5A6BA]" />
                 Promote a YouTube upload <span className="text-[13px] text-zinc-500">(caption + pinned comment point to @diovesper{episodeTitle ? `, "${episodeTitle}"` : ''})</span>
               </label>
             )}
@@ -298,7 +298,7 @@ export default function ShortFormStudio({ draft, setDraft, episode, notify, hasK
                 <span className="text-[13px] text-zinc-500">Run it in a free web chat, paste the JSON back.</span>
               </div>
               <label htmlFor={ids.json} className="sr-only">JSON returned by the AI</label>
-              <textarea id={ids.json} value={bridgeJson} onChange={(e) => { setBridgeJson(e.target.value); setBridgeError(''); }} rows={5} spellCheck={false} placeholder={'{ "hook": "...", "body": "...", "caption": "...", "hashtags": ["#..."], "pinnedComment": "..." }'} className={`${INPUT} resize-y font-mono text-[13px]`} />
+              <textarea id={ids.json} name="sf-bridge-json" value={bridgeJson} onChange={(e) => { setBridgeJson(e.target.value); setBridgeError(''); }} rows={5} spellCheck={false} placeholder={'{ "hook": "...", "body": "...", "caption": "...", "hashtags": ["#..."], "pinnedComment": "..." }'} className={`${INPUT} resize-y font-mono text-[13px]`} />
               <div className="flex items-center gap-2">
                 <button type="button" onClick={applyBridge} disabled={!bridgeJson.trim()} className={BTN_AMBER}>Apply JSON</button>
                 {bridgeError && <p role="alert" className="text-[13px] text-rose-300">{bridgeError}</p>}
@@ -314,11 +314,13 @@ export default function ShortFormStudio({ draft, setDraft, episode, notify, hasK
         >
           <div className="space-y-4">
             <Section n={1} title="3-Second On-Screen Hook" hint="Bold overlay, 8 words or fewer" action={<span className={`text-[13px] tabular-nums ${out.hook.split(/\s+/).filter(Boolean).length > 8 ? 'text-amber-400' : 'text-zinc-600'}`}>{out.hook.split(/\s+/).filter(Boolean).length} words</span>}>
-              <input value={out.hook} onChange={(e) => setOut({ hook: e.target.value })} aria-label="Hook text" placeholder="e.g. Jam 2 pagi, kamu masih melek?" className={`${INPUT} text-base font-semibold`} />
+              <input id={`${ids.topic}-hook`} name="sf-out-hook" value={out.hook} onChange={(e) => setOut({ hook: e.target.value })} aria-label="Hook text" placeholder="e.g. Jam 2 pagi, kamu masih melek?" className={`${INPUT} text-base font-semibold`} />
             </Section>
 
             <Section n={2} title="Short-Form Script Body" hint="[SFX: ...], [PAUSE Xs] and vocal tags are not spoken" action={<span className="text-[13px] tabular-nums text-zinc-500">{est.words} words · {est.seconds}s</span>}>
               <textarea
+                id={`${ids.topic}-body`}
+                name="sf-out-body"
                 ref={bodyRef}
                 value={out.body}
                 onChange={(e) => setOut({ body: e.target.value })}
@@ -331,12 +333,12 @@ export default function ShortFormStudio({ draft, setDraft, episode, notify, hasK
             </Section>
 
             <Section n={3} title="TikTok & IG Reels Caption + Hashtags" action={<CopyButton value={`${out.caption}\n${out.hashtags}`.trim()} label="Copy" notify={notify} />}>
-              <textarea value={out.caption} onChange={(e) => setOut({ caption: e.target.value })} rows={2} aria-label="Caption" placeholder="Natural casual Indonesian. No em-dashes." className={`${INPUT} resize-y`} />
-              <input value={out.hashtags} onChange={(e) => setOut({ hashtags: e.target.value })} aria-label="Hashtags" placeholder="#asmrindonesia #roleplayasmr #m4f" className={INPUT} />
+              <textarea id={`${ids.topic}-caption`} name="sf-out-caption" value={out.caption} onChange={(e) => setOut({ caption: e.target.value })} rows={2} aria-label="Caption" placeholder="Natural casual Indonesian. No em-dashes." className={`${INPUT} resize-y`} />
+              <input id={`${ids.topic}-hashtags`} name="sf-out-hashtags" value={out.hashtags} onChange={(e) => setOut({ hashtags: e.target.value })} aria-label="Hashtags" placeholder="#asmrindonesia #roleplayasmr #m4f" className={INPUT} />
             </Section>
 
             <Section n={4} title="Pinned Comment CTA" hint="Optional. Points to @diovesper YouTube when promoting an episode" action={<CopyButton value={out.pinned} label="Copy" notify={notify} />}>
-              <textarea value={out.pinned} onChange={(e) => setOut({ pinned: e.target.value })} rows={2} aria-label="Pinned comment" className={`${INPUT} resize-y`} />
+              <textarea id={`${ids.topic}-pinned`} name="sf-out-pinned" value={out.pinned} onChange={(e) => setOut({ pinned: e.target.value })} rows={2} aria-label="Pinned comment" className={`${INPUT} resize-y`} />
             </Section>
           </div>
 

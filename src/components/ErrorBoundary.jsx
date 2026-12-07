@@ -89,16 +89,16 @@ export default class ErrorBoundary extends Component {
 
     const { errorMessage, backupStatus } = this.state;
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] p-4 text-zinc-100">
+      <div className="flex min-h-screen items-center justify-center bg-[#09090B] p-4 text-[#FAFAFA]">
         <div
           role="alert"
-          className="w-full max-w-lg space-y-4 rounded-xl border border-[#27272a] bg-[#121215] p-6 shadow-2xl"
+          className="w-full max-w-lg space-y-4 rounded-xl border border-white/[0.08] bg-[#111114] p-6 shadow-2xl"
         >
           <div className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-rose-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#FB7185]">
               VScript Recovery Mode
             </p>
-            <h1 className="text-lg font-semibold text-zinc-100">
+            <h1 className="text-lg font-semibold text-[#FAFAFA]">
               Something went wrong in the workspace
             </h1>
             <p className="text-sm leading-relaxed text-zinc-400">
@@ -106,7 +106,7 @@ export default class ErrorBoundary extends Component {
             </p>
           </div>
 
-          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          <div className="rounded-lg border border-[#FB7185]/35 bg-[#E11D48]/15 px-3 py-2 text-sm text-rose-200">
             {errorMessage}
           </div>
 
@@ -114,14 +114,14 @@ export default class ErrorBoundary extends Component {
             <button
               type="button"
               onClick={this.handleReload}
-              className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              className="vs-spring rounded-lg bg-[#F5A6BA] px-4 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70"
             >
               Reload App
             </button>
             <button
               type="button"
               onClick={this.handleExportEmergency}
-              className="rounded-lg border border-[#27272a] bg-[#09090b] px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+              className="vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-4 py-2 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
             >
               Export Emergency Backup
             </button>
@@ -130,7 +130,7 @@ export default class ErrorBoundary extends Component {
           {backupStatus && (
             <p
               role="status"
-              className={`text-[13px] ${backupStatus.tone === 'ok' ? 'text-emerald-400' : 'text-rose-400'}`}
+              className={`text-[13px] ${backupStatus.tone === 'ok' ? 'text-[#34D399]' : 'text-[#FB7185]'}`}
             >
               {backupStatus.text}
             </p>

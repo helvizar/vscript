@@ -197,11 +197,11 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
       )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          <input type="checkbox" checked={regularsOn} onChange={(e) => setRegularsOn(e.target.checked)} className="h-4 w-4 accent-amber-500" />
+        <label htmlFor="rel-regulars-on" className="flex items-center gap-2 text-sm text-zinc-300">
+          <input id="rel-regulars-on" name="rel-regulars-on" type="checkbox" checked={regularsOn} onChange={(e) => setRegularsOn(e.target.checked)} className="h-4 w-4 accent-[#F5A6BA]" />
           Warm check-in for regular viewers
         </label>
-        <input value={regulars} onChange={(e) => setRegulars(e.target.value)} disabled={!regularsOn} aria-label="Regular viewer names, comma separated" placeholder="Selena, Eryn" className={`${INPUT} max-w-xs`} />
+        <input id="rel-regulars-names" name="rel-regulars-names" value={regulars} onChange={(e) => setRegulars(e.target.value)} disabled={!regularsOn} aria-label="Regular viewer names, comma separated" placeholder="Selena, Eryn" className={`${INPUT} max-w-xs`} />
         <button type="button" onClick={() => setPasteOpen((v) => !v)} aria-expanded={pasteOpen} className={BTN_SMALL}>
           Paste AI result
         </button>
@@ -210,7 +210,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
       {pasteOpen && (
         <div className="space-y-2 rounded-lg border border-[#27272a] bg-[#09090b] p-3">
           <p className="text-[13px] text-zinc-400">Run the copied prompt in a free web chat, then paste the JSON it returns here.</p>
-          <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={5} spellCheck={false} placeholder='{ "openingQuote": [...], "synopsis": "...", "hashtags": [...], "premierePost": "..." }' className={`${INPUT} font-mono text-[13px]`} aria-label="Pasted JSON" />
+          <textarea id="rel-paste-json" name="rel-paste-json" value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={5} spellCheck={false} placeholder='{ "openingQuote": [...], "synopsis": "...", "hashtags": [...], "premierePost": "..." }' className={`${INPUT} font-mono text-[13px]`} aria-label="Pasted JSON" />
           <button type="button" onClick={applyPasted} disabled={!pasteText.trim()} className={BTN}>
             Apply JSON
           </button>
@@ -221,15 +221,15 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
       <div className="space-y-4">
         <div className="space-y-1.5">
           <BlockHeader n={1} title="Opening Quote" hint="2-3 verbatim teaser lines from the script." />
-          <textarea value={d.openingQuote} onChange={(e) => setDesc({ openingQuote: e.target.value })} rows={3} className={INPUT} aria-label="Opening quote" />
+          <textarea id="rel-opening-quote" name="rel-opening-quote" value={d.openingQuote} onChange={(e) => setDesc({ openingQuote: e.target.value })} rows={3} className={INPUT} aria-label="Opening quote" />
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={2} title="Story Hook / Synopsis" hint="2-3 casual Bahasa Indonesia sentences. No spoilers." />
-          <textarea value={d.synopsis} onChange={(e) => setDesc({ synopsis: e.target.value })} rows={3} className={INPUT} aria-label="Story hook" />
+          <textarea id="rel-synopsis" name="rel-synopsis" value={d.synopsis} onChange={(e) => setDesc({ synopsis: e.target.value })} rows={3} className={INPUT} aria-label="Story hook" />
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={3} title="Headphone / Earphone Note" />
-          <input value={d.headphoneNote} onChange={(e) => setDesc({ headphoneNote: e.target.value })} className={INPUT} aria-label="Headphone note" />
+          <input id="rel-headphone-note" name="rel-headphone-note" value={d.headphoneNote} onChange={(e) => setDesc({ headphoneNote: e.target.value })} className={INPUT} aria-label="Headphone note" />
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={4} title="Chapter Timestamps" hint="Auto-Chapters (MM:SS), synced live to the current 5-Act durations in the editor." />
@@ -237,15 +237,15 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={5} title="@diovesper Social Links" hint="YouTube, TikTok, Instagram, X." />
-          <textarea value={d.socialLinks || SOCIAL_LINKS} onChange={(e) => setDesc({ socialLinks: e.target.value })} rows={4} className={`${INPUT} font-mono text-[13px]`} aria-label="Social links" />
+          <textarea id="rel-social-links" name="rel-social-links" value={d.socialLinks || SOCIAL_LINKS} onChange={(e) => setDesc({ socialLinks: e.target.value })} rows={4} className={`${INPUT} font-mono text-[13px]`} aria-label="Social links" />
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={6} title="Disclaimer" hint="Fictional M4F audio roleplay, 100% human voice acting." />
-          <textarea value={parts.disclaimer} onChange={(e) => setDesc({ disclaimer: e.target.value })} rows={2} className={INPUT} aria-label="Disclaimer" />
+          <textarea id="rel-disclaimer" name="rel-disclaimer" value={parts.disclaimer} onChange={(e) => setDesc({ disclaimer: e.target.value })} rows={2} className={INPUT} aria-label="Disclaimer" />
         </div>
         <div className="space-y-1.5">
           <BlockHeader n={7} title="Hashtags" hint="3-5 Indonesian ASMR / roleplay hashtags." />
-          <input value={d.hashtags} onChange={(e) => setDesc({ hashtags: e.target.value })} placeholder="#asmrindonesia #roleplayasmr #m4f" className={INPUT} aria-label="Hashtags" />
+          <input id="rel-hashtags" name="rel-hashtags" value={d.hashtags} onChange={(e) => setDesc({ hashtags: e.target.value })} placeholder="#asmrindonesia #roleplayasmr #m4f" className={INPUT} aria-label="Hashtags" />
         </div>
       </div>
 
@@ -279,22 +279,22 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
           </div>
           <CopyBtn value={premiere} label="Copy post" onFail={copyFailed} />
         </div>
-        <textarea value={premiere} onChange={(e) => setPremiere(e.target.value)} onBlur={(e) => setPremiere(lowercaseCommunity(e.target.value))} rows={4} className={INPUT} aria-label="Community premiere post" />
+        <textarea id="rel-premiere-post" name="rel-premiere-post" value={premiere} onChange={(e) => setPremiere(e.target.value)} onBlur={(e) => setPremiere(lowercaseCommunity(e.target.value))} rows={4} className={INPUT} aria-label="Community premiere post" />
         <Warnings text={premiere} />
       </div>
 
       {/* Comment reply */}
       <div className="space-y-2 border-t border-[#27272a] pt-5">
         <h4 className="text-sm font-semibold text-zinc-100">Comment Reply Generator</h4>
-        <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Paste the comment you want to answer" className={INPUT} aria-label="Comment to reply to" />
+        <textarea id="rel-comment-source" name="rel-comment-source" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Paste the comment you want to answer" className={INPUT} aria-label="Comment to reply to" />
         <div className="flex flex-wrap items-center gap-2">
-          <input value={viewer} onChange={(e) => setViewer(e.target.value)} placeholder="Viewer name (optional, e.g. Selena)" aria-label="Viewer name" className={`${INPUT} max-w-xs`} />
+          <input id="rel-viewer-name" name="rel-viewer-name" value={viewer} onChange={(e) => setViewer(e.target.value)} placeholder="Viewer name (optional, e.g. Selena)" aria-label="Viewer name" className={`${INPUT} max-w-xs`} />
           <CopyBtn value={comment.trim() ? replyPrompt() : ''} label="Copy Prompt (0 quota)" onFail={copyFailed} />
           <button type="button" onClick={makeReply} disabled={busy !== '' || !comment.trim()} className={BTN}>
             {busy === 'reply' ? 'Writing…' : 'Generate reply'}
           </button>
         </div>
-        <textarea value={reply} onChange={(e) => setReply(e.target.value)} onBlur={(e) => setReply(lowercaseCommunity(e.target.value))} rows={3} placeholder="The reply appears here. You can edit it." className={INPUT} aria-label="Generated reply" />
+        <textarea id="rel-comment-reply" name="rel-comment-reply" value={reply} onChange={(e) => setReply(e.target.value)} onBlur={(e) => setReply(lowercaseCommunity(e.target.value))} rows={3} placeholder="The reply appears here. You can edit it." className={INPUT} aria-label="Generated reply" />
         <div className="flex items-start justify-between gap-2">
           <Warnings text={reply} />
           <CopyBtn value={reply} label="Copy reply" onFail={copyFailed} />
