@@ -95,15 +95,32 @@ export function signOut() {
 // HTTP helper
 // ---------------------------------------------------------------------------
 
-async function apiGet(base, params, accessToken) {
-  const res = await fetch(`${base}?${new URLSearchParams(params)}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+const REQUEST_TIMEOUT_MS = 25_000;
+
+async function apiGet(base, params, accessToken, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
   let data = null;
   try {
-    data = await res.json();
-  } catch {
-    // Non-JSON body; handled below.
+    res = await fetch(`${base}?${new URLSearchParams(params)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: controller.signal,
+    });
+    try {
+      data = await res.json();
+    } catch {
+      // Non-JSON body; handled below.
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError') {
+      const err = new Error(`YouTube request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`);
+      err.kind = 'timeout';
+      throw err;
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) {
     const err = new Error(`YouTube ${res.status}: ${data?.error?.message || res.statusText}`);

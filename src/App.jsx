@@ -13,7 +13,7 @@ import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import TopBar from './components/TopBar.jsx';
 import './App.css';
-import { SHORT_CUT_TARGET_SECONDS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText } from './core/schema.js';
+import { SHORT_CUT_TARGET_SECONDS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText, selectPacket } from './core/schema.js';
 import { mergeLegacyBlocks } from './core/legacyMerge.js';
 import { downloadWorkspaceBackup } from './core/backupDownload.js';
 import { buildCommands } from './core/commands.js';

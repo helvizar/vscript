@@ -60,13 +60,30 @@ const asString = (v, fallback = '') => (typeof v === 'string' && v.trim() ? v.tr
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const normalizeModelName = (m) => (String(m).startsWith('models/') ? m : `models/${m}`);
 
-async function requestJson(url, init) {
-  const res = await fetch(url, init);
+const REQUEST_TIMEOUT_MS = 60_000;
+const MODEL_LIST_TIMEOUT_MS = 20_000;
+
+async function requestJson(url, init = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res;
   let data = null;
   try {
-    data = await res.json();
-  } catch {
-    // Non-JSON body; handled below.
+    res = await fetch(url, { ...init, signal: controller.signal });
+    try {
+      data = await res.json();
+    } catch {
+      // Non-JSON body; handled below.
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError') {
+      const err = new Error(`Gemini request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`);
+      err.kind = 'timeout';
+      throw err;
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) {
     const msg = data?.error?.message || res.statusText || 'Request failed';
@@ -122,9 +139,13 @@ export async function fetchAvailableGeminiModels(apiKeyInput) {
   let pageToken = '';
   do {
     const url =
-      `${API_BASE}/models?pageSize=1000&key=${encodeURIComponent(apiKey)}` +
+      `${API_BASE}/models?pageSize=1000` +
       (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
-    const data = await requestJson(url);
+    const data = await requestJson(
+      url,
+      { headers: { 'x-goog-api-key': apiKey } },
+      MODEL_LIST_TIMEOUT_MS
+    );
     raw.push(...(data.models || []));
     pageToken = data.nextPageToken || '';
   } while (pageToken);
@@ -148,20 +169,32 @@ export async function fetchAvailableGeminiModels(apiKeyInput) {
 
 /** Fetches models and saves the best one as the selected model. Use for the Settings "Detect" button. */
 export async function detectAndSaveBestModel(apiKey = loadSettings().geminiApiKey) {
-  // Detect lists what the key can see. The call chain itself is still the strict MODEL_CHAIN.
   const models = await fetchAvailableGeminiModels(apiKey);
   if (models[0]) saveSelectedModel({ name: models[0].name, displayName: models[0].displayName });
   return models;
 }
 
 /**
- * Models to try, in order: always the strict MODEL_CHAIN. A preferred model (explicit > manual override > saved)
- * only moves the chain's start when it is one of the three; anything else (including any flash-lite) is ignored.
+ * Models to try, in order: explicit preferred > manual override > saved selected model,
+ * followed by the default MODEL_CHAIN as fallbacks. Any model matching EXCLUDED_MODELS
+ * (including flash-lite, embed, imagen, etc.) is always blocked.
  */
 export async function buildModelChain(_apiKey, preferred) {
   const st = loadSettings();
-  const wanted = normalizeModelName(preferred || st.geminiModelOverride || st.geminiModel || MODEL_CHAIN[0]);
-  return MODEL_CHAIN.includes(wanted) ? [wanted, ...MODEL_CHAIN.filter((m) => m !== wanted)] : [...MODEL_CHAIN];
+  const candidates = [preferred, st.geminiModelOverride, st.geminiModel]
+    .map((m) => String(m || '').trim())
+    .filter(Boolean)
+    .map(normalizeModelName)
+    .filter((m) => !EXCLUDED_MODELS.test(m));
+  const seen = new Set();
+  const chain = [];
+  for (const m of [...candidates, ...MODEL_CHAIN]) {
+    if (!seen.has(m)) {
+      seen.add(m);
+      chain.push(m);
+    }
+  }
+  return chain;
 }
 
 /** The model that would be tried first. */
@@ -179,10 +212,13 @@ const isModelProblem = (e) => e.status === 404 || e.kind === 'empty' || e.kind =
 const isKeyProblem = (e) => e.status === 401 || e.status === 403 || (e.status === 400 && /api key|API_KEY/i.test(e.message || ''));
 
 async function requestOnce(apiKey, modelName, system, parts, temperature) {
-  const url = `${API_BASE}/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `${API_BASE}/${modelName}:generateContent`;
   const data = await requestJson(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: 'user', parts }],
