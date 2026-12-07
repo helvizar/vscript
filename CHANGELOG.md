@@ -3,6 +3,28 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] - 2026-12-07
+
+**P0 Security & Stability Hardening, Atomic Backup Rollback & Multi-Tab Sync, Code-Splitting (-75% Entry Bundle), Revived Coach & Quick Modals, and 1024px Responsive Layout Declutter**
+
+### Fixed
+- **`selectPacket` runtime crash in Packaging & SEO.** Imported `selectPacket` in `src/App.jsx` so `Generate 3 A/B Packets` saves and activates Option 1 without throwing `ReferenceError`.
+- **Gemini API key transport & network timeout guards.** Moved the Gemini API key out of URL query strings (`?key=...`) into the `x-goog-api-key` HTTP header (`geminiService.js`), and added `AbortController` timeouts to both `requestJson()` (60s / 20s) and `youtubeService.js` `apiGet()` (25s) with clear timeout errors so hung requests never stall the UI or rate-limit queue.
+- **Model selection synchronization.** Updated `buildModelChain()` in `geminiService.js` to honor the user's selected model / `geminiModelOverride` from Settings first while continuing to block `EXCLUDED_MODELS` (such as `flash-lite`) and falling back to the default `MODEL_CHAIN`.
+- **1024px horizontal overflow & sticky header alignment.** Added `min-w-0` and `overflow-x-clip` layout guards across `App.jsx`, `ui.jsx`, `ScriptHud.jsx`, and `FullScriptPastePanel.jsx`, compacted `TopBar` and `FocusWidget` below `xl`, and synced `--vs-header` dynamically via `ResizeObserver` so sticky sidebars never collide with the header.
+
+### Added
+- **Global `ErrorBoundary` with Emergency Backup.** Wrapped `<App />` in `src/components/ErrorBoundary.jsx` (Dark Audio Workstation recovery UI) featuring **Reload App** and **Export Emergency Backup** (downloads all `vscript_*` localStorage keys as JSON while stripping `geminiApiKey`).
+- **Atomic `importBackup()` with snapshot & rollback + Multi-Tab Storage Sync.** `importBackup()` in `storageAdapter.js` now validates and normalizes payloads in memory, snapshots all `vscript_*` keys before writing, and automatically rolls back on write failures (e.g. `QuotaExceededError`), preserving v4–v6 compatibility. `App.jsx` now skips redundant mount autosaves and syncs cross-tab edits via `window.addEventListener('storage', ...)` without infinite write loops.
+- **Episode Coach & Pre-Publish Health Modal (`EpisodeCoachModal.jsx`).** Activated `aiCoachEngine.js` (0-quota audit across Runtime, Retention, Pacing, Thumbnail, and SEO with one-click fixes + optional **Run AI Coach**) paired with `BenchmarkSections` (`ContextSections.jsx`), accessible from the `EpisodeBar` **Coach** button and `Ctrl+K`.
+- **Quick Lore & Visual Canon Modal (`LoreManagerModal.jsx`).** Activated as a lazy-loaded quick-reference modal from `ScriptHud`, `PackagingTab`, and `Ctrl+K`, with copy feedback (`Copied ✓`) on `DIO_VISUAL_PROMPT` and inline delete confirmation.
+- **Full Script Audit & Canon Inspector (`ScriptAuditModal.jsx`).** Activated `AuditFlagsSection` and `LorePronounSection` (`ContextSections.jsx`) via **View all flags** in `ScriptHud`.
+- **Quick Short-Form Teaser (`QuickTeaserModal.jsx`) & Quick Idea Picker (`QuickIdeaPickerModal.jsx`).** Composed `TikTokStudioTab.jsx` as a thin wrapper over `ShortFormStudio.jsx` (removing ~350 lines of duplication), exposed a lightweight script-only **Quick Teaser** modal without loading `VideoRenderer`, and revived `IdeaVaultPanel.jsx` as a **+ From Idea** picker modal in `EpisodeBar`, `ScheduleTab`, and `Ctrl+K`.
+
+### Changed
+- **Code-splitting & render optimization.** Added `React.lazy()` + `<Suspense>` across tabs and modals, split `react-vendor` in `vite.config.js`, dynamically imported `sopParser.js`, unmounted closed modals (including all 3 `TeleprompterModal` instances), split autosave into per-store effects, and cleaned 13 Oxlint warnings (`59 → 46`). Initial entry JS chunk dropped ~75% (`791.52 kB → ~212 kB`) with zero Vite `> 500 kB` chunk warnings.
+- **Decluttered `EpisodeBar`, `PipelineTracker`, and `FullScriptPastePanel`.** Grouped `EpisodeBar` actions into 1 clean row (`+ New ▾`, `Export ▾`, `Coach`, `Recording Studio`, and `⋯` with inline rose delete confirmation), compacted `PipelineTracker` into a single horizontal stepper row, and tidied `FullScriptPastePanel` buttons with `0 quota` badges.
+
 ## [1.9.0] - 2026-12-05
 
 **Pipeline direction fix, clickable Schedule calendar, masked credentials, Hook & Title Bank, Ctrl+K Command Palette, Focus Sprint Timer & Daily Word Target, True WPM Audio Calibrator, Live Studio Q&A Deck & Regular Supporters Cheat-Sheet**
