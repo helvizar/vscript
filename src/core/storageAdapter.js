@@ -487,11 +487,43 @@ export function inspectBackup(json) {
   };
 }
 
+function snapshotVScriptStorage() {
+  const snap = new Map();
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith('vscript_')) {
+      const value = localStorage.getItem(key);
+      if (value !== null) snap.set(key, value);
+    }
+  }
+  return snap;
+}
+
+function restoreVScriptStorage(snapshot) {
+  const currentKeys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith('vscript_')) currentKeys.push(key);
+  }
+  // Remove new or modified keys first to free quota before writing back the snapshot.
+  for (const key of currentKeys) {
+    if (!snapshot.has(key) || localStorage.getItem(key) !== snapshot.get(key)) {
+      localStorage.removeItem(key);
+    }
+  }
+  for (const [key, value] of snapshot.entries()) {
+    if (localStorage.getItem(key) !== value) {
+      localStorage.setItem(key, value);
+    }
+  }
+}
+
 /**
- * Imports a backup made by exportBackup (any version). mode 'merge' (default) keeps existing episodes,
+ * Imports a backup made by exportBackup (any version, including v4-v6). mode 'merge' (default) keeps existing episodes,
  * presets and decks and lets the imported one win on the same id; 'replace' discards the existing ones first.
  * Older episodes are upgraded on the way in. Lore rules in the file replace the current rules.
  * Presets and decks are only touched if the file contains them. Backup settings never overwrite the saved API key.
+ * Atomic: takes an in-memory snapshot of all `vscript_*` keys before writing and rolls back if any write fails.
  * Returns { imported, total, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes, plans, questions }.
  */
 export function importBackup(json, { mode = 'merge' } = {}) {
@@ -501,84 +533,140 @@ export function importBackup(json, { mode = 'merge' } = {}) {
   } catch {
     throw new Error('Backup file is not valid JSON.');
   }
-  if (!data || data.app !== 'VScript' || !Array.isArray(data.episodes)) {
+  if (!data || typeof data !== 'object' || data.app !== 'VScript' || !Array.isArray(data.episodes)) {
     throw new Error('This file is not a VScript backup.');
   }
+  if (mode !== 'merge' && mode !== 'replace') {
+    throw new Error(`Unsupported import mode: ${mode}.`);
+  }
 
+  // Prepare and normalize all payloads in memory before mutating localStorage.
   const incoming = data.episodes.map(migrateScriptSchema);
-  const ids = new Set(incoming.map((e) => e.id));
-  const kept = mode === 'replace' ? [] : loadEpisodes().filter((e) => !ids.has(e.id));
-  saveEpisodes([...incoming, ...kept]);
+  const epIds = new Set(incoming.map((e) => e.id));
+  const kept = mode === 'replace' ? [] : loadEpisodes().filter((e) => !epIds.has(e.id));
+  const nextEpisodes = [...incoming, ...kept];
 
-  if (Array.isArray(data.loreRules)) saveLoreRules(data.loreRules);
-  if (data.pinnedRules) savePinnedRules(data.pinnedRules);
-  if (Array.isArray(data.discoveredLore)) saveDiscoveredLoreRaw(data.discoveredLore);
+  let nextIdeas = null;
   let ideas = 0;
   if (Array.isArray(data.ideaVault)) {
     const incomingIdeas = normalizeIdeaVault(data.ideaVault);
     const ideaIds = new Set(incomingIdeas.map((i) => i.id));
     const keptIdeas = mode === 'replace' ? [] : loadIdeaVault().filter((i) => !ideaIds.has(i.id));
-    saveIdeaVault([...incomingIdeas, ...keptIdeas]);
+    nextIdeas = [...incomingIdeas, ...keptIdeas];
     ideas = incomingIdeas.length;
   }
-  if (data.shortDraft) saveShortDraft(data.shortDraft);
+
+  let nextLive = null;
   let liveSessions = 0;
   if (Array.isArray(data.liveSessions)) {
     const incomingLive = normalizeLiveSessions(data.liveSessions);
     const liveIds = new Set(incomingLive.map((i) => i.id));
     const keptLive = mode === 'replace' ? [] : loadLiveSessions().filter((i) => !liveIds.has(i.id));
-    saveLiveSessions([...incomingLive, ...keptLive]);
+    nextLive = [...incomingLive, ...keptLive];
     liveSessions = incomingLive.length;
   }
+
+  let nextSwipes = null;
   let swipes = 0;
   if (Array.isArray(data.swipeFile)) {
     const incomingSwipes = normalizeSwipeFile(data.swipeFile);
     const swipeIds = new Set(incomingSwipes.map((i) => i.id));
     const keptSwipes = mode === 'replace' ? [] : loadSwipeFile().filter((i) => !swipeIds.has(i.id));
-    saveSwipeFile([...incomingSwipes, ...keptSwipes]);
+    nextSwipes = [...incomingSwipes, ...keptSwipes];
     swipes = incomingSwipes.length;
   }
-  if (data.schedulePrefs) saveSchedulePrefs(data.schedulePrefs);
+
+  let nextPlans = null;
   let plans = 0;
   if (Array.isArray(data.calendarPlans)) {
     const incomingPlans = normalizePlans(data.calendarPlans);
     const planIds = new Set(incomingPlans.map((i) => i.id));
     const keptPlans = mode === 'replace' ? [] : loadCalendarPlans().filter((i) => !planIds.has(i.id));
-    saveCalendarPlans([...incomingPlans, ...keptPlans]);
+    nextPlans = [...incomingPlans, ...keptPlans];
     plans = incomingPlans.length;
   }
+
+  let nextQa = null;
   let questions = 0;
   if (Array.isArray(data.qaDeck)) {
     const incomingQa = normalizeQaDeck(data.qaDeck);
     const qaIds = new Set(incomingQa.map((i) => i.id));
     const keptQa = mode === 'replace' ? [] : loadQaDeck().filter((i) => !qaIds.has(i.id));
-    saveQaDeck([...incomingQa, ...keptQa]);
+    nextQa = [...incomingQa, ...keptQa];
     questions = incomingQa.length;
   }
+
+  let nextSupporters = null;
   if (data.supporterSheet && typeof data.supporterSheet === 'object') {
     const incomingSheet = normalizeSupporterSheet(data.supporterSheet);
-    if (mode === 'replace') saveSupporters(incomingSheet);
+    if (mode === 'replace') nextSupporters = incomingSheet;
     else {
       const cur = loadSupporters();
-      const ids = new Set(incomingSheet.supporters.map((x) => x.id));
-      saveSupporters({ supporters: [...incomingSheet.supporters, ...cur.supporters.filter((x) => !ids.has(x.id))], jokes: incomingSheet.jokes || cur.jokes, reminders: incomingSheet.reminders || cur.reminders });
+      const supIds = new Set(incomingSheet.supporters.map((x) => x.id));
+      nextSupporters = {
+        supporters: [...incomingSheet.supporters, ...cur.supporters.filter((x) => !supIds.has(x.id))],
+        jokes: incomingSheet.jokes || cur.jokes,
+        reminders: incomingSheet.reminders || cur.reminders,
+      };
     }
   }
+
+  let nextSettingsPatch = null;
   if (data.settings && typeof data.settings === 'object') {
-    const { geminiApiKey, ...rest } = data.settings;
-    saveSettings(rest);
+    const { geminiApiKey: _omitted, ...rest } = data.settings;
+    nextSettingsPatch = rest;
   }
 
-  const importList = (key, normalize, list) => {
-    if (!Array.isArray(list)) return 0;
+  const prepareList = (key, normalize, list) => {
+    if (!Array.isArray(list)) return { count: 0, items: null };
     const items = list.map(normalize);
     const itemIds = new Set(items.map((i) => i.id));
     const existing = mode === 'replace' ? [] : loadList(key, normalize).filter((i) => !itemIds.has(i.id));
-    write(key, [...items, ...existing].sort(newestFirst));
-    return items.length;
+    return { count: items.length, items: [...items, ...existing].sort(newestFirst) };
   };
-  const continuityPresets = importList(STORAGE_KEYS.continuity, normalizeContinuityPreset, data.continuityPresets);
-  const liveStreamDecks = importList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, data.liveStreamDecks);
+  const nextContinuity = prepareList(STORAGE_KEYS.continuity, normalizeContinuityPreset, data.continuityPresets);
+  const nextLiveDecks = prepareList(STORAGE_KEYS.liveStream, normalizeLiveStreamDeck, data.liveStreamDecks);
 
-  return { imported: incoming.length, total: incoming.length + kept.length, continuityPresets, liveStreamDecks, ideas, liveSessions, swipes, plans, questions };
+  // Snapshot all existing vscript_* keys so any mid-import failure can roll back cleanly.
+  const snapshot = snapshotVScriptStorage();
+  try {
+    saveEpisodes(nextEpisodes);
+    if (Array.isArray(data.loreRules)) saveLoreRules(data.loreRules);
+    if (data.pinnedRules) savePinnedRules(data.pinnedRules);
+    if (Array.isArray(data.discoveredLore)) saveDiscoveredLoreRaw(data.discoveredLore);
+    if (nextIdeas) saveIdeaVault(nextIdeas);
+    if (data.shortDraft) saveShortDraft(data.shortDraft);
+    if (nextLive) saveLiveSessions(nextLive);
+    if (nextSwipes) saveSwipeFile(nextSwipes);
+    if (data.schedulePrefs) saveSchedulePrefs(data.schedulePrefs);
+    if (nextPlans) saveCalendarPlans(nextPlans);
+    if (nextQa) saveQaDeck(nextQa);
+    if (nextSupporters) saveSupporters(nextSupporters);
+    if (nextSettingsPatch) saveSettings(nextSettingsPatch);
+    if (nextContinuity.items) write(STORAGE_KEYS.continuity, nextContinuity.items);
+    if (nextLiveDecks.items) write(STORAGE_KEYS.liveStream, nextLiveDecks.items);
+  } catch (err) {
+    try {
+      restoreVScriptStorage(snapshot);
+    } catch (rbErr) {
+      throw new Error(
+        `Backup import failed (${err?.message || 'storage error'}) and rollback could not complete (${rbErr?.message || 'error'}).`
+      );
+    }
+    throw new Error(
+      `Backup import failed (${err?.message || 'storage error'}). Your previous workspace data was safely restored.`
+    );
+  }
+
+  return {
+    imported: incoming.length,
+    total: nextEpisodes.length,
+    continuityPresets: nextContinuity.count,
+    liveStreamDecks: nextLiveDecks.count,
+    ideas,
+    liveSessions,
+    swipes,
+    plans,
+    questions,
+  };
 }

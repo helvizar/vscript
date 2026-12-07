@@ -13,7 +13,7 @@ import SubTabs, { STUDIO_TABS } from './components/SubTabs.jsx';
 import TeleprompterModal from './components/TeleprompterModal.jsx'; // the Recording Studio
 import TopBar from './components/TopBar.jsx';
 import './App.css';
-import { SHORT_CUT_TARGET_SECONDS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText, selectPacket } from './core/schema.js';
+import { SHORT_CUT_TARGET_SECONDS, STORAGE_KEYS, pipelineFields, createEpisode, normalizeBlock, normalizePhaseHeaders, normalizePolish, normalizeProductionSheet, pauseFromText, selectPacket } from './core/schema.js';
 import { mergeLegacyBlocks } from './core/legacyMerge.js';
 import { downloadWorkspaceBackup } from './core/backupDownload.js';
 import { buildCommands } from './core/commands.js';
@@ -119,11 +119,25 @@ export default function App() {
     setRefImage(null);
   }, [activeId]);
 
-  // Save 400 ms after the last change.
+  // Track the last saved or storage-hydrated reference for each autosaved slice so mount
+  // (including React StrictMode) and cross-tab sync never trigger redundant writes or loops.
+  const syncedEpisodesRef = useRef(episodes);
+  const syncedIdeaVaultRef = useRef(ideaVault);
+  const syncedShortDraftRef = useRef(shortDraft);
+  const syncedLiveSessionsRef = useRef(liveSessions);
+  const syncedSwipeFileRef = useRef(swipeFile);
+  const syncedSchedulePrefsRef = useRef(schedulePrefs);
+  const syncedCalendarPlansRef = useRef(calendarPlans);
+  const syncedQaDeckRef = useRef(qaDeck);
+  const syncedSupportersRef = useRef(supporters);
+
+  // Save 400 ms after the last user change.
   useEffect(() => {
+    if (syncedEpisodesRef.current === episodes) return undefined;
     const timer = setTimeout(() => {
       try {
         saveEpisodes(episodes);
+        syncedEpisodesRef.current = episodes;
       } catch (e) {
         notify('error', e.message);
       }
@@ -131,12 +145,21 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [episodes, notify]);
 
-  // Idea Vault and the TikTok & IG draft: saved 400 ms after the last change.
+  // Idea Vault and the TikTok & IG draft: saved 400 ms after the last user change.
   useEffect(() => {
+    const dirtyIdeas = syncedIdeaVaultRef.current !== ideaVault;
+    const dirtyShort = syncedShortDraftRef.current !== shortDraft;
+    if (!dirtyIdeas && !dirtyShort) return undefined;
     const timer = setTimeout(() => {
       try {
-        saveIdeaVault(ideaVault);
-        saveShortDraft(shortDraft);
+        if (dirtyIdeas) {
+          saveIdeaVault(ideaVault);
+          syncedIdeaVaultRef.current = ideaVault;
+        }
+        if (dirtyShort) {
+          saveShortDraft(shortDraft);
+          syncedShortDraftRef.current = shortDraft;
+        }
       } catch (e) {
         notify('error', e.message);
       }
@@ -145,22 +168,175 @@ export default function App() {
   }, [ideaVault, shortDraft, notify]);
 
   // Live Studio sessions, Hook & Title Bank, Schedule preferences and (v1.9.0) calendar plans, Q&A deck and supporters sheet:
-  // saved 400 ms after the last change.
+  // saved 400 ms after the last user change (only dirty slices are written).
   useEffect(() => {
+    const dirtyLive = syncedLiveSessionsRef.current !== liveSessions;
+    const dirtySwipe = syncedSwipeFileRef.current !== swipeFile;
+    const dirtyPrefs = syncedSchedulePrefsRef.current !== schedulePrefs;
+    const dirtyPlans = syncedCalendarPlansRef.current !== calendarPlans;
+    const dirtyQa = syncedQaDeckRef.current !== qaDeck;
+    const dirtySupporters = syncedSupportersRef.current !== supporters;
+    if (!dirtyLive && !dirtySwipe && !dirtyPrefs && !dirtyPlans && !dirtyQa && !dirtySupporters) return undefined;
     const timer = setTimeout(() => {
       try {
-        saveLiveSessions(liveSessions);
-        saveSwipeFile(swipeFile);
-        saveSchedulePrefs(schedulePrefs);
-        saveCalendarPlans(calendarPlans);
-        saveQaDeck(qaDeck);
-        saveSupporters(supporters);
+        if (dirtyLive) {
+          saveLiveSessions(liveSessions);
+          syncedLiveSessionsRef.current = liveSessions;
+        }
+        if (dirtySwipe) {
+          saveSwipeFile(swipeFile);
+          syncedSwipeFileRef.current = swipeFile;
+        }
+        if (dirtyPrefs) {
+          saveSchedulePrefs(schedulePrefs);
+          syncedSchedulePrefsRef.current = schedulePrefs;
+        }
+        if (dirtyPlans) {
+          saveCalendarPlans(calendarPlans);
+          syncedCalendarPlansRef.current = calendarPlans;
+        }
+        if (dirtyQa) {
+          saveQaDeck(qaDeck);
+          syncedQaDeckRef.current = qaDeck;
+        }
+        if (dirtySupporters) {
+          saveSupporters(supporters);
+          syncedSupportersRef.current = supporters;
+        }
       } catch (e) {
         notify('error', e.message);
       }
     }, 400);
     return () => clearTimeout(timer);
   }, [liveSessions, swipeFile, schedulePrefs, calendarPlans, qaDeck, supporters, notify]);
+
+  // Sync changes written by another VScript tab so an older tab never silently overwrites newer data.
+  useEffect(() => {
+    const hydrateAll = () => {
+      const nextEps = initEpisodes();
+      syncedEpisodesRef.current = nextEps;
+      setEpisodes(nextEps);
+      setActiveId((cur) => (nextEps.some((x) => x.id === cur) ? cur : nextEps[0].id));
+
+      const nextIdeas = loadIdeaVault();
+      syncedIdeaVaultRef.current = nextIdeas;
+      setIdeaVault(nextIdeas);
+
+      const nextShort = loadShortDraft();
+      syncedShortDraftRef.current = nextShort;
+      setShortDraft(nextShort);
+
+      const nextLive = initLiveSessions();
+      syncedLiveSessionsRef.current = nextLive;
+      setLiveSessions(nextLive);
+      setActiveLiveId((cur) => (nextLive.some((x) => x.id === cur) ? cur : nextLive[0].id));
+
+      const nextSwipe = loadSwipeFile();
+      syncedSwipeFileRef.current = nextSwipe;
+      setSwipeFile(nextSwipe);
+
+      const nextPlans = loadCalendarPlans();
+      syncedCalendarPlansRef.current = nextPlans;
+      setCalendarPlans(nextPlans);
+
+      const nextQa = loadQaDeck();
+      syncedQaDeckRef.current = nextQa;
+      setQaDeck(nextQa);
+
+      const nextSup = loadSupporters();
+      syncedSupportersRef.current = nextSup;
+      setSupporters(nextSup);
+
+      const nextPrefs = loadSchedulePrefs();
+      syncedSchedulePrefsRef.current = nextPrefs;
+      setSchedulePrefs(nextPrefs);
+
+      setPinned(loadPinnedRules());
+      setSettings(loadSettings());
+    };
+
+    const onStorage = (e) => {
+      if (e.storageArea && e.storageArea !== window.localStorage) return;
+      if (e.key === null) {
+        hydrateAll();
+        notify('warn', 'Workspace reloaded because localStorage was cleared in another tab.');
+        return;
+      }
+      if (!e.key.startsWith('vscript_')) return;
+
+      let synced = true;
+      switch (e.key) {
+        case STORAGE_KEYS.episodes: {
+          const next = initEpisodes();
+          syncedEpisodesRef.current = next;
+          setEpisodes(next);
+          setActiveId((cur) => (next.some((x) => x.id === cur) ? cur : next[0].id));
+          break;
+        }
+        case STORAGE_KEYS.ideaVault: {
+          const next = loadIdeaVault();
+          syncedIdeaVaultRef.current = next;
+          setIdeaVault(next);
+          break;
+        }
+        case STORAGE_KEYS.shortDraft: {
+          const next = loadShortDraft();
+          syncedShortDraftRef.current = next;
+          setShortDraft(next);
+          break;
+        }
+        case STORAGE_KEYS.liveSessions: {
+          const next = initLiveSessions();
+          syncedLiveSessionsRef.current = next;
+          setLiveSessions(next);
+          setActiveLiveId((cur) => (next.some((x) => x.id === cur) ? cur : next[0].id));
+          break;
+        }
+        case STORAGE_KEYS.swipeFile: {
+          const next = loadSwipeFile();
+          syncedSwipeFileRef.current = next;
+          setSwipeFile(next);
+          break;
+        }
+        case STORAGE_KEYS.schedulePrefs: {
+          const next = loadSchedulePrefs();
+          syncedSchedulePrefsRef.current = next;
+          setSchedulePrefs(next);
+          break;
+        }
+        case STORAGE_KEYS.calendarPlans: {
+          const next = loadCalendarPlans();
+          syncedCalendarPlansRef.current = next;
+          setCalendarPlans(next);
+          break;
+        }
+        case STORAGE_KEYS.qaDeck: {
+          const next = loadQaDeck();
+          syncedQaDeckRef.current = next;
+          setQaDeck(next);
+          break;
+        }
+        case STORAGE_KEYS.supporters: {
+          const next = loadSupporters();
+          syncedSupportersRef.current = next;
+          setSupporters(next);
+          break;
+        }
+        case STORAGE_KEYS.pinnedRules:
+          setPinned(loadPinnedRules());
+          break;
+        case STORAGE_KEYS.settings:
+          setSettings(loadSettings());
+          break;
+        default:
+          synced = false;
+      }
+      if (synced) notify('warn', 'Synced newer changes from another VScript tab.');
+    };
+
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [notify]);
 
   // Ctrl+K / Cmd+K opens (or closes) the command palette from anywhere.
   useEffect(() => {
@@ -505,18 +681,43 @@ export default function App() {
   const reloadWorkspace = () => {
     const list = loadEpisodes();
     const next = list.length ? list : [createEpisode({})];
+    syncedEpisodesRef.current = next;
     setEpisodes(next);
     setActiveId(next[0].id);
-    setIdeaVault(loadIdeaVault());
-    setShortDraft(loadShortDraft());
+
+    const nextIdeas = loadIdeaVault();
+    syncedIdeaVaultRef.current = nextIdeas;
+    setIdeaVault(nextIdeas);
+
+    const nextShort = loadShortDraft();
+    syncedShortDraftRef.current = nextShort;
+    setShortDraft(nextShort);
+
     const live = initLiveSessions();
+    syncedLiveSessionsRef.current = live;
     setLiveSessions(live);
     setActiveLiveId(live[0].id);
-    setSwipeFile(loadSwipeFile());
-    setCalendarPlans(loadCalendarPlans());
-    setQaDeck(loadQaDeck());
-    setSupporters(loadSupporters());
-    setSchedulePrefs(loadSchedulePrefs());
+
+    const nextSwipe = loadSwipeFile();
+    syncedSwipeFileRef.current = nextSwipe;
+    setSwipeFile(nextSwipe);
+
+    const nextPlans = loadCalendarPlans();
+    syncedCalendarPlansRef.current = nextPlans;
+    setCalendarPlans(nextPlans);
+
+    const nextQa = loadQaDeck();
+    syncedQaDeckRef.current = nextQa;
+    setQaDeck(nextQa);
+
+    const nextSup = loadSupporters();
+    syncedSupportersRef.current = nextSup;
+    setSupporters(nextSup);
+
+    const nextPrefs = loadSchedulePrefs();
+    syncedSchedulePrefsRef.current = nextPrefs;
+    setSchedulePrefs(nextPrefs);
+
     setPinned(loadPinnedRules());
     setSettings(loadSettings());
     notify('ok', 'Backup restored. Episodes, lore, series, Live Studio sessions, Q&A deck, supporters, calendar plans, Hook & Title Bank, Idea Vault and pinned rules are reloaded.');
