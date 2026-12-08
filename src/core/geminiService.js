@@ -25,7 +25,7 @@ import {
   normalizeSfxKeywords,
   splitList,
 } from './schema.js';
-import { loadLoreRules, loadSettings, parseApiKeys, saveSelectedModel } from './storageAdapter.js';
+import { loadLoreRules, loadSettings, parseApiKeys, saveSelectedModel, saveSettings } from './storageAdapter.js';
 import { LORE_CATEGORIES, buildLorePromptContext, discoveredLoreLines, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { assembleFromLineIndex, buildCompactPrompt, numberScript, toV3Register } from './scriptStructurer.js';
 import { applyDoctor, buildDoctorPrompt, safetyNet } from './scriptDoctor.js';
@@ -57,15 +57,22 @@ const RPM_MAX_PER_SLOT = 4; // keeps each (API key, model) under Google AI Studi
 const MAX_IMAGE_BASE64_CHARS = 14_000_000; // about 10 MB of image data
 const IMAGE_MIME = /^image\/(png|jpe?g|webp|heic|heif)$/i;
 
-// Models that support generateContent but are not usable for JSON text work. (Flash-Lite IS allowed for fast-fail resilience.)
+// Models that support generateContent but are not usable for JSON text work, plus retired/fictional codenames.
 const EXCLUDED_MODELS = /embed|imagen|veo|aqa|tts|image|audio|live|robotics|computer-use|gemma|learnlm/i;
+const INVALID_CODENAME_MODELS = /hydrogen|neon|carbon|argon|gemini-3\.[78]-flash/i;
+
+export function isInvalidGeminiModel(value) {
+  const s = String(value || '').trim();
+  if (!s) return true;
+  return EXCLUDED_MODELS.test(s) || INVALID_CODENAME_MODELS.test(s);
+}
 
 // ---------------------------------------------------------------------------
-// Storage helpers (optional keys only — schema.js & storageAdapter.js stay untouched)
+// Storage helpers & boot migration (schema.js & storageAdapter.js untouched)
 // ---------------------------------------------------------------------------
 
 const LS_COOLDOWNS = 'vscript_gemini_cooldowns_v1';
-const LS_BACKUP_KEY = 'vscript_gemini_backup_key_v1';
+const LS_LEGACY_BACKUP_KEY = 'vscript_gemini_backup_key_v1';
 const LS_DISCOVERED_MODELS = 'vscript_gemini_discovered_models_v1';
 
 const lsGet = (key) => {
@@ -84,25 +91,88 @@ const lsSet = (key, value) => {
   }
 };
 
-/** Optional Backup Gemini API Key (stored separately for 0 breaking schema migration; never logged or put in URLs). */
-export function loadBackupApiKey() {
-  return parseApiKeys(lsGet(LS_BACKUP_KEY) || '')[0] || '';
+/**
+ * Purges retired/codename model IDs (hydrogen/neon/carbon/argon) from discovered cache & saved settings,
+ * migrates them immediately to the top healthy Flash model, and merges any legacy `vscript_gemini_backup_key_v1`
+ * once into the unified `geminiApiKey` list before deleting the legacy key.
+ */
+export function sanitizeGeminiStorage() {
+  // 1. Clean discovered model cache first so valid Flash discoveries can inform migration
+  let cleanDiscovered = [];
+  const rawDiscovered = lsGet(LS_DISCOVERED_MODELS);
+  if (rawDiscovered !== null) {
+    try {
+      const parsed = JSON.parse(rawDiscovered);
+      if (Array.isArray(parsed)) {
+        cleanDiscovered = parsed
+          .filter((m) => typeof m === 'string' && !isInvalidGeminiModel(m))
+          .map((m) => (m.startsWith('models/') ? m : `models/${m}`));
+        if (cleanDiscovered.length !== parsed.length) {
+          lsSet(LS_DISCOVERED_MODELS, cleanDiscovered.length ? JSON.stringify(cleanDiscovered) : null);
+        }
+      } else {
+        lsSet(LS_DISCOVERED_MODELS, null);
+      }
+    } catch {
+      lsSet(LS_DISCOVERED_MODELS, null);
+    }
+  }
+
+  // 2. Merge legacy backup key once into unified settings.geminiApiKey & remove legacy slot
+  let s = loadSettings();
+  const patch = {};
+  const rawLegacyBackup = lsGet(LS_LEGACY_BACKUP_KEY);
+  if (rawLegacyBackup !== null) {
+    const legacyKeys = parseApiKeys(rawLegacyBackup);
+    if (legacyKeys.length) {
+      const merged = [...new Set([...parseApiKeys(s.geminiApiKey), ...legacyKeys])];
+      patch.geminiApiKey = merged.join('\n');
+    }
+    lsSet(LS_LEGACY_BACKUP_KEY, null);
+  }
+
+  // 3. Purge invalid/codename selected model or custom override -> migrate to top healthy Flash model
+  const badModel =
+    (s.geminiModel && isInvalidGeminiModel(s.geminiModel)) ||
+    (s.geminiModelLabel && INVALID_CODENAME_MODELS.test(s.geminiModelLabel));
+  const badOverride = Boolean(s.geminiModelOverride && isInvalidGeminiModel(s.geminiModelOverride));
+
+  if (badModel) {
+    const bestFlash =
+      cleanDiscovered.find((m) => /gemini-2\.[05]-flash/i.test(m)) || MODEL_CHAIN[0];
+    patch.geminiModel = bestFlash;
+    patch.geminiModelLabel = bestFlash.replace(/^models\//, '');
+  }
+  if (badOverride) {
+    patch.geminiModelOverride = '';
+  }
+
+  if (Object.keys(patch).length > 0) {
+    try {
+      s = saveSettings(patch);
+    } catch {
+      s = { ...s, ...patch };
+    }
+  }
+  return s;
 }
 
-export function saveBackupApiKey(rawKey) {
-  const clean = parseApiKeys(rawKey || '')[0] || '';
-  lsSet(LS_BACKUP_KEY, clean);
-  return clean;
+// Execute boot guard immediately when the module loads in the browser
+if (typeof window !== 'undefined') {
+  sanitizeGeminiStorage();
 }
 
-/** Returns deduplicated [primaryKey(s)..., backupKey] ready for automatic 429/403 rotation. */
+/**
+ * Returns deduplicated list of all configured API keys (accepts AQ.*, AIza*, and any non-empty trimmed key string)
+ * ready for automatic Key 1 -> Key 2 -> Key N rotation on 429/403/401.
+ */
 export function getConfiguredApiKeys(explicitApiKey) {
+  const s = sanitizeGeminiStorage();
   const base =
     explicitApiKey !== undefined && explicitApiKey !== null && String(explicitApiKey).trim()
       ? parseApiKeys(explicitApiKey)
-      : parseApiKeys(loadSettings().geminiApiKey);
-  const backup = loadBackupApiKey();
-  return [...new Set([...base, ...(backup ? [backup] : [])].filter(Boolean))];
+      : parseApiKeys(s.geminiApiKey);
+  return [...new Set(base.map((k) => String(k || '').trim()).filter(Boolean))];
 }
 
 // ---------------------------------------------------------------------------
@@ -215,9 +285,10 @@ function scoreModel(m) {
 }
 
 function readDiscoveredModels() {
+  sanitizeGeminiStorage();
   try {
     const arr = JSON.parse(lsGet(LS_DISCOVERED_MODELS) || '[]');
-    return Array.isArray(arr) ? arr.filter((m) => typeof m === 'string' && !EXCLUDED_MODELS.test(m)) : [];
+    return Array.isArray(arr) ? arr.filter((m) => typeof m === 'string' && !isInvalidGeminiModel(m)) : [];
   } catch {
     return [];
   }
@@ -225,34 +296,55 @@ function readDiscoveredModels() {
 
 /**
  * GET /v1beta/models, keep generateContent-capable text models, newest first.
+ * Automatically purges invalid/codename IDs and rotates across configured keys on 429/403/401.
  * Returns [{ name: 'models/...', displayName, description, score }]. Always fetches fresh.
  */
 export async function fetchAvailableGeminiModels(apiKeyInput) {
-  const apiKey = getConfiguredApiKeys(apiKeyInput)[0];
-  if (!apiKey) throw new Error('Gemini API key missing.');
-  const raw = [];
-  let pageToken = '';
-  do {
-    const url =
-      `${API_BASE}/models?pageSize=1000` +
-      (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
-    const data = await requestJson(
-      url,
-      { headers: { 'x-goog-api-key': apiKey } },
-      MODEL_LIST_TIMEOUT_MS
-    );
-    raw.push(...(data.models || []));
-    pageToken = data.nextPageToken || '';
-  } while (pageToken);
+  const keys = getConfiguredApiKeys(apiKeyInput);
+  if (!keys.length) throw new Error('Gemini API key missing.');
+
+  let raw = [];
+  let lastErr = null;
+  let succeeded = false;
+  for (let ki = 0; ki < keys.length; ki++) {
+    const apiKey = keys[ki];
+    try {
+      const collected = [];
+      let pageToken = '';
+      do {
+        const url =
+          `${API_BASE}/models?pageSize=1000` +
+          (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
+        const data = await requestJson(
+          url,
+          { headers: { 'x-goog-api-key': apiKey } },
+          MODEL_LIST_TIMEOUT_MS
+        );
+        collected.push(...(data.models || []));
+        pageToken = data.nextPageToken || '';
+      } while (pageToken);
+      raw = collected;
+      succeeded = true;
+      break;
+    } catch (e) {
+      lastErr = e;
+      if ((e?.status === 429 || isKeyProblem(e)) && ki + 1 < keys.length) {
+        await sleep(CASCADE_DELAY_MS);
+        continue;
+      }
+      throw e;
+    }
+  }
+  if (!succeeded && lastErr) throw lastErr;
 
   const list = raw
     .filter(
       (m) =>
         m.supportedGenerationMethods?.includes('generateContent') &&
-        !EXCLUDED_MODELS.test(`${m.name} ${m.displayName || ''}`)
+        !isInvalidGeminiModel(`${m.name} ${m.displayName || ''}`)
     )
     .map((m) => ({
-      name: m.name,
+      name: normalizeModelName(m.name),
       displayName: m.displayName || shortModel(m.name),
       description: m.description || '',
       score: scoreModel(m),
@@ -261,29 +353,38 @@ export async function fetchAvailableGeminiModels(apiKeyInput) {
 
   if (list.length) {
     lsSet(LS_DISCOVERED_MODELS, JSON.stringify(list.slice(0, 8).map((m) => m.name)));
+    // If stored selection was empty or invalid, migrate immediately to top valid Flash model
+    const cur = loadSettings();
+    if (!cur.geminiModel || isInvalidGeminiModel(cur.geminiModel)) {
+      const topFlash = list.find((m) => /gemini-2\.[05]-flash/i.test(m.name)) || list[0];
+      saveSelectedModel({ name: topFlash.name, displayName: topFlash.displayName });
+    }
+  } else {
+    lsSet(LS_DISCOVERED_MODELS, null);
   }
   return list;
 }
 
-/** Fetches models and saves the best one as the selected model. Use for the Settings "Detect" button. */
+/** Fetches models and saves the best Flash/healthy model as the selected model. Use for Settings "Detect" button. */
 export async function detectAndSaveBestModel(apiKey = loadSettings().geminiApiKey) {
+  sanitizeGeminiStorage();
   const models = await fetchAvailableGeminiModels(apiKey);
-  if (models[0]) saveSelectedModel({ name: models[0].name, displayName: models[0].displayName });
+  const top = models.find((m) => /gemini-2\.[05]-flash/i.test(m.name)) || models[0];
+  if (top) saveSelectedModel({ name: top.name, displayName: top.displayName });
+  else saveSelectedModel({ name: MODEL_CHAIN[0], displayName: shortModel(MODEL_CHAIN[0]) });
   return models;
 }
 
-function buildRawCandidateChain(settings = loadSettings(), preferred = '') {
+function buildRawCandidateChain(settings = sanitizeGeminiStorage(), preferred = '') {
   const userPicked = [preferred, settings?.geminiModelOverride, settings?.geminiModel]
     .map((m) => String(m || '').trim())
     .filter(Boolean)
     .map(normalizeModelName)
-    .filter((m) => !EXCLUDED_MODELS.test(m));
-  // Ignore retired fictional placeholder IDs from v1.5 if still stored in old localStorage
-  const isLegacyPlaceholder = (m) => /gemini-4-hydrogen|gemini-3\.[78]-flash/i.test(m);
-  const discovered = readDiscoveredModels().filter((m) => /flash/i.test(m) && !isLegacyPlaceholder(m));
+    .filter((m) => !isInvalidGeminiModel(m));
+  const discovered = readDiscoveredModels().filter((m) => /flash/i.test(m) && !isInvalidGeminiModel(m));
   const seen = new Set();
   const chain = [];
-  for (const m of [...userPicked.filter((x) => !isLegacyPlaceholder(x)), ...MODEL_CHAIN, ...discovered]) {
+  for (const m of [...userPicked, ...MODEL_CHAIN, ...discovered]) {
     if (!seen.has(m)) {
       seen.add(m);
       chain.push(m);
@@ -297,12 +398,14 @@ function buildRawCandidateChain(settings = loadSettings(), preferred = '') {
  * followed by MODEL_CHAIN (Flash -> Flash-Lite) and any discovered Flash fallbacks.
  */
 export async function buildModelChain(_apiKey, preferred) {
-  return buildRawCandidateChain(loadSettings(), preferred);
+  return buildRawCandidateChain(sanitizeGeminiStorage(), preferred);
 }
 
 /** Synchronous status summary for TopBar showing the currently active healthy model & cascade state. */
-export function getActiveHealthyModelLabel(settings = loadSettings()) {
-  const chain = buildRawCandidateChain(settings);
+export function getActiveHealthyModelLabel(settings) {
+  const cleanSettings = sanitizeGeminiStorage();
+  const merged = settings ? { ...settings, geminiModel: cleanSettings.geminiModel, geminiModelOverride: cleanSettings.geminiModelOverride } : cleanSettings;
+  const chain = buildRawCandidateChain(merged);
   const healthy = chain.find((m) => !isModelInSessionCooldown(m)) || chain[0];
   return {
     model: healthy,
@@ -534,7 +637,7 @@ async function generateJson({ apiKey, model, system, parts, temperature = 0.7, o
             onStatus?.({
               type: 'rotate',
               model: modelName,
-              message: `Key utama terkena batas (${e.status || 'kuota'}) · rotasi ke Backup API Key...`,
+              message: `Key ${ki + 1} terkena batas (${e.status || 'kuota'}) · rotasi otomatis ke Key ${ki + 2}...`,
             });
             await sleep(CASCADE_DELAY_MS);
             continue;
@@ -598,6 +701,11 @@ const LANGUAGE_RULES = `LANGUAGE RULES (strict):
 
 const SYSTEM_PROMPT = `You are the script architect inside VScript, a creator studio for voice-acted roleplay, comfort storytelling and ASMR-style YouTube episodes. Reply with ONLY valid JSON that matches the requested schema. No markdown, no commentary.
 ${LANGUAGE_RULES}`;
+
+/** Lean shared gateway so external feature modules (e.g. releaseKit.js) reuse the healthy model cascade & multi-key rotation. */
+export async function runGeminiJson({ prompt, system = SYSTEM_PROMPT, temperature = 0.65, apiKey, model, onStatus }) {
+  return generateJson({ apiKey, model, system, parts: textParts(prompt), temperature, onStatus });
+}
 
 // Canon rules plus every user-approved Discovered Lore fact, so approved lore reaches all prompts.
 const formatLore = (rules) => {

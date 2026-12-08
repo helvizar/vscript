@@ -98,37 +98,49 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
           </button>
 
           {/* Clear labeled AI & YT status badges below xl (replaces the old 2-dot pill that looked like a toggle switch) */}
-          <button
-            type="button"
-            onClick={onSettings}
-            title={gemini.tooltip || `Gemini AI: ${gemini.label} · Click to open Settings`}
-            aria-label={`Gemini AI status: ${gemini.label}. Click to open settings`}
-            className={compactBadge}
-          >
-            <Dot tone={gemini.tone} />
-            <span>AI</span>
-          </button>
-          <button
-            type="button"
-            onClick={onSettings}
-            title={`YouTube: ${yt.label} · Click to open Settings`}
-            aria-label={`YouTube status: ${yt.label}. Click to open settings`}
-            className={compactBadge}
-          >
-            <Dot tone={yt.tone} />
-            <span>YT</span>
-          </button>
+          {(() => {
+            const safeAiLabel = /hydrogen|neon|carbon|argon|gemini-3\.[78]-flash/i.test(gemini.label || '')
+              ? String(gemini.label || '').replace(/[^\s·]*(?:hydrogen|neon|carbon|argon|gemini-3\.[78]-flash)[^\s·]*/gi, 'gemini-2.5-flash')
+              : gemini.label;
+            const safeAiTooltip = /hydrogen|neon|carbon|argon|gemini-3\.[78]-flash/i.test(gemini.tooltip || '')
+              ? `Gemini AI: ${safeAiLabel} · Click to open Settings`
+              : gemini.tooltip || `Gemini AI: ${safeAiLabel} · Click to open Settings`;
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={onSettings}
+                  title={safeAiTooltip}
+                  aria-label={`Gemini AI status: ${safeAiLabel}. Click to open settings`}
+                  className={compactBadge}
+                >
+                  <Dot tone={gemini.tone} />
+                  <span>AI</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onSettings}
+                  title={`YouTube: ${yt.label} · Click to open Settings`}
+                  aria-label={`YouTube status: ${yt.label}. Click to open settings`}
+                  className={compactBadge}
+                >
+                  <Dot tone={yt.tone} />
+                  <span>YT</span>
+                </button>
 
-          <button
-            type="button"
-            onClick={onSettings}
-            title={gemini.tooltip || `Gemini AI: ${gemini.label} · Click to open Settings`}
-            className={pill}
-            aria-label={`Gemini model: ${gemini.label}. Open settings`}
-          >
-            <Dot tone={gemini.tone} />
-            <span className="max-w-[10.5rem] truncate">{gemini.label}</span>
-          </button>
+                <button
+                  type="button"
+                  onClick={onSettings}
+                  title={safeAiTooltip}
+                  className={pill}
+                  aria-label={`Gemini model: ${safeAiLabel}. Open settings`}
+                >
+                  <Dot tone={gemini.tone} />
+                  <span className="max-w-[10.5rem] truncate">{safeAiLabel}</span>
+                </button>
+              </>
+            );
+          })()}
           <button type="button" onClick={onSettings} title={`YouTube: ${yt.label} · Click to open Settings`} className={pill} aria-label={`YouTube: ${yt.label}. Open settings`}>
             <Dot tone={yt.tone} />
             <span className="max-w-[8rem] truncate">{yt.label}</span>

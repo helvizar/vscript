@@ -20,7 +20,10 @@ export default function AmbientTester({ mode, volume, autoMute, muted, playing, 
             role="radio"
             aria-checked={mode === m.id}
             disabled={!supported}
-            onClick={() => onMode(m.id)}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onMode(m.id);
+            }}
             className={`px-3 py-1 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F0789E]/60 disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100 ${mode === m.id ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F0789E]' : 'bg-[#121215] text-zinc-300 hover:bg-zinc-900'}`}
           >
             {m.label}
@@ -32,7 +35,7 @@ export default function AmbientTester({ mode, volume, autoMute, muted, playing, 
         <input id="ambient-volume" name="ambient-volume" type="range" min="0" max="1" step="0.05" value={volume} onChange={(e) => onVolume(Number(e.target.value))} disabled={!supported || mode === 'off'} className="w-24 accent-[#F0789E]" />
       </label>
       <label htmlFor="ambient-automute" className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-[13px] transition-colors ${autoMute ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-[#D4A359]/40 text-[#D4A359]'}`}>
-        <input id="ambient-automute" name="ambient-automute" type="checkbox" checked={autoMute} onChange={(e) => onAutoMute(e.target.checked)} className="accent-emerald-500" />
+        <input id="ambient-automute" name="ambient-automute" type="checkbox" checked={autoMute} onChange={(e) => { e.currentTarget.blur(); onAutoMute(e.target.checked); }} className="accent-emerald-500" />
         Auto-Mute on Play
       </label>
       {mode !== 'off' && (
@@ -40,7 +43,7 @@ export default function AmbientTester({ mode, volume, autoMute, muted, playing, 
           {silent ? (
             <>
               <span className="text-zinc-400">{forced ? 'Muted while playing so OBS / VB-Cable never hears it.' : 'Muted.'}</span>
-              {!forced && <button type="button" onClick={onUnmute} className="rounded-md border border-[#27272a] px-2 py-0.5 text-zinc-200 hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">Unmute</button>}
+              {!forced && <button type="button" onClick={(e) => { e.currentTarget.blur(); onUnmute(); }} className="rounded-md border border-[#27272a] px-2 py-0.5 text-zinc-200 hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">Unmute</button>}
             </>
           ) : (
             <span className="text-emerald-400">Playing in this browser tab</span>

@@ -14,7 +14,7 @@ import { buildCleanVoText, buildEpisodeExport, buildNotionMarkdown, downloadText
 import { actTitleOf, applySeo, duplicateEpisode, withBlocks, withPackaging } from './core/episodeHelpers.js';
 import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf, manualIdea } from './core/ideaVault.js';
 import { applyCut, autoFixRetention, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
-import { analyzeReferenceImageAndGenerateThumbnailPackets, architectOffline, architectScript, generateExpansionModules, getActiveHealthyModelLabel, getConfiguredApiKeys, insertExpansions, polishPhaseText, structureFullScript } from './core/geminiService.js';
+import { analyzeReferenceImageAndGenerateThumbnailPackets, architectOffline, architectScript, generateExpansionModules, getActiveHealthyModelLabel, getConfiguredApiKeys, insertExpansions, polishPhaseText, sanitizeGeminiStorage, structureFullScript } from './core/geminiService.js';
 import { buildPolishPrompt } from './core/phasePolish.js';
 import { buildReviewRulesBlock, ACT_LABELS } from './core/reviewEngine.js';
 import { buildPinnedRulesBlock, makePinned } from './core/pinnedRules.js';
@@ -27,7 +27,7 @@ import { addSwipe, hasVideoSwipe, swipeFromVideo } from './core/swipeFile.js';
 import { nextUntitledEpisodeTitle, shortLabel } from './core/uiFeedback.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
-import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
+import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadShortDraft, loadSupporters, loadSwipeFile, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
 
 const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal.jsx'));
 const EpisodeCoachModal = lazy(() => import('./components/EpisodeCoachModal.jsx'));
@@ -78,7 +78,7 @@ export default function App() {
   const [episodes, setEpisodes] = useState(initEpisodes);
   const [activeId, setActiveId] = useState(() => episodes[0].id);
   const [flashEpKey, setFlashEpKey] = useState('');
-  const [settings, setSettings] = useState(loadSettings);
+  const [settings, setSettings] = useState(sanitizeGeminiStorage);
   const [mode, setMode] = useState('dashboard'); // dashboard | studio | live
   const [dashTab, setDashTab] = useState('analytics'); // analytics | lore | series | ideas | swipe | schedule
   const [studioTab, setStudioTab] = useState('script'); // script | packaging | review | short
@@ -241,7 +241,7 @@ export default function App() {
       setSchedulePrefs(nextPrefs);
 
       setPinned(loadPinnedRules());
-      setSettings(loadSettings());
+      setSettings(sanitizeGeminiStorage());
     };
 
     const onStorage = (e) => {
@@ -315,7 +315,7 @@ export default function App() {
           setPinned(loadPinnedRules());
           break;
         case STORAGE_KEYS.settings:
-          setSettings(loadSettings());
+          setSettings(sanitizeGeminiStorage());
           break;
         default:
           synced = false;
@@ -714,7 +714,7 @@ export default function App() {
     setSchedulePrefs(nextPrefs);
 
     setPinned(loadPinnedRules());
-    setSettings(loadSettings());
+    setSettings(sanitizeGeminiStorage());
     notify('saved', 'Workspace backup restored cleanly.');
   };
 
@@ -1432,17 +1432,17 @@ export default function App() {
       )}
       {studioOpen && (
         <Suspense fallback={null}>
-          <TeleprompterModal open onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} />
+          <TeleprompterModal open onClose={() => setStudioOpen(false)} episode={episode} onMergeLegacy={mergeLegacy} notify={notify} />
         </Suspense>
       )}
       {Boolean(shortRecording) && (
         <Suspense fallback={null}>
-          <TeleprompterModal open onClose={() => setShortRecording(null)} episode={shortRecording} />
+          <TeleprompterModal open onClose={() => setShortRecording(null)} episode={shortRecording} notify={notify} />
         </Suspense>
       )}
       {Boolean(liveRecording) && (
         <Suspense fallback={null}>
-          <TeleprompterModal open onClose={() => setLiveRecording(null)} episode={liveRecording} />
+          <TeleprompterModal open onClose={() => setLiveRecording(null)} episode={liveRecording} notify={notify} />
         </Suspense>
       )}
 

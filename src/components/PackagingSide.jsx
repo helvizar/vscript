@@ -29,7 +29,7 @@ export function ThumbnailPreview({ thumbnail, image = null, art }) {
   );
 }
 
-function Checklist({ episode }) {
+function Checklist({ episode, releaseKit }) {
   const items = useMemo(() => {
     const t = episode.thumbnail;
     const packet = episode.abPackets[episode.activePacketIndex];
@@ -39,6 +39,9 @@ function Checklist({ episode }) {
       [titleCheck.tone, 'Title length', titleCheck.detail],
       !t.mainHook ? ['idle', 'Thumbnail hook', 'Write the main hook'] : hookWords <= 6 && t.mainHook.length <= 40 ? ['ok', 'Thumbnail hook', `${hookWords} words, easy to read on a phone`] : ['warn', 'Thumbnail hook', `${hookWords} words, aim for 6 or fewer`],
       t.topTag && t.mainHook && t.bottomTag ? ['ok', '3 thumbnail layers', 'Top tag, hook and bottom tag are filled'] : ['warn', '3 thumbnail layers', 'One layer is empty'],
+      releaseKit
+        ? ['ok', 'Auto-Package Release Kit', `3 Mobile-safe titles, ${releaseKit.chapters?.length || 0} chapters, pinned comment & ${releaseKit.tags?.length || 0} tags saved`]
+        : ['idle', 'Auto-Package Release Kit', 'Run Auto-Package Release Kit for 1-click upload assets'],
       episode.abPackets.length === 3 ? ['ok', 'A/B packets', '3 options ready'] : ['idle', 'A/B packets', `${episode.abPackets.length} of 3 generated`],
     ];
     if (!packet) list.push(['idle', 'Ear stud, rings & bans', 'Generate packets to check the visual prompts']);
@@ -47,7 +50,7 @@ function Checklist({ episode }) {
       list.push([tone, 'Ear stud, rings & bans', detail]);
     }
     return list;
-  }, [episode]);
+  }, [episode, releaseKit]);
   const bad = items.filter(([tone]) => tone === 'bad' || tone === 'warn').length;
 
   return (
@@ -74,8 +77,8 @@ function Slider({ label, value, min, max, step, unit, onChange, disabled }) {
   );
 }
 
-/** Props: episode, patch(fn), refImage ({ dataUrl } | null), notify */
-export default function PackagingSide({ episode, patch, refImage, notify }) {
+/** Props: episode, patch(fn), refImage ({ dataUrl } | null), notify, releaseKit */
+export default function PackagingSide({ episode, patch, refImage, notify, releaseKit = null }) {
   const [loaded, setLoaded] = useState({ url: '', image: null, error: '' });
   const [busy, setBusy] = useState(false);
   const art = episode.thumbArt;
@@ -98,7 +101,7 @@ export default function PackagingSide({ episode, patch, refImage, notify }) {
     setBusy(true);
     try {
       await downloadThumbnailPng({ thumbnail: episode.thumbnail, image, art }, episode.title || 'thumbnail');
-      notify('ok', `Thumbnail downloaded (${THUMB_W}x${THUMB_H} PNG).`);
+      notify('saved', `Thumbnail downloaded (${THUMB_W}x${THUMB_H} PNG).`);
     } catch (e) {
       notify('error', e.message);
     } finally {
@@ -123,7 +126,7 @@ export default function PackagingSide({ episode, patch, refImage, notify }) {
         </div>
         <p className="mt-1.5 text-[13px] text-zinc-500">Exports exactly this composition at {THUMB_W}x{THUMB_H}, ready for YouTube.</p>
       </Panel>
-      <Checklist episode={episode} />
+      <Checklist episode={episode} releaseKit={releaseKit} />
     </>
   );
 }

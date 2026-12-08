@@ -1,18 +1,37 @@
 import { Suspense, lazy, useState } from 'react';
-import { countWords, selectPacket } from '../core/schema.js';
-import { withPackaging } from '../core/episodeHelpers.js';
+import { TITLE_MOBILE_LIMIT, withPackaging } from '../core/episodeHelpers.js';
+import { generateReleaseKit, loadEpisodeReleaseKit } from '../core/releaseKit.js';
 import { buildAutoChapters, chapterWarnings, timestampText } from '../core/releaseText.js';
+import { countWords, selectPacket } from '../core/schema.js';
 import PackagingSide from './PackagingSide.jsx';
 import ReferenceDropzone from './ReferenceDropzone.jsx';
 import ReleasePackageSection from './ReleasePackageSection.jsx';
 import SwipeInsertDrawer from './SwipeInsertDrawer.jsx';
-import { BTN, BTN_AMBER, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, STICKY_COL, segmentCls } from './ui.jsx';
+import { BTN, BTN_AMBER, BTN_SMALL, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, STICKY_COL, segmentCls } from './ui.jsx';
 
 const YouTubeFeedSimulator = lazy(() => import('./YouTubeFeedSimulator.jsx'));
 
 // Episode Studio > Packaging & SEO, 65% / 35%.
-//   Left   title, YouTube Feed CTR Simulator, character reference + 3 A/B packets, 3-layer thumbnail text, tags, Release Package Generator
+//   Left   title, YouTube Feed CTR Simulator, Persistent 1-Click Auto-Package Release Kit, Swipe drawer,
+//          character reference + 3 A/B packets, 3-layer thumbnail text, auto-chapters, Release Package, tags
 //   Right  live thumbnail, packaging & canon checklist (sticky)
+
+async function copyClipboardSafe(text) {
+  try {
+    await navigator.clipboard.writeText(String(text || ''));
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = String(text || '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = Boolean(document.execCommand?.('copy'));
+    ta.remove();
+    return ok;
+  }
+}
 
 function TagsField({ tags, onCommit }) {
   const joined = tags.join(', ');
@@ -39,8 +58,254 @@ function LayerField({ id, label, hint, value, onChange, warn }) {
   );
 }
 
+function ReleaseKitCard({ episode, releaseKit, onRunKit, kitBusy, kitStatus, patch, notify }) {
+  const handleUseTitle = (title) => {
+    patch((ep) => withPackaging(ep, { title }));
+    notify('saved', `Judul episode diperbarui ke “${title}” (${title.length} kar · Mobile-safe).`);
+  };
+
+  const handleApplyDescriptionAndTags = () => {
+    if (!releaseKit) return;
+    patch((ep) => ({
+      ...ep,
+      description: releaseKit.description,
+      tags: releaseKit.tags,
+      seoTags: releaseKit.tagsText,
+      hashtags: releaseKit.hashtags || ep.hashtags,
+      releasePackage: {
+        ...ep.releasePackage,
+        step4Description: {
+          ...ep.releasePackage.step4Description,
+          openingQuote: releaseKit.openingQuote || ep.releasePackage.step4Description.openingQuote,
+          synopsis: releaseKit.synopsis || ep.releasePackage.step4Description.synopsis,
+          hashtags: releaseKit.hashtags || ep.releasePackage.step4Description.hashtags,
+        },
+      },
+    }));
+    notify('saved', `Deskripsi YouTube + Chapters & ${releaseKit.tags.length} SEO tags berhasil diterapkan ke episode.`);
+  };
+
+  const handleCopyDescChapters = async () => {
+    if (!releaseKit) return;
+    const ok = await copyClipboardSafe(releaseKit.description);
+    if (ok) notify('saved', 'Deskripsi YouTube + Chapter Timestamps tersimpan di clipboard.');
+    else notify('error', 'Gagal mengakses clipboard browser.');
+  };
+
+  const handleCopyPinned = async () => {
+    if (!releaseKit?.pinnedComment) return;
+    const ok = await copyClipboardSafe(releaseKit.pinnedComment);
+    if (ok) notify('saved', 'Pinned Comment Dio tersimpan di clipboard.');
+    else notify('error', 'Gagal mengakses clipboard browser.');
+  };
+
+  const handleCopyTags = async () => {
+    if (!releaseKit?.tagsText) return;
+    const ok = await copyClipboardSafe(releaseKit.tagsText);
+    if (ok) notify('saved', `${releaseKit.tags.length} SEO tags tersimpan di clipboard.`);
+    else notify('error', 'Gagal mengakses clipboard browser.');
+  };
+
+  return (
+    <Panel
+      title="Auto-Package Release Kit"
+      hint="1 klik menyusun 3 judul CTR aman Mobile (≤56 kar), Deskripsi + Chapter Timestamps 5-Act, Pinned Comment Dio, dan SEO Tags — otomatis tersimpan per episode."
+      action={
+        <button
+          type="button"
+          data-testid="auto-package-release-kit-btn"
+          onClick={onRunKit}
+          disabled={kitBusy}
+          className={BTN_AMBER}
+        >
+          {kitBusy ? kitStatus || 'Menyusun Release Kit...' : 'Auto-Package Release Kit'}
+        </button>
+      }
+    >
+      {releaseKit ? (
+        <div data-testid="release-kit-results" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#0D0D11] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+              {releaseKit.modelUsed ? (
+                <ModelBadge modelUsed={releaseKit.modelUsed} fellBack={releaseKit.fellBack} />
+              ) : (
+                <span className="rounded border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-0.5 text-xs font-medium text-[#34D399]">
+                  0-Quota Local Kit
+                </span>
+              )}
+              <span className="text-zinc-400">
+                Tersimpan otomatis untuk episode ini (aman pindah tab &amp; refresh)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="apply-kit-desc-tags-btn"
+                onClick={handleApplyDescriptionAndTags}
+                className={BTN_SMALL}
+              >
+                Apply Description &amp; Tags
+              </button>
+              <button
+                type="button"
+                data-testid="copy-kit-description-btn"
+                onClick={handleCopyDescChapters}
+                className={`${BTN_SMALL} !border-[#34D399]/35 !text-[#34D399] hover:!bg-[#34D399]/10`}
+              >
+                Copy Description + Chapters
+              </button>
+            </div>
+          </div>
+
+          {/* 1. 3 Mobile-Safe CTR Titles (<= 56 chars) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-[#FAFAFA]">1. 3 Opsi Judul CTR Aman Mobile (≤ {TITLE_MOBILE_LIMIT} kar)</h4>
+              <span className="text-xs text-zinc-400">Klik Use Title untuk langsung uji di CTR Simulator</span>
+            </div>
+            <ul className="space-y-2" aria-label="Mobile-safe CTR title options">
+              {releaseKit.titles.map((opt, idx) => {
+                const isCurrent = episode.title.trim() === opt.title.trim();
+                const safe = opt.title.length <= TITLE_MOBILE_LIMIT;
+                return (
+                  <li
+                    key={`${idx}-${opt.title}`}
+                    data-testid="release-kit-title-option"
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 ${
+                      isCurrent
+                        ? 'border-[#F0789E]/50 bg-[#F0789E]/[0.06]'
+                        : 'border-white/[0.06] bg-[#09090B]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-zinc-400">
+                          Opsi {idx + 1} · {opt.angle}
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold tabular-nums text-zinc-300">
+                          {opt.title.length} / {TITLE_MOBILE_LIMIT} kar
+                        </span>
+                        {safe && (
+                          <span className="rounded-full border border-[#34D399]/35 bg-[#34D399]/10 px-2 py-0.5 text-[11px] font-semibold text-[#34D399]">
+                            Mobile-safe
+                          </span>
+                        )}
+                      </div>
+                      <p data-testid="release-kit-title-text" className="text-sm font-semibold text-[#FAFAFA]">
+                        {opt.title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="release-kit-use-title-btn"
+                      onClick={() => handleUseTitle(opt.title)}
+                      className={
+                        isCurrent
+                          ? 'rounded-md border border-[#34D399]/40 bg-[#34D399]/15 px-3 py-1.5 text-xs font-semibold text-[#34D399] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60'
+                          : BTN_SMALL
+                      }
+                    >
+                      {isCurrent ? 'Active ✓' : 'Use Title'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          {/* 2. YouTube Description + Automatic 5-Act Chapter Timestamps */}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-[#FAFAFA]">
+                2. Deskripsi YouTube + Chapter Timestamps ({releaseKit.chapters.length} Chapters)
+              </h4>
+              <button type="button" onClick={handleCopyDescChapters} className={BTN_SMALL}>
+                Copy Description + Chapters
+              </button>
+            </div>
+            <pre
+              data-testid="release-kit-description"
+              className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-white/[0.06] bg-[#09090B] p-3 font-sans text-sm leading-relaxed text-zinc-300"
+            >
+              {releaseKit.description}
+            </pre>
+          </div>
+
+          {/* 3. In-Character Dio Pinned Comment & 4. SEO Tags */}
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-1.5 rounded-lg border border-white/[0.06] bg-[#09090B] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-[#FAFAFA]">3. Pinned Comment (Dio)</h4>
+                <button type="button" onClick={handleCopyPinned} className={BTN_SMALL}>
+                  Copy
+                </button>
+              </div>
+              <p data-testid="release-kit-pinned-comment" className="text-sm leading-relaxed text-zinc-300">
+                {releaseKit.pinnedComment}
+              </p>
+            </div>
+
+            <div className="space-y-1.5 rounded-lg border border-white/[0.06] bg-[#09090B] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-[#FAFAFA]">
+                  4. SEO Tags ({releaseKit.tags.length})
+                </h4>
+                <button type="button" onClick={handleCopyTags} className={BTN_SMALL}>
+                  Copy Tags
+                </button>
+              </div>
+              <p data-testid="release-kit-tags" className="text-[13px] leading-relaxed text-zinc-300">
+                {releaseKit.tagsText}
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-white/[0.06] bg-[#0D0D11] px-3.5 py-3 text-sm text-zinc-400">
+          Klik <strong className="text-[#FAFAFA]">Auto-Package Release Kit</strong> untuk menyusun 3 judul Mobile-safe (≤{TITLE_MOBILE_LIMIT} kar), deskripsi lengkap ber-timestamp Act 1–5, pinned comment in-character Dio, dan SEO tags sekaligus. Tetap bekerja instan dengan generator lokal 0 kuota jika tanpa API key.
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 /** Props: episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onOpenLore */
 export default function PackagingTab({ episode, patch, notify, seriesContext, busy, busyText, hasKey, refImage, onPickImage, onClearImage, packetInfo, onGeneratePackets, onGenerateSeo, onCopyNotion, onOpenLore, swipeItems = [] }) {
+  const [kitState, setKitState] = useState(() => loadEpisodeReleaseKit(episode));
+  const [kitBusy, setKitBusy] = useState(false);
+  const [kitStatus, setKitStatus] = useState('');
+
+  const releaseKit = kitState?.episodeId === episode.id ? kitState : loadEpisodeReleaseKit(episode);
+
+  const handleRunReleaseKit = async () => {
+    setKitBusy(true);
+    setKitStatus('Menyiapkan Release Kit...');
+    try {
+      const kit = await generateReleaseKit(episode, {
+        seriesContext,
+        onStatus: (s) => setKitStatus(s.message || 'Menyusun Release Kit...'),
+      });
+      setKitState(kit);
+      if (kit.offline) {
+        notify(
+          'saved',
+          'Release Kit siap (0 kuota lokal): 3 judul ≤56 kar, chapters 5-Act, pinned comment & SEO tags tersimpan.'
+        );
+      } else {
+        const modelShort = String(kit.modelUsed || '').replace(/^models\//, '');
+        notify(
+          'saved',
+          `Release Kit siap via ${modelShort}: 3 judul Mobile-safe, chapters, pinned comment & tags tersimpan.`
+        );
+      }
+    } catch (e) {
+      notify('error', e.message);
+    } finally {
+      setKitBusy(false);
+      setKitStatus('');
+    }
+  };
+
   const t = episode.thumbnail;
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
@@ -64,6 +329,16 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
         <Suspense fallback={<div className="rounded-xl border border-white/[0.06] bg-[#111114] px-4 py-6 text-center text-sm text-zinc-400">Loading YouTube Feed CTR Simulator...</div>}>
           <YouTubeFeedSimulator episode={episode} refImage={refImage} />
         </Suspense>
+
+        <ReleaseKitCard
+          episode={episode}
+          releaseKit={releaseKit}
+          onRunKit={handleRunReleaseKit}
+          kitBusy={kitBusy}
+          kitStatus={kitStatus}
+          patch={patch}
+          notify={notify}
+        />
 
         <SwipeInsertDrawer items={swipeItems} episode={episode} patch={patch} notify={notify} />
 
@@ -162,7 +437,7 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
       </div>
 
       <aside className={STICKY_COL} aria-label="Thumbnail preview and checklist">
-        <PackagingSide episode={episode} patch={patch} refImage={refImage} notify={notify} />
+        <PackagingSide episode={episode} patch={patch} refImage={refImage} notify={notify} releaseKit={releaseKit} />
       </aside>
     </div>
   );

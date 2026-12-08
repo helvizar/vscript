@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchAvailableGeminiModels, loadBackupApiKey, saveBackupApiKey } from '../core/geminiService.js';
+import { MODEL_CHAIN, fetchAvailableGeminiModels, isInvalidGeminiModel, sanitizeGeminiStorage } from '../core/geminiService.js';
 import { parseApiKeys } from '../core/storageAdapter.js';
 import { downloadWorkspaceBackup } from '../core/backupDownload.js';
 import {
@@ -10,6 +10,14 @@ import {
   saveSelectedModel,
   saveSettings,
 } from '../core/storageAdapter.js';
+
+const buildSafeModelOptions = (currentModel, currentLabel) => {
+  const base = MODEL_CHAIN.map((name) => ({ name, displayName: name.replace(/^models\//, '') }));
+  if (currentModel && !isInvalidGeminiModel(currentModel) && !base.some((m) => m.name === currentModel)) {
+    return [{ name: currentModel, displayName: currentLabel || currentModel.replace(/^models\//, '') }, ...base];
+  }
+  return base;
+};
 
 // Dark Audio Workstation tokens: canvas #09090b, cards #121215, borders #27272a, amber + emerald accents.
 // Props: { open, onClose, onSaved } (unchanged). Settings holds API, sync and backup only.
@@ -87,11 +95,11 @@ function Field({ id, label, badge, hint, children }) {
 // so nothing sensitive appears in a screenshot or on a livestream. Only the first characters are ever previewed.
 // ---------------------------------------------------------------------------
 
-/** "AIza••••••••", "sk-••••••••" or "abc••••••••". Never shows the end of the key. */
+/** "AIza••••••••", "AQ.••••••••", "sk-••••••••" or "abc••••••••". Never shows the end of the key. */
 export function maskSecret(value) {
   const v = String(value || '').trim();
   if (!v) return '';
-  const head = v.startsWith('AIza') ? 'AIza' : v.startsWith('sk-') ? 'sk-' : v.slice(0, 3);
+  const head = v.startsWith('AIza') ? 'AIza' : v.startsWith('AQ.') ? 'AQ.' : v.startsWith('sk-') ? 'sk-' : v.slice(0, 3);
   return `${head}${'••••••••••••'}`;
 }
 
@@ -280,8 +288,6 @@ function BackupSection({ onImported }) {
 
 export default function IntegrationsModal({ open, onClose, onSaved, onRestored }) {
   const [keyRows, setKeyRows] = useState(() => [newRow()]); // one masked row per Gemini key
-  const [backupKey, setBackupKey] = useState('');
-  const [showBackupKey, setShowBackupKey] = useState(false);
   const [clientId, setClientId] = useState('');
   const [showClientId, setShowClientId] = useState(false);
   const [models, setModels] = useState([]);
@@ -295,55 +301,78 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   const lastCheckedKey = useRef('');
   const keyInput = useRef(null);
 
-  // Fetches models for a key. `force` always selects the newest model; otherwise a still-valid selection is kept.
-  const detect = useCallback(async (key, force) => {
-    const id = ++requestId.current;
-    setStatus({ state: 'checking' });
-    try {
-      const list = await fetchAvailableGeminiModels(key);
-      if (id !== requestId.current) return;
-      setModels(list);
-      setSelected((prev) => (force || !prev || !list.some((m) => m.name === prev) ? list[0]?.name || '' : prev));
-      setStatus(list.length ? { state: 'ok', count: list.length } : { state: 'empty' });
-    } catch (e) {
-      if (id !== requestId.current) return;
-      setStatus({ state: e.status === 400 || e.status === 403 ? 'invalid' : 'error', message: e.message });
-    }
-  }, []);
+  // Fetches models for configured keys. `force` always selects & saves the top healthy Flash model.
+  const detect = useCallback(
+    async (keysInput, force) => {
+      const id = ++requestId.current;
+      setStatus({ state: 'checking' });
+      try {
+        const list = (await fetchAvailableGeminiModels(keysInput)).filter(
+          (m) => !isInvalidGeminiModel(`${m.name} ${m.displayName || ''}`)
+        );
+        if (id !== requestId.current) return;
+        const safeList = list.length ? list : buildSafeModelOptions(MODEL_CHAIN[0]);
+        setModels(safeList);
+        const topFlash =
+          safeList.find((m) => /gemini-2\.[05]-flash/i.test(m.name)) || safeList[0];
+        setSelected((prev) => {
+          const keepPrev =
+            !force &&
+            prev &&
+            !isInvalidGeminiModel(prev) &&
+            safeList.some((m) => m.name === prev);
+          const nextModel = keepPrev ? prev : topFlash?.name || MODEL_CHAIN[0];
+          if ((force || !keepPrev) && topFlash) {
+            const picked = safeList.find((m) => m.name === nextModel) || topFlash;
+            const saved = saveSelectedModel({ name: picked.name, displayName: picked.displayName });
+            onSaved?.({ ...saved });
+          }
+          return nextModel;
+        });
+        setStatus(list.length ? { state: 'ok', count: list.length } : { state: 'empty' });
+      } catch (e) {
+        if (id !== requestId.current) return;
+        setModels((prev) => (prev.length ? prev.filter((m) => !isInvalidGeminiModel(m.name)) : buildSafeModelOptions(MODEL_CHAIN[0])));
+        setSelected((prev) => (!prev || isInvalidGeminiModel(prev) ? MODEL_CHAIN[0] : prev));
+        setStatus({ state: e.status === 400 || e.status === 403 ? 'invalid' : 'error', message: e.message });
+      }
+    },
+    [onSaved]
+  );
 
-  // Load saved settings each time the modal opens.
+  // Load & sanitize saved settings each time the modal opens (merges legacy backup key once & purges codenames).
   useEffect(() => {
     if (!open) return;
-    const s = loadSettings();
-    const savedBackup = loadBackupApiKey();
-    const key = parseApiKeys(s.geminiApiKey)[0] || savedBackup || '';
-    const saved = parseApiKeys(s.geminiApiKey);
-    setKeyRows(saved.length ? saved.map((k) => newRow(k)) : [newRow()]); // every row starts hidden
-    setBackupKey(savedBackup);
-    setShowBackupKey(false);
+    const s = sanitizeGeminiStorage();
+    onSaved?.({ ...s });
+    const savedKeys = parseApiKeys(s.geminiApiKey);
+    const joinedKeys = savedKeys.join('\n');
+    setKeyRows(savedKeys.length ? savedKeys.map((k) => newRow(k)) : [newRow()]);
     setShowClientId(false);
     setClientId(s.googleClientId);
-    setCustomModel(s.geminiModelOverride);
-    setSelected(s.geminiModel);
-    setModels(s.geminiModel ? [{ name: s.geminiModel, displayName: s.geminiModelLabel || s.geminiModel }] : []);
+    setCustomModel(s.geminiModelOverride && !isInvalidGeminiModel(s.geminiModelOverride) ? s.geminiModelOverride : '');
+    const cleanSelected = s.geminiModel && !isInvalidGeminiModel(s.geminiModel) ? s.geminiModel : MODEL_CHAIN[0];
+    setSelected(cleanSelected);
+    setModels(buildSafeModelOptions(cleanSelected, s.geminiModelLabel));
     setSaveState({ kind: 'idle', message: '' });
-    setStatus({ state: key ? 'unchecked' : 'none' });
-    lastCheckedKey.current = key;
-    if (key) detect(key, false);
+    setStatus({ state: savedKeys.length ? 'unchecked' : 'none' });
+    lastCheckedKey.current = joinedKeys;
+    if (savedKeys.length) detect(joinedKeys, false);
     keyInput.current?.focus();
-  }, [open, detect]);
+  }, [open, detect, onSaved]);
 
-  // Auto-detect models shortly after the user stops typing a key. Gemini keys are about 39 characters.
+  // Auto-detect models shortly after the user stops typing a key (supports AQ.* and AIza* formats).
   useEffect(() => {
     if (!open) return undefined;
-    const key = parseApiKeys(apiKey)[0] || backupKey.trim() || '';
-    if (key.length < 30 || key === lastCheckedKey.current) return undefined;
+    const keys = parseApiKeys(apiKey);
+    const joined = keys.join('\n');
+    if (!keys.length || keys[0].length < 8 || joined === lastCheckedKey.current) return undefined;
     const timer = setTimeout(() => {
-      lastCheckedKey.current = key;
-      detect(key, false);
+      lastCheckedKey.current = joined;
+      detect(joined, false);
     }, 700);
     return () => clearTimeout(timer);
-  }, [apiKey, backupKey, open, detect]);
+  }, [apiKey, open, detect]);
 
   // Close on Escape.
   useEffect(() => {
@@ -358,10 +387,10 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   const handleKeysEdited = (rows) => {
     setKeyRows(rows);
     setSaveState({ kind: 'idle', message: '' });
-    if (!rows.some((r) => r.value.trim()) && !backupKey.trim()) {
+    if (!rows.some((r) => r.value.trim())) {
       requestId.current += 1; // drop any request still in flight
-      setModels([]);
-      setSelected('');
+      setModels(buildSafeModelOptions(MODEL_CHAIN[0]));
+      setSelected(MODEL_CHAIN[0]);
       setStatus({ state: 'none' });
     }
   };
@@ -380,27 +409,36 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   };
 
   const handleDetectClick = () => {
-    const key = parseApiKeys(apiKey)[0] || backupKey.trim() || '';
-    if (!key) {
+    const keys = parseApiKeys(apiKey);
+    if (!keys.length) {
       setStatus({ state: 'invalid', message: 'Enter your Gemini API key first.' });
       keyInput.current?.focus();
       return;
     }
-    lastCheckedKey.current = key;
-    detect(key, true);
+    const joined = keys.join('\n');
+    lastCheckedKey.current = joined;
+    detect(joined, true);
   };
 
   const handleSave = () => {
     try {
-      saveBackupApiKey(backupKey);
+      const rawCustom = customModel.trim();
+      const safeCustom = rawCustom && !isInvalidGeminiModel(rawCustom) ? rawCustom : '';
+      if (rawCustom && !safeCustom) setCustomModel('');
+      const safeSelected = selected && !isInvalidGeminiModel(selected) ? selected : MODEL_CHAIN[0];
+      if (safeSelected !== selected) setSelected(safeSelected);
+
       let next = saveSettings({
-        geminiApiKey: parseApiKeys(apiKey).join('\n'), // one key per line; a single old key is just one line
+        geminiApiKey: parseApiKeys(apiKey).join('\n'),
         googleClientId: clientId.trim(),
-        geminiModelOverride: customModel.trim(),
+        geminiModelOverride: safeCustom,
       });
-      if (selected) {
-        const picked = models.find((m) => m.name === selected);
-        next = saveSelectedModel({ name: selected, displayName: picked?.displayName || selected });
+      if (safeSelected) {
+        const picked = models.find((m) => m.name === safeSelected);
+        next = saveSelectedModel({
+          name: safeSelected,
+          displayName: picked?.displayName || safeSelected.replace(/^models\//, ''),
+        });
       }
       onSaved?.({ ...next });
       setSaveState({ kind: 'ok', message: 'Saved in this browser.' });
@@ -411,23 +449,24 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
 
   // A backup import can change non-secret settings, lore rules and presets. The API key is never touched.
   const handleImported = () => {
-    const s = loadSettings();
+    const s = sanitizeGeminiStorage();
     setClientId(s.googleClientId);
     setCustomModel(s.geminiModelOverride);
-    if (s.geminiModel) {
+    if (s.geminiModel && !isInvalidGeminiModel(s.geminiModel)) {
       setSelected(s.geminiModel);
-      setModels((prev) => (prev.some((m) => m.name === s.geminiModel) ? prev : [{ name: s.geminiModel, displayName: s.geminiModelLabel || s.geminiModel }, ...prev]));
+      setModels(buildSafeModelOptions(s.geminiModel, s.geminiModelLabel));
     }
     onSaved?.(s);
     onRestored?.(); // App reloads episodes, Idea Vault and pinned rules from storage
   };
 
   const primaryList = parseApiKeys(apiKey);
-  const keyCount = new Set([...primaryList, ...(backupKey.trim() ? [backupKey.trim()] : [])]).size;
+  const keyCount = primaryList.length;
   const gBadge = geminiBadge(status);
   const oBadge = googleBadge(clientId);
-  const effectiveModel = customModel.trim() || selected;
-  const effectiveLabel = customModel.trim() || models.find((m) => m.name === selected)?.displayName || selected;
+  const cleanCustom = customModel.trim() && !isInvalidGeminiModel(customModel.trim()) ? customModel.trim() : '';
+  const effectiveModel = cleanCustom || selected;
+  const effectiveLabel = cleanCustom || models.find((m) => m.name === selected)?.displayName || selected.replace(/^models\//, '');
   const checking = status.state === 'checking';
 
   return (
@@ -461,180 +500,159 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
         </header>
 
         <div id="panel-api" className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {(
-            <div className="space-y-6">
-              {/* Gemini */}
-              <section className="space-y-4">
-                <Field
-                  id="gemini-key"
-                  label={`Gemini API keys (${keyCount} ${keyCount === 1 ? 'key' : 'keys'})`}
-                  badge={gBadge}
-                  hint={
-                    <>
-                      Keys are hidden by default: use the eye button to show one. Paste several keys at once, one per line. Get free keys at{' '}
-                      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
-                        aistudio.google.com/apikey
-                      </a>
-                      . Sent exclusively via secure <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">x-goog-api-key</code> header.
-                    </>
-                  }
-                >
-                  <ul className="space-y-2" aria-label="Gemini API keys">
-                    {keyRows.map((r, i) => (
-                      <li key={r.id}>
-                        <SecretInput
-                          id={i === 0 ? 'gemini-key' : `gemini-key-${r.id}`}
-                          label={`Gemini API key ${i + 1}`}
-                          value={r.value}
-                          onChange={(v) => setRow(r.id, { value: v.replace(/\s+/g, '') })}
-                          shown={r.shown}
-                          onToggle={() => setRow(r.id, { shown: !r.shown })}
-                          placeholder={`AIza... (key ${i + 1})`}
-                          inputRef={i === 0 ? keyInput : undefined}
-                          onPaste={pasteKeys(r.id)}
-                          right={
-                            <button type="button" onClick={() => removeRow(r.id)} className={`${ICON_BTN} hover:!border-rose-500/50 hover:!text-rose-300`} aria-label={`Remove Gemini API key ${i + 1}`} title="Remove this key">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                            </button>
-                          }
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                  <button type="button" onClick={addRow} className={BUTTON_GHOST}>+ Add another key</button>
-                  {status.message && (status.state === 'invalid' || status.state === 'error') && (
-                    <p className="text-[13px] text-rose-400" role="alert">
-                      {status.message}
-                    </p>
-                  )}
-                </Field>
+          <div className="space-y-6">
+            {/* Gemini */}
+            <section className="space-y-4">
+              <Field
+                id="gemini-key"
+                label={`Gemini API keys (${keyCount} ${keyCount === 1 ? 'key' : 'keys'})`}
+                badge={gBadge}
+                hint={
+                  <>
+                    Accepts <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">AIza…</code> and{' '}
+                    <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">AQ.…</code> keys. Add multiple keys for automatic failover rotation (Key 1 → Key 2 → Key N) on HTTP 429/403/401. Get keys at{' '}
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
+                      aistudio.google.com/apikey
+                    </a>
+                    . Sent exclusively via secure <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">x-goog-api-key</code> header.
+                  </>
+                }
+              >
+                <ul className="space-y-2" aria-label="Gemini API keys">
+                  {keyRows.map((r, i) => (
+                    <li key={r.id}>
+                      <SecretInput
+                        id={i === 0 ? 'gemini-key' : `gemini-key-${r.id}`}
+                        label={`Gemini API key ${i + 1}`}
+                        value={r.value}
+                        onChange={(v) => setRow(r.id, { value: v.trim() })}
+                        shown={r.shown}
+                        onToggle={() => setRow(r.id, { shown: !r.shown })}
+                        placeholder={`API key ${i + 1} (AIza... or AQ....)`}
+                        inputRef={i === 0 ? keyInput : undefined}
+                        onPaste={pasteKeys(r.id)}
+                        right={
+                          <button type="button" onClick={() => removeRow(r.id)} className={`${ICON_BTN} hover:!border-rose-500/50 hover:!text-rose-300`} aria-label={`Remove Gemini API key ${i + 1}`} title="Remove this key">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                          </button>
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" onClick={addRow} className={BUTTON_GHOST}>+ Add another key</button>
+                {status.message && (status.state === 'invalid' || status.state === 'error') && (
+                  <p className="text-[13px] text-rose-400" role="alert">
+                    {status.message}
+                  </p>
+                )}
+              </Field>
 
-                <Field
-                  id="gemini-backup-key"
-                  label="Backup Gemini API Key (optional)"
-                  badge={backupKey.trim() ? { tone: 'ok', label: 'Auto-failover armed' } : { tone: 'idle', label: 'Optional' }}
-                  hint="Dedicated failover key from a second Google AI Studio project. Automatically rotates in ~350ms if your primary key hits 429/403 quota limits."
+              <Field
+                id="gemini-model"
+                label="Gemini model"
+                badge={effectiveModel ? { tone: 'ok', label: `Using ${effectiveLabel}` } : { tone: 'idle', label: 'Smart Cascade active' }}
+                hint="If the primary model hits 503/timeout (16s fast-fail), VScript automatically cascades to Flash / Flash-Lite backups with a 4-minute session circuit breaker."
+              >
+                <button
+                  type="button"
+                  onClick={handleDetectClick}
+                  disabled={checking}
+                  className="vs-spring w-full rounded-lg bg-[#FAFAFA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
                 >
-                  <SecretInput
-                    id="gemini-backup-key"
-                    label="Backup Gemini API Key (optional)"
-                    value={backupKey}
-                    onChange={(v) => {
-                      setBackupKey(v.replace(/\s+/g, ''));
-                      setSaveState({ kind: 'idle', message: '' });
-                    }}
-                    shown={showBackupKey}
-                    onToggle={() => setShowBackupKey((v) => !v)}
-                    placeholder="AIza... (optional backup project key)"
-                    maskedPreview={false}
-                  />
-                </Field>
-
-                <Field
+                  {checking ? 'Detecting models...' : 'Detect and select latest model (Flash / Flash-Lite)'}
+                </button>
+                <select
                   id="gemini-model"
-                  label="Gemini model"
-                  badge={effectiveModel ? { tone: 'ok', label: `Using ${effectiveLabel}` } : { tone: 'idle', label: 'Smart Cascade active' }}
-                  hint="If the primary model hits 503/timeout (16s fast-fail), VScript automatically cascades to Flash / Flash-Lite backups with a 4-minute session circuit breaker."
+                  name="gemini-model"
+                  value={selected}
+                  onChange={(e) => setSelected(e.target.value)}
+                  disabled={!models.length}
+                  className={INPUT}
                 >
-                  <button
-                    type="button"
-                    onClick={handleDetectClick}
-                    disabled={checking}
-                    className="vs-spring w-full rounded-lg bg-[#FAFAFA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
-                  >
-                    {checking ? 'Detecting models...' : 'Detect and select latest model (Flash / Flash-Lite)'}
-                  </button>
-                  <select
-                    id="gemini-model"
-                    name="gemini-model"
-                    value={selected}
-                    onChange={(e) => setSelected(e.target.value)}
-                    disabled={!models.length}
-                    className={INPUT}
-                  >
-                    {!models.length && <option value="">Models appear here after detection</option>}
-                    {models.map((m, i) => (
+                  {!models.length && <option value="">Models appear here after detection</option>}
+                  {models
+                    .filter((m) => !isInvalidGeminiModel(`${m.name} ${m.displayName || ''}`))
+                    .map((m, i) => (
                       <option key={m.name} value={m.name}>
                         {i === 0 && models.length > 1 ? 'Newest: ' : ''}
                         {m.displayName} ({m.name.replace('models/', '')})
                       </option>
                     ))}
-                  </select>
-                </Field>
+                </select>
+              </Field>
 
-                <Field
+              <Field
+                id="gemini-custom-model"
+                label="Custom model ID (optional)"
+                hint="Only fill this if you want a specific model. It overrides the list above, for example models/gemini-2.5-flash."
+              >
+                <input
                   id="gemini-custom-model"
-                  label="Custom model ID (optional)"
-                  hint="Only fill this if you want a specific model. It overrides the list above, for example models/gemini-2.5-flash."
-                >
-                  <input
-                    id="gemini-custom-model"
-                    name="gemini-custom-model"
-                    type="text"
-                    value={customModel}
-                    onChange={(e) => setCustomModel(e.target.value)}
-                    placeholder="Leave empty to use the selected model"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className={INPUT}
-                  />
-                </Field>
-              </section>
+                  name="gemini-custom-model"
+                  type="text"
+                  value={customModel}
+                  onChange={(e) => setCustomModel(e.target.value)}
+                  placeholder="Leave empty to use the selected model"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={INPUT}
+                />
+              </Field>
+            </section>
 
-              <div className="border-t border-[#27272a]" />
+            <div className="border-t border-[#27272a]" />
 
-              {/* Google OAuth */}
-              <section>
-                <Field
+            {/* Google OAuth */}
+            <section>
+              <Field
+                id="google-client-id"
+                label="Google OAuth client ID"
+                badge={oBadge}
+                hint={
+                  <>
+                    In{' '}
+                    <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
+                      Google Cloud Console
+                    </a>{' '}
+                    create an OAuth client ID of type Web application, and add{' '}
+                    <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">{window.location.origin}</code> as an authorized JavaScript origin.
+                  </>
+                }
+              >
+                <SecretInput
                   id="google-client-id"
                   label="Google OAuth client ID"
-                  badge={oBadge}
-                  hint={
-                    <>
-                      In{' '}
-                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
-                        Google Cloud Console
-                      </a>{' '}
-                      create an OAuth client ID of type Web application, and add{' '}
-                      <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">{window.location.origin}</code> as an authorized JavaScript origin.
-                    </>
-                  }
-                >
-                  <SecretInput
-                    id="google-client-id"
-                    label="Google OAuth client ID"
-                    value={clientId}
-                    onChange={(v) => {
-                      setClientId(v.trim());
-                      setSaveState({ kind: 'idle', message: '' });
-                    }}
-                    shown={showClientId}
-                    onToggle={() => setShowClientId((v) => !v)}
-                    placeholder="123456789-abc.apps.googleusercontent.com"
-                    maskedPreview={false}
-                  />
-                  <p className="text-[13px] leading-relaxed text-zinc-500">
-                    Also enable the YouTube Data API v3 and YouTube Analytics API for the project, and add your Google account as a test user.
-                  </p>
-                </Field>
-              </section>
+                  value={clientId}
+                  onChange={(v) => {
+                    setClientId(v.trim());
+                    setSaveState({ kind: 'idle', message: '' });
+                  }}
+                  shown={showClientId}
+                  onToggle={() => setShowClientId((v) => !v)}
+                  placeholder="123456789-abc.apps.googleusercontent.com"
+                  maskedPreview={false}
+                />
+                <p className="text-[13px] leading-relaxed text-zinc-500">
+                  Also enable the YouTube Data API v3 and YouTube Analytics API for the project, and add your Google account as a test user.
+                </p>
+              </Field>
+            </section>
 
-              <div className="border-t border-[#27272a]" />
+            <div className="border-t border-[#27272a]" />
 
-              <BackupSection onImported={handleImported} />
-            </div>
-          )}
-
+            <BackupSection onImported={handleImported} />
+          </div>
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#27272a] px-6 py-4">
           <p
-              className={`text-sm ${saveState.kind === 'ok' ? 'text-emerald-400' : saveState.kind === 'error' ? 'text-rose-400' : 'text-transparent'}`}
-              role="status"
-              aria-live="polite"
-            >
-              {saveState.message || 'Ready'}
-            </p>
+            className={`text-sm ${saveState.kind === 'ok' ? 'text-emerald-400' : saveState.kind === 'error' ? 'text-rose-400' : 'text-transparent'}`}
+            role="status"
+            aria-live="polite"
+          >
+            {saveState.message || 'Ready'}
+          </p>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className={BUTTON_GHOST}>
               Close
@@ -642,7 +660,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
             <button
               type="button"
               onClick={handleSave}
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              className="vs-spring rounded-lg bg-[#FAFAFA] px-4 py-2 text-sm font-semibold text-[#09090B] transition-colors hover:bg-[#E4E4E7] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70"
             >
               Save settings
             </button>
