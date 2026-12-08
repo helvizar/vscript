@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PHASE_DEFINITIONS, normalizeProductionSheet } from '../core/schema.js';
 import { shortLabel, useActionLock } from '../core/uiFeedback.js';
-import { BTN_SMALL, CopyBox, CopyButton, INPUT, Panel, Pill } from './ui.jsx';
+import { BTN_SMALL, CopyBox, CopyButton, INPUT, Panel } from './ui.jsx';
 
 // Production Sheet & English Pixabay SFX keywords. Compact editable rows with 1-click Copy,
 // 3-layer Add/Delete feedback + anti-double-click guard, and complete id/name form attributes.
@@ -92,7 +92,19 @@ export default function ProductionSheet({ episode, patch, notify }) {
         <section aria-label="SFX cues and English Pixabay keywords">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">SFX cues · English Pixabay keywords</h4>
-            {sheet.sfx.length > 0 && <Pill tone={ready === sheet.sfx.length ? 'ok' : 'warn'} title="SFX files already downloaded">{ready}/{sheet.sfx.length} SFX Ready</Pill>}
+            {sheet.sfx.length > 0 && (
+              <span
+                title="SFX files already downloaded"
+                data-testid="sfx-ready-badge"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${
+                  ready === sheet.sfx.length
+                    ? 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]'
+                    : 'border-white/[0.12] bg-white/[0.06] text-zinc-300'
+                }`}
+              >
+                {ready}/{sheet.sfx.length} SFX Ready
+              </span>
+            )}
           </div>
           {sheet.sfx.length === 0 ? (
             <p className="text-[13px] text-zinc-500">No [SFX: ...] cues yet.</p>

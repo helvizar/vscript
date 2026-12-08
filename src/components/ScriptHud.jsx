@@ -82,11 +82,15 @@ export default function ScriptHud({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-xs font-semibold text-[#FAFAFA]">Retention Diagnostics</span>
-            {retention.source === 'raw' && (
+            {retention.source === 'raw' ? (
               <span className="rounded border border-white/[0.10] bg-white/[0.05] px-1.5 py-px text-[10px] font-medium text-zinc-300">
                 Raw
               </span>
-            )}
+            ) : (retention.source === 'blocks' || retention.source === 'phases') && retention.hasScript ? (
+              <span className="rounded border border-[#F0789E]/25 bg-[#F0789E]/10 px-1.5 py-px text-[10px] font-medium text-[#F4A5BE]">
+                5-Act
+              </span>
+            ) : null}
           </div>
           {retention.hasScript ? (
             <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${RETENTION_PILL[retention.status]}`}>
@@ -135,7 +139,7 @@ export default function ScriptHud({
           </ul>
         )}
 
-        <p className="mt-1.5 truncate text-[11px] text-zinc-500" title={retention.ytOverlay.message}>
+        <p className="mt-1.5 whitespace-normal text-[11px] leading-snug text-zinc-500">
           <span className={retention.ytOverlay.connected ? 'font-medium text-[#F4A5BE]' : 'text-zinc-400'}>
             {retention.ytOverlay.connected ? `YT Overlay (${retention.ytOverlay.videoCount}): ` : 'YT Overlay: '}
           </span>

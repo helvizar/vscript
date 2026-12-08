@@ -85,8 +85,14 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
     setApplying(true);
     try {
       const message = await onApply?.(jsonText);
+      const cancelled = typeof message === 'string' && /^cancelled\b/i.test(message.trim());
+      if (cancelled) {
+        setDone(message);
+        return;
+      }
       setDone(message || 'Applied. Check the 5 Acts, the Production Sheet and the lore suggestions.');
       setJsonText('');
+      onClose?.();
     } catch (e) {
       setError(e.message || 'Could not apply this JSON.');
     } finally {

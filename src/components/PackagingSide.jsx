@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_THUMB_ART, THUMB_H, THUMB_W, downloadThumbnailPng, drawThumbnail, loadImage } from '../core/thumbnailCanvas.js';
+import { evaluateTitleLength } from '../core/episodeHelpers.js';
 import { countWords } from '../core/schema.js';
 import { checkDioPrompts } from '../core/dioCanon.js';
 import { BTN, BTN_AMBER, Dot, Panel } from './ui.jsx';
 
 // Right column of Packaging & SEO: live 16:9 thumbnail, YouTube home feed mockup, Packaging & Canon checklist.
-
-const TITLE_LIMIT = 70; // where YouTube's feed starts cutting titles next to the thumbnail
 
 /**
  * Live 16:9 thumbnail, drawn on a canvas by the same function the PNG download uses (core/thumbnailCanvas.js).
@@ -34,10 +33,10 @@ function Checklist({ episode }) {
   const items = useMemo(() => {
     const t = episode.thumbnail;
     const packet = episode.abPackets[episode.activePacketIndex];
-    const len = episode.title.length;
+    const titleCheck = evaluateTitleLength(episode.title);
     const hookWords = countWords(t.mainHook);
     const list = [
-      len === 0 ? ['idle', 'Title length', 'Write a title'] : len <= TITLE_LIMIT ? ['ok', 'Title length', `${len} / ${TITLE_LIMIT} chars, shows fully`] : len <= 100 ? ['warn', 'Title length', `${len} chars, cut after ${TITLE_LIMIT}`] : ['bad', 'Title length', `${len} chars, over the 100 limit`],
+      [titleCheck.tone, 'Title length', titleCheck.detail],
       !t.mainHook ? ['idle', 'Thumbnail hook', 'Write the main hook'] : hookWords <= 6 && t.mainHook.length <= 40 ? ['ok', 'Thumbnail hook', `${hookWords} words, easy to read on a phone`] : ['warn', 'Thumbnail hook', `${hookWords} words, aim for 6 or fewer`],
       t.topTag && t.mainHook && t.bottomTag ? ['ok', '3 thumbnail layers', 'Top tag, hook and bottom tag are filled'] : ['warn', '3 thumbnail layers', 'One layer is empty'],
       episode.abPackets.length === 3 ? ['ok', 'A/B packets', '3 options ready'] : ['idle', 'A/B packets', `${episode.abPackets.length} of 3 generated`],

@@ -19,7 +19,7 @@ import {
 import { LORE_CATEGORIES, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { seriesPromptBlock } from './seriesContext.js';
 import { isVocalCue } from './cues.js';
-import { extractEditingNotes, parsePhaseHeader, preprocessScript } from './phaseParser.js';
+import { extractEditingNotes, isTimestampOrHeadingCue, parsePhaseHeader, preprocessScript } from './phaseParser.js';
 
 const PAUSE_RE = /^(?:pause|jeda)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|second|seconds|detik|dtk)?$/i;
 const SFX_RE = /^sfx\s*:\s*(.+)$/i;
@@ -46,7 +46,8 @@ export const buildCue = (groups) => {
 };
 
 /**
- * Removes recognised tags from text. Unknown [bracket] groups are kept as cue groups too.
+ * Removes recognised tags from text. Unknown [bracket] groups are kept as cue groups too,
+ * except timestamp ranges/markers and Act headings which are strictly discarded.
  * Returns { dialog, sfx: string[], other: string[], pause: number, register: string|null }.
  */
 export function extractTags(text) {
@@ -63,8 +64,12 @@ export function extractTags(text) {
         if (i === 0 && (m = part.match(REG_RE))) register = toV3Register(m[1].trim(), register || 'SOFT');
         else if ((m = part.match(BARE_REG_RE))) register = m[1].toUpperCase();
         else if ((m = part.match(PAUSE_RE))) pause += Number(m[1].replace(',', '.'));
-        else if ((m = part.match(SFX_RE))) sfx.push(`SFX: ${m[1].trim()}`);
-        else if (part) other.push(part);
+        else if ((m = part.match(SFX_RE))) {
+          const val = m[1].trim();
+          if (val && !isTimestampOrHeadingCue(val)) sfx.push(`SFX: ${val}`);
+        } else if (part && !isTimestampOrHeadingCue(part)) {
+          other.push(part);
+        }
       }
       return ' ';
     })
@@ -623,7 +628,7 @@ export function buildProductionSheet(phases, ai = {}, notesByKey = {}) {
 
     phase.lines.forEach((line, idx) => {
       for (const g of cueGroupsOf(line.cue)) {
-        if (isVocalCue(g)) continue; // [DEEP] [WARM] [LOW VOICE] ... are direction cues, not SFX
+        if (isVocalCue(g) || isTimestampOrHeadingCue(g)) continue; // vocal cues, timestamps, and Act headings are never SFX
         const cue = asSfx(g);
         const id = `${phase.key}|${normCue(cue)}`;
         if (!normCue(cue) || seen.has(id)) continue;
@@ -696,10 +701,12 @@ export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku -
     const lines = [];
     numbered.lines.forEach((src) => {
       if (keys[src.n - 1] !== def.key) return;
-      const groups = cueGroupsOf(src.cue);
+      const groups = cueGroupsOf(src.cue).filter((g) => !isTimestampOrHeadingCue(g));
       let pause = src.pauseSeconds || 0;
       for (const c of cuesByLine.get(src.n) || []) {
-        const sfx = asSfx(c.sfx ?? c.cue);
+        const rawCue = c.sfx ?? c.cue;
+        if (rawCue && isTimestampOrHeadingCue(rawCue)) continue;
+        const sfx = asSfx(rawCue);
         if (sfx && !groups.some((g) => normCue(g) === normCue(sfx))) groups.push(sfx);
         if (!pause && Number(c.pause) > 0) pause = Math.min(60, Math.round(Number(c.pause) * 10) / 10);
       }

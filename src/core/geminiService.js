@@ -38,6 +38,7 @@ import { buildShortPrompt, normalizeShortJson } from './shortForm.js';
 import { buildStoryPrompt, normalizeStoryJson } from './storyScript.js';
 import { lockMotionPrompt, moodOf, toolOf } from './motionPrompt.js';
 import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeReleaseJson } from './releaseText.js';
+import { sanitizeBottomTag, sanitizeTitleCandidate } from './phaseParser.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 // The ONLY models VScript calls, in this order. Never add a flash-lite model here.
@@ -520,10 +521,15 @@ function normalizeHashtags(v) {
 }
 
 function normalizeThumbnailLayers(t, fallbackHook = '') {
+  const rawHook = asString(t?.mainHook, fallbackHook);
+  const cleanHook = /\[[^\]]*\]|\d{1,2}:\d{2}\s*[-–—~]\s*\d{1,2}:\d{2}/.test(rawHook)
+    ? sanitizeTitleCandidate(rawHook, 48)
+    : rawHook;
+  const rawBottom = asString(t?.bottomTag, '— [Slice of Life] [Comfort] —');
   return {
     topTag: asString(t?.topTag, 'Roleplay / POV'),
-    mainHook: asString(t?.mainHook, fallbackHook),
-    bottomTag: asString(t?.bottomTag, '— [Slice of Life] [Comfort] —'),
+    mainHook: cleanHook,
+    bottomTag: sanitizeBottomTag(rawBottom) || '— [Slice of Life] [Comfort] —',
   };
 }
 
@@ -640,16 +646,22 @@ function architectOffline(paragraphs) {
       });
     });
 
-  const firstLine = paragraphs[0].replace(/^#+\s*/, '');
-  const firstSentence = firstLine.split(/(?<=[.!?])\s/)[0];
+  // Never infer title or mainHook from raw timestamp lines, [SFX: ...] cues, or generic section headers.
+  const cleanLines = paragraphs
+    .flatMap((p) => String(p || '').split('\n'))
+    .map((line) => sanitizeTitleCandidate(line, 120))
+    .filter(Boolean);
+  const firstClean = cleanLines[0] || '';
+  const firstSentence = firstClean.split(/(?<=[.!?])\s/)[0] || '';
+  const fallbackHook = sanitizeTitleCandidate(firstSentence.split(/\s+/).slice(0, 6).join(' '), 48);
   const tags = ['roleplay', 'POV', 'comfort', 'storytelling', 'ASMR', 'voice acting'];
   return {
-    title: firstLine.slice(0, 70),
+    title: firstClean.slice(0, 68),
     description: paragraphs.join(' ').slice(0, 300),
     hashtags: '',
     tags,
     seoTags: tags.join(', '),
-    thumbnail: normalizeThumbnailLayers(null, firstSentence.split(/\s+/).slice(0, 6).join(' ')),
+    thumbnail: normalizeThumbnailLayers(null, fallbackHook),
     notionProps: normalizeNotionProps({ hook: firstSentence, scriptStatus: 'Draft' }),
     shortsCut: { dialogue: '', promoText: '', timing: '' },
     sfxKeywords: [],

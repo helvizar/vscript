@@ -19,6 +19,7 @@ import { buildPolishPrompt } from './core/phasePolish.js';
 import { buildReviewRulesBlock, ACT_LABELS } from './core/reviewEngine.js';
 import { buildPinnedRulesBlock, makePinned } from './core/pinnedRules.js';
 import { buildLorePromptContext, addDiscoveredLore } from './core/loreStore.js';
+import { sanitizeTitleCandidate } from './core/phaseParser.js';
 import { applyPhasesToEpisode, applyProductionToEpisode, buildProductionSheet, mergeProductionSheet, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
 import { createLiveSession, duplicateLiveSession } from './core/liveStudio.js';
@@ -523,7 +524,8 @@ export default function App() {
     patch((e) => {
       let next = withBlocks(e, r.blocks);
       next = { ...next, phaseHeaders: normalizePhaseHeaders({ ...next.phaseHeaders, ...r.headers }), structuredAt: new Date().toISOString() };
-      if (r.title && (!e.title.trim() || e.title.trim() === 'Untitled episode')) next = { ...next, title: r.title };
+      const cleanMergedTitle = sanitizeTitleCandidate(r.title);
+      if (cleanMergedTitle && (!e.title.trim() || e.title.trim() === 'Untitled episode')) next = { ...next, title: cleanMergedTitle };
       const sheet = normalizeProductionSheet(next.productionSheet);
       for (const [key, list] of Object.entries(r.notes)) {
         const eq = list.join(' · ');
@@ -713,7 +715,8 @@ export default function App() {
       const next = applyPhasesToEpisode(e, r.phases, raw);
       let ep = applyProductionToEpisode(withBlocks(next, next.blocks), r.production);
       ep = { ...ep, phaseHeaders: normalizePhaseHeaders(r.headers), structuredAt: now };
-      if (r.title && (!e.title.trim() || e.title.trim() === 'Untitled episode')) ep = { ...ep, title: r.title };
+      const cleanStructuredTitle = sanitizeTitleCandidate(r.title);
+      if (cleanStructuredTitle && (!e.title.trim() || e.title.trim() === 'Untitled episode')) ep = { ...ep, title: cleanStructuredTitle };
       if (r.polish && r.rawPhases) {
         const rawSheet = buildProductionSheet(r.rawPhases, {}, r.notes || {});
         ep = {
@@ -820,8 +823,13 @@ export default function App() {
     if (episode.blocks.length && !window.confirm('Manual AI Bridge mengganti script 5 phase episode ini. Lanjut?')) return 'Cancelled. Nothing was changed.';
     const r = structureFromCompactJson(raw, jsonText, { pronounRegister: episode.pronounRegister });
     applyStructured(r, raw);
+    setBridgeOpen(false);
+    setPanelOpen(false);
+    const lineCount = r.phases.reduce((n, p) => n + p.lines.length, 0);
     const rows = r.production.sfx.length;
-    return `Applied: ${r.phases.reduce((n, p) => n + p.lines.length, 0)} lines in 5 Acts, ${rows} SFX ${rows === 1 ? 'row' : 'rows'}, ${r.lore.length} lore ${r.lore.length === 1 ? 'suggestion' : 'suggestions'}, ${r.issues.length} audit ${r.issues.length === 1 ? 'flag' : 'flags'}. 0 API quota used.`;
+    const summary = `Applied: ${lineCount} lines in 5 Acts, ${rows} SFX ${rows === 1 ? 'row' : 'rows'}, ${r.lore.length} lore ${r.lore.length === 1 ? 'suggestion' : 'suggestions'}, ${r.issues.length} audit ${r.issues.length === 1 ? 'flag' : 'flags'}. 0 API quota used.`;
+    notify('saved', summary);
+    return summary;
   };
 
   const saveCandidate = (c, { text, category }) => {

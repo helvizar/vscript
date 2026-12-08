@@ -208,8 +208,11 @@ export default function ScriptStudioView({
       el.setSelectionRange(caret, caret);
     });
   };
-  const hasBlocks = episode.blocks.length > 0;
-  const preferRaw = Boolean(paste?.text?.trim()) && (!hasBlocks || Boolean(paste?.expanded));
+  const hasBlocks = episode.blocks.some((b) => String(b?.text || '').trim().length > 0);
+  const hasPhaseLines = (episode.phases || []).some((p) =>
+    (p?.lines || []).some((l) => String(l?.dialog || l?.cue || '').trim().length > 0)
+  );
+  const preferRaw = Boolean(paste?.text?.trim()) && !hasBlocks && !hasPhaseLines;
   const [calOpen, setCalOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
 

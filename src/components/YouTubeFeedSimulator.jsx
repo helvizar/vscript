@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { TITLE_DESKTOP_LIMIT, TITLE_MOBILE_LIMIT } from '../core/episodeHelpers.js';
 import { calcRuntime, formatDuration } from '../core/retentionEngine.js';
 import { drawThumbnail, loadImage } from '../core/thumbnailCanvas.js';
 import { Panel, segmentCls } from './ui.jsx';
@@ -7,8 +8,8 @@ import { Panel, segmentCls } from './ui.jsx';
 // Simulates real YouTube Home (Desktop grid & Mobile feed) in Dark / Light mode
 // with neutral comparator cards, dark wireframe fallback, and Title Truncation & Clarity Check.
 
-const MOBILE_LIMIT = 56;
-const DESKTOP_LIMIT = 68;
+const MOBILE_LIMIT = TITLE_MOBILE_LIMIT;
+const DESKTOP_LIMIT = TITLE_DESKTOP_LIMIT;
 
 const KEY_HOOK_RE =
   /(\[[^\]]+\]|\b(?:pov|asmr|m4f|pacar|hujan|tidur|insomnia|comfort|safe\s*place|tempat\s*pulang|menenangkan|nenangin|nangis|sakit|demam|cemburu|rahasia|peluk|malam|pulang|kangen|maaf|bos|ceo|musuh|rival|soft|whisper)\b)/gi;
@@ -48,56 +49,87 @@ const COMPARATOR_VIDEOS = [
 
 function analyzeTitleClarity(rawTitle, limit) {
   const title = String(rawTitle || '').trim();
+  const len = title.length;
   if (!title) {
     return {
       empty: true,
       len: 0,
+      hiddenChars: 0,
       truncated: false,
       visible: '',
       cutTail: '',
       lostKeywords: [],
       status: 'idle',
-      summary: 'Tulis judul episode untuk mengecek titik potong Mobile (~56 kar) & Desktop (~68 kar).',
+      summary: `Tulis judul episode untuk mengecek titik potong Mobile (≤${MOBILE_LIMIT} kar) & Desktop (≤${DESKTOP_LIMIT} kar).`,
     };
   }
-  const truncated = title.length > limit;
+  const truncated = len > limit;
+  const hiddenChars = Math.max(0, len - limit);
+  const mobileHidden = Math.max(0, len - MOBILE_LIMIT);
+  const desktopHidden = Math.max(0, len - DESKTOP_LIMIT);
   const visible = truncated ? title.slice(0, limit).trimEnd() : title;
   const cutTail = truncated ? title.slice(limit).trimStart() : '';
   const lostKeywords = cutTail ? [...new Set((cutTail.match(KEY_HOOK_RE) || []).map((k) => k.trim()))] : [];
 
-  if (!truncated) {
+  const scopeLabel =
+    len > DESKTOP_LIMIT
+      ? 'Truncates on desktop & mobile'
+      : len > MOBILE_LIMIT
+        ? 'Truncates on mobile'
+        : 'Shows fully on mobile & desktop';
+
+  if (len <= MOBILE_LIMIT) {
     return {
       empty: false,
-      len: title.length,
+      len,
+      hiddenChars: 0,
       truncated: false,
       visible,
       cutTail: '',
       lostKeywords: [],
       status: 'ok',
-      summary: `${title.length} kar — tampil utuh tanpa terpotong "..." di tampilan ini.`,
+      summary: `${len} kar — ${scopeLabel} (≤${MOBILE_LIMIT} Mobile / ≤${DESKTOP_LIMIT} Desktop).`,
     };
   }
+
+  if (!truncated) {
+    // 57..68 chars viewed on Desktop: fits desktop, still truncates on mobile
+    return {
+      empty: false,
+      len,
+      hiddenChars: 0,
+      truncated: false,
+      visible,
+      cutTail: '',
+      lostKeywords: [],
+      status: 'warn',
+      summary: `${scopeLabel} (${mobileHidden} kar tersembunyi setelah ${MOBILE_LIMIT} kar di Mobile; muat penuh di Desktop ≤${DESKTOP_LIMIT}).`,
+    };
+  }
+
   if (lostKeywords.length > 0) {
     return {
       empty: false,
-      len: title.length,
+      len,
+      hiddenChars,
       truncated: true,
       visible,
       cutTail,
       lostKeywords,
       status: 'risk',
-      summary: `Kata kunci/emosi (${lostKeywords.slice(0, 3).join(', ')}) terpotong "..." setelah ${limit} kar.`,
+      summary: `${scopeLabel}: kata kunci (${lostKeywords.slice(0, 3).join(', ')}) terpotong "..." setelah ${limit} kar (${hiddenChars} kar tersembunyi${desktopHidden > 0 && limit === MOBILE_LIMIT ? `; ${desktopHidden} kar di Desktop` : ''}).`,
     };
   }
   return {
     empty: false,
-    len: title.length,
+    len,
+    hiddenChars,
     truncated: true,
     visible,
     cutTail,
     lostKeywords: [],
     status: 'warn',
-    summary: `Terpotong "..." setelah ${limit} kar (${cutTail.length} kar tersembunyi). Pastikan pemicu emosi ada di awal.`,
+    summary: `${scopeLabel}: terpotong "..." setelah ${limit} kar (${hiddenChars} kar tersembunyi). Pastikan pemicu emosi ada di awal.`,
   };
 }
 
@@ -162,10 +194,15 @@ function FeedCard({
   const titleCls = light ? 'text-[#0F0F0F]' : 'text-[#F1F1F1]';
   const subCls = light ? 'text-[#606060]' : 'text-[#AAAAAA]';
   const avatarBg = isActive
-    ? 'bg-[#F0789E]/20 text-[#F0789E] ring-1 ring-[#F0789E]/45'
+    ? light
+      ? 'bg-[#F0789E]/20 text-[#9F1239] ring-1 ring-[#E11D48]/40'
+      : 'bg-[#F0789E]/20 text-[#F0789E] ring-1 ring-[#F0789E]/45'
     : light
       ? 'bg-zinc-200 text-zinc-700'
       : 'bg-zinc-800 text-zinc-300';
+  const activeBadgeCls = light
+    ? 'border-[#E11D48]/35 bg-[#F0789E]/15 text-[#9F1239]'
+    : 'border-[#F0789E]/40 bg-[#F0789E]/15 text-[#F4A5BE]';
 
   return (
     <article
@@ -179,6 +216,7 @@ function FeedCard({
       aria-label={isActive ? 'Active episode preview card' : `Comparator video: ${title}`}
     >
       <div
+        data-testid={isActive ? 'active-thumb-box' : undefined}
         className={`relative aspect-video w-full overflow-hidden ${mobile ? 'rounded-lg' : 'rounded-xl'} ${
           light ? 'bg-zinc-200' : 'bg-[#18181D]'
         }`}
@@ -187,11 +225,6 @@ function FeedCard({
         <span className="absolute bottom-1.5 right-1.5 rounded bg-black/85 px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums text-white">
           {duration}
         </span>
-        {isActive && (
-          <span className="absolute left-1.5 top-1.5 rounded-full bg-[#09090B]/85 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#F4A5BE] ring-1 ring-[#F0789E]/40">
-            YOUR VIDEO
-          </span>
-        )}
       </div>
 
       <div className="mt-2.5 flex items-start gap-2.5">
@@ -205,7 +238,17 @@ function FeedCard({
           <h4 className={`line-clamp-2 text-[13.5px] font-semibold leading-snug ${titleCls}`}>
             {title}
           </h4>
-          <p className={`mt-1 truncate text-xs ${subCls}`}>{channel}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className={`truncate text-xs ${subCls}`}>{channel}</span>
+            {isActive && (
+              <span
+                data-testid="your-video-badge"
+                className={`shrink-0 rounded-full border px-1.5 py-px text-[10px] font-semibold tracking-wide ${activeBadgeCls}`}
+              >
+                YOUR VIDEO
+              </span>
+            )}
+          </div>
           <p className={`truncate text-xs ${subCls}`}>{meta}</p>
         </div>
       </div>

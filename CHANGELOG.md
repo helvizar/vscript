@@ -3,6 +3,18 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.1] - 2026-12-08
+
+**Patch Release: 5-Act Retention Priority, Timestamp/Tag Parser Hardening, Manual AI Bridge Auto-Collapse, Feed Simulator Badge Overlap Fix, Thumbnail Canvas Palette Sweep, and Synced Title Length Rules**
+
+### Fixed
+- **5-Act Priority in `Retention Diagnostics` (`src/core/retentionEngine.js`, `src/components/ScriptHud.jsx`, `src/components/ScriptStudioView.jsx`).** `diagnoseRetention` now always prioritizes structured 5-Act data (`blocks` / `phases`) whenever at least 1 line of text exists in the 5-Act editor, falling back to `rawScriptText` (`Raw` mode) only when all 5 Acts are completely empty. Removed mid-word `truncate` clipping on the `YT Overlay` note in `ScriptHud.jsx` in favor of clean `whitespace-normal leading-snug` wrapping and added a subtle `5-Act` source badge.
+- **Timestamp & Technical Tag Leaks in SFX and Title/Hook Inference (`src/core/phaseParser.js`, `src/core/scriptStructurer.js`, `src/core/sopParser.js`, `src/core/geminiService.js`, `src/App.jsx`).** Added strict `isTimestampOrHeadingCue` filtering across tag extraction, Production Sheet generation, AI line-index assembly, and SOP parsing so timestamp ranges (`[00:00 - 01:30]`, `00:00 - 01:30`) and Act headings never appear as `SFX:` rows. Added `sanitizeTitleCandidate` and `sanitizeBottomTag` across auto-fill paths so episode titles and thumbnail hooks never inherit raw timestamps, `[SFX: ...]` tags, or generic section headers (e.g. `Pembukaan & Kedatangan`).
+- **Auto-Collapse `Manual AI Bridge` After Apply (`src/App.jsx`, `src/components/ManualAiBridge.jsx`).** Automatically collapses the `Manual AI Bridge` panel (and `Full Script Input` textarea) upon successful `Apply JSON to Editor`, emits an Emerald confirmation toast, and keeps the compact `Hasil AI Auto Structure` summary banner visible above `Act 1`.
+- **`YOUR VIDEO` Badge Overlap in `YouTubeFeedSimulator.jsx`.** Moved the `YOUR VIDEO` indicator out of the 16:9 thumbnail image area to a high-contrast pill beside the `Dio V.` channel name so it never covers the `Top tag` pill or thumbnail text in either `YT Dark` or `YT Light` mode.
+- **Final Yellow / Amber Sweep (`src/core/thumbnailCanvas.js`, `src/components/ProductionSheet.jsx`).** Replaced the amber radial backdrop glow and yellow `Top tag` pill on the 16:9 thumbnail canvas with Monochrome Pro + Refined Rose (`#F0789E` pill with `#09090B` text and soft obsidian-rose glow, 0 yellow/amber pixels). Replaced the brown-amber `SFX Ready` pill in `ProductionSheet.jsx` with a neutral pill (`bg-white/[0.06] border-white/[0.12] text-zinc-300`) when incomplete and Emerald when all SFX are ready.
+- **Synchronized YouTube Title Length Thresholds (`src/core/episodeHelpers.js`, `src/components/PackagingSide.jsx`, `src/components/YouTubeFeedSimulator.jsx`).** Unified `Packaging & Canon checklist` and `Title Truncation & Clarity Check` on identical thresholds (Mobile safe ≤ 56 chars, Desktop safe ≤ 68 chars), consistent status copy (`Truncates on mobile`, `Truncates on desktop & mobile`), and exact hidden character counts (`length - limit`).
+
 ## [1.12.0] - 2026-12-08
 
 **AVD Retention Diagnostics (0-Quota + YouTube Overlay), YouTube Feed CTR Simulator, Hook-to-Thumbnail Promise Bar, and Final Yellow / VideoRenderer Polish**

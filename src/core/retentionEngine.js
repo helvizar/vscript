@@ -290,32 +290,72 @@ function parseActsFromRaw(rawText, wpm = DEFAULT_DIAG_WPM) {
   return { acts, multiAct: foundHeader && acts.length >= 2 };
 }
 
-function extractActsForDiagnostics(episode, rawText, preferRaw) {
-  const wpm = episode?.wpmCalibration?.wpm || DEFAULT_DIAG_WPM;
-  const inCut = (episode?.blocks || []).filter(isInCut);
-  const raw = String(rawText || '').trim();
+function phaseLineToDiagText(line) {
+  const parts = [];
+  if (line?.register) parts.push(`[${String(line.register).trim()}]`);
+  const cue = String(line?.cue || '').trim();
+  if (cue) parts.push(cue.includes('[') ? cue : `[${cue}]`);
+  const dialog = String(line?.dialog || '').trim();
+  if (dialog) parts.push(dialog);
+  if (Number(line?.pauseSeconds) > 0) parts.push(`[PAUSE ${line.pauseSeconds}s]`);
+  return parts.join(' ').trim();
+}
 
-  if (raw && (inCut.length === 0 || preferRaw)) {
+function extractActsFromPhases(phases, wpm) {
+  if (!Array.isArray(phases) || !phases.length) return [];
+  const acts = [];
+  phases.forEach((p, idx) => {
+    const lines = Array.isArray(p?.lines) ? p.lines : [];
+    const texts = lines.map(phaseLineToDiagText).filter(Boolean);
+    if (!texts.length) return;
+    const text = texts.join('\n');
+    const words = spokenWordsOf(text);
+    const num = Number(p?.act) || idx + 1;
+    acts.push({
+      num,
+      label: `Act ${num}`,
+      text,
+      words,
+      seconds: (words / wpm) * 60,
+    });
+  });
+  return acts.sort((a, b) => a.num - b.num);
+}
+
+function extractActsForDiagnostics(episode, rawText) {
+  const wpm = episode?.wpmCalibration?.wpm || DEFAULT_DIAG_WPM;
+  const inCut = (episode?.blocks || []).filter((b) => isInCut(b) && String(b?.text || '').trim().length > 0);
+  const phaseActs = extractActsFromPhases(episode?.phases, wpm);
+
+  // Always prioritize structured 5-Act data whenever at least 1 line/block exists.
+  if (inCut.length > 0) {
+    const byAct = new Map();
+    for (const b of inCut) {
+      const num = Number(b.act) || 1;
+      const entry = byAct.get(num) || { num, label: `Act ${num}`, texts: [], words: 0, seconds: 0 };
+      if (b.text) entry.texts.push(b.text);
+      entry.words += b.words || spokenWordsOf(b.text);
+      entry.seconds += b.seconds || 0;
+      byAct.set(num, entry);
+    }
+    const acts = [...byAct.values()]
+      .sort((a, b) => a.num - b.num)
+      .map((a) => ({ num: a.num, label: a.label, text: a.texts.join('\n'), words: a.words, seconds: a.seconds }));
+
+    return { acts, multiAct: acts.length >= 2, source: 'blocks', wpm };
+  }
+
+  if (phaseActs.length > 0) {
+    return { acts: phaseActs, multiAct: phaseActs.length >= 2, source: 'phases', wpm };
+  }
+
+  // Fallback to rawScriptText ONLY when all 5 Acts are completely empty.
+  const raw = String(rawText || '').trim();
+  if (raw) {
     return { ...parseActsFromRaw(raw, wpm), source: 'raw', wpm };
   }
-  if (!inCut.length) {
-    return { acts: [], multiAct: false, source: 'none', wpm };
-  }
 
-  const byAct = new Map();
-  for (const b of inCut) {
-    const num = Number(b.act) || 1;
-    const entry = byAct.get(num) || { num, label: `Act ${num}`, texts: [], words: 0, seconds: 0 };
-    if (b.text) entry.texts.push(b.text);
-    entry.words += b.words || spokenWordsOf(b.text);
-    entry.seconds += b.seconds || 0;
-    byAct.set(num, entry);
-  }
-  const acts = [...byAct.values()]
-    .sort((a, b) => a.num - b.num)
-    .map((a) => ({ num: a.num, label: a.label, text: a.texts.join('\n'), words: a.words, seconds: a.seconds }));
-
-  return { acts, multiAct: acts.length >= 2, source: 'blocks', wpm };
+  return { acts: [], multiAct: false, source: 'none', wpm };
 }
 
 function longestMonotonyRun(text, wpm) {
@@ -350,7 +390,7 @@ function buildYouTubeOverlay(acts, totalSeconds, episode, ytVideos = []) {
       avgHook30s: null,
       dropZone: null,
       mappedAct: null,
-      message: 'Hubungkan YouTube di Dashboard → Analytics untuk overlay zona drop-off channel ke Act 1–5.',
+      message: 'Hubungkan YouTube di Dashboard → Analytics untuk overlay zona drop-off Act 1–5.',
     };
   }
 
@@ -426,8 +466,8 @@ function buildYouTubeOverlay(acts, totalSeconds, episode, ytVideos = []) {
  *  3. Act Pacing Imbalance (Act 1-5 proportions)
  *  4. Closed-Loop YouTube Retention Overlay (maps historical channel drop-off onto Acts 1-5)
  */
-export function diagnoseRetention(episode, { rawText = '', preferRaw = false, ytVideos = [] } = {}) {
-  const { acts, multiAct, source, wpm } = extractActsForDiagnostics(episode, rawText, preferRaw);
+export function diagnoseRetention(episode, { rawText = '', ytVideos = [] } = {}) {
+  const { acts, multiAct, source, wpm } = extractActsForDiagnostics(episode, rawText);
   const totalWords = acts.reduce((s, a) => s + a.words, 0);
   const totalSeconds = acts.reduce((s, a) => s + a.seconds, 0);
   const ytOverlay = buildYouTubeOverlay(acts, totalSeconds, episode, ytVideos);

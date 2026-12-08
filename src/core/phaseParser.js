@@ -20,6 +20,13 @@ const stripMarks = (s) =>
 
 const HEADER_RE = /^(?:FASE|ACT|BABAK|PHASE)\s*([1-5])\b\s*(.*)$/i;
 const TIME_RE = /\(?\s*(\d{1,2}:\d{2}(?:\s*[-–—]\s*\d{1,2}:\d{2})?)\s*\)?/;
+const TIMESTAMP_RANGE_RE = /\d{1,2}:\d{2}(?::\d{2})?\s*[-–—~]\s*\d{1,2}:\d{2}(?::\d{2})?/;
+const TIMESTAMP_ONLY_RE = /^\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—~]\s*\d{1,2}:\d{2}(?::\d{2})?)?\s*$/;
+const TECHNICAL_BRACKET_RE =
+  /\[\s*(?:\d{1,2}:\d{2}[^\]]*|sfx\s*:[^\]]*|pause[^\]]*|jeda[^\]]*|whisper|deep|soft|warm|low\s*voice|normal|intense|(?:fase|act|babak|phase)\s*[1-5][^\]]*)\s*\]/gi;
+const ACT_LABEL_RE = /^(?:(?:fase|act|babak|phase)\s*[1-5]\b|open\s*loop\b|immersion\b|re-?\s*hook\b|klimaks\b|climax\b|outro\b)/i;
+const GENERIC_SECTION_RE =
+  /^(?:pembukaan|opening|intro|pendahuluan|kedatangan|perkenalan|isi|inti|klimaks|climax|penutup|closing|ending|outro|open\s*loop|immersion|re-?\s*hook|resolusi|aftercare)(?:\s*(?:&|dan|\/|-|–|—)\s*(?:pembukaan|opening|intro|pendahuluan|kedatangan|perkenalan|isi|inti|klimaks|climax|penutup|closing|ending|outro|open\s*loop|immersion|re-?\s*hook|resolusi|aftercare))*$/i;
 
 /** "FASE 1: Panggilan Tengah Malam (00:00 - 02:15)" -> { num, key, label, time, raw } or null. */
 export function parsePhaseHeader(line) {
@@ -38,35 +45,91 @@ export function parsePhaseHeader(line) {
   return { num, key: PHASE_DEFINITIONS[num - 1].key, label, time, raw: t };
 }
 
+/** True when a bracketed cue or raw SFX text is actually a timestamp range/marker or Act heading (never a real SFX). */
+export function isTimestampOrHeadingCue(raw) {
+  const inner = String(raw || '')
+    .replace(/^\[+|\]+$/g, '')
+    .replace(/^sfx\s*:\s*/i, '')
+    .trim();
+  if (!inner) return true;
+  if (TIMESTAMP_ONLY_RE.test(inner) || TIMESTAMP_RANGE_RE.test(inner)) return true;
+  if (parsePhaseHeader(inner) || ACT_LABEL_RE.test(inner)) return true;
+  return false;
+}
+
+/** Removes timestamps, [SFX: ...], [PAUSE ...], vocal cue tags, and stray technical brackets from a candidate title/hook. */
+export function stripTechnicalTags(text) {
+  return stripMarks(
+    stripSpans(text)
+      .replace(TECHNICAL_BRACKET_RE, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(new RegExp(`\\(?\\s*${TIMESTAMP_RANGE_RE.source}\\s*\\)?`, 'g'), ' ')
+      .replace(/\(\s*\d{1,2}:\d{2}(?::\d{2})?\s*\)/g, ' ')
+      .replace(/^\s*\d{1,2}:\d{2}(?::\d{2})?\s*[-–—:]?\s*/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+  )
+    .replace(/^[:\-–—|•·]+/, '')
+    .replace(/[:\-–—|•·]+$/, '')
+    .trim();
+}
+
+/** Sanitizes bottomTag while preserving valid mood brackets like "— [Slice of Life] [Comfort] —". */
+export function sanitizeBottomTag(text) {
+  return String(text || '')
+    .replace(TECHNICAL_BRACKET_RE, ' ')
+    .replace(new RegExp(`\\(?\\s*${TIMESTAMP_RANGE_RE.source}\\s*\\)?`, 'g'), ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 // --- script title --------------------------------------------------------------------------------
 
 const TITLE_PREFIX = /^(?:script|naskah|judul|title)\b/i;
 
-/** True for a title header such as "SCRIPT AUDIO ROLEPLAY: MILITER PART 2 (12-13 MENIT)". Never true for a phase header. */
+const smartCase = (w) => (w.length <= 2 || (/\d/.test(w) && /[A-Za-z]/.test(w)) ? w : w[0] + w.slice(1).toLowerCase());
+
+/**
+ * Cleans a candidate title or hook and rejects empty strings, timestamps, Act headings, or generic section names
+ * (such as "Pembukaan & Kedatangan"). Returns '' when not a valid title.
+ */
+export function sanitizeTitleCandidate(line, maxLen = 120) {
+  const cleaned = stripTechnicalTags(line)
+    .replace(/^(?:script|naskah)(?:\s+audio)?(?:\s+roleplay)?\s*[:\-–—]?\s*/i, '')
+    .replace(/^(?:judul|title)\s*[:\-–—]?\s*/i, '')
+    .replace(/\(\s*\d+(?:\s*[-–—]\s*\d+)?\s*(?:menit|min|minutes?)\s*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  if (parsePhaseHeader(cleaned) || ACT_LABEL_RE.test(cleaned) || GENERIC_SECTION_RE.test(cleaned)) return '';
+  if (TIMESTAMP_ONLY_RE.test(cleaned) || TIMESTAMP_RANGE_RE.test(cleaned)) return '';
+  const letters = cleaned.replace(/[^\p{L}]/gu, '');
+  if (letters.length < 3) return '';
+  let t = cleaned;
+  const asciiLetters = t.replace(/[^A-Za-z]/g, '');
+  if (asciiLetters && asciiLetters === asciiLetters.toUpperCase()) {
+    t = t
+      .split(/(\s+)/)
+      .map((w) => (/^\s+$/.test(w) ? w : smartCase(w)))
+      .join('');
+  }
+  return t.slice(0, maxLen).trim();
+}
+
+/** True for a title header such as "SCRIPT AUDIO ROLEPLAY: MILITER PART 2 (12-13 MENIT)". Never true for a phase header or timestamp line. */
 export function isTitleLine(line) {
   const t = stripMarks(stripSpans(line));
-  if (!t || t.length > 160 || parsePhaseHeader(t) || /[[\]]/.test(t)) return false;
+  if (!t || t.length > 160 || parsePhaseHeader(t) || /[[\]]/.test(t) || TIMESTAMP_RANGE_RE.test(t)) return false;
+  if (!sanitizeTitleCandidate(t)) return false;
   if (TITLE_PREFIX.test(t)) return true;
   const letters = t.replace(/[^A-Za-z]/g, '');
   const words = t.split(/\s+/).length;
   return letters.length >= 6 && letters === letters.toUpperCase() && words >= 3 && /roleplay|asmr|\bpart\b|episode|menit|minutes|audio/i.test(t);
 }
 
-const smartCase = (w) => (w.length <= 2 || (/\d/.test(w) && /[A-Za-z]/.test(w)) ? w : w[0] + w.slice(1).toLowerCase());
-
 /** Title header -> a clean episode title: "SCRIPT AUDIO ROLEPLAY: MILITER PART 2 (12-13 MENIT)" -> "Militer Part 2". */
 export function cleanTitle(line) {
-  const original = stripMarks(stripSpans(line));
-  let t = original
-    .replace(/^(?:script|naskah)(?:\s+audio)?(?:\s+roleplay)?\s*[:\-–—]?\s*/i, '')
-    .replace(/^(?:judul|title)\s*[:\-–—]?\s*/i, '')
-    .replace(/\(\s*\d+(?:\s*[-–—]\s*\d+)?\s*(?:menit|min|minutes?)\s*\)/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  if (!t) t = original;
-  const letters = t.replace(/[^A-Za-z]/g, '');
-  if (letters && letters === letters.toUpperCase()) t = t.split(/(\s+)/).map((w) => (/^\s+$/.test(w) ? w : smartCase(w))).join('');
-  return t.slice(0, 120);
+  return sanitizeTitleCandidate(line, 120);
 }
 
 // --- editing / mixing notes -----------------------------------------------------------------------

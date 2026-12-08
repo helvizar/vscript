@@ -3,6 +3,63 @@ import { buildChapters } from './retentionEngine.js';
 
 // Pure episode transforms shared by App and the Studio views.
 
+export const TITLE_MOBILE_LIMIT = 56;
+export const TITLE_DESKTOP_LIMIT = 68;
+export const TITLE_MAX_LIMIT = 100;
+
+/**
+ * Shared YouTube title length check used by both Packaging & Canon checklist and YouTube Feed CTR Simulator.
+ * Mobile safe <= 56 chars, Desktop safe <= 68 chars, YouTube hard limit = 100 chars.
+ */
+export function evaluateTitleLength(rawTitle) {
+  const title = String(rawTitle || '').trim();
+  const len = title.length;
+  const mobileCut = Math.max(0, len - TITLE_MOBILE_LIMIT);
+  const desktopCut = Math.max(0, len - TITLE_DESKTOP_LIMIT);
+
+  if (len === 0) {
+    return { len: 0, tone: 'idle', status: 'empty', mobileCut: 0, desktopCut: 0, detail: 'Write a title' };
+  }
+  if (len <= TITLE_MOBILE_LIMIT) {
+    return {
+      len,
+      tone: 'ok',
+      status: 'safe',
+      mobileCut: 0,
+      desktopCut: 0,
+      detail: `${len} chars · shows fully on mobile (≤${TITLE_MOBILE_LIMIT}) & desktop (≤${TITLE_DESKTOP_LIMIT})`,
+    };
+  }
+  if (len <= TITLE_DESKTOP_LIMIT) {
+    return {
+      len,
+      tone: 'warn',
+      status: 'mobile-truncated',
+      mobileCut,
+      desktopCut: 0,
+      detail: `${len} chars · Truncates on mobile (${mobileCut} hidden after ${TITLE_MOBILE_LIMIT}; fits desktop ≤${TITLE_DESKTOP_LIMIT})`,
+    };
+  }
+  if (len <= TITLE_MAX_LIMIT) {
+    return {
+      len,
+      tone: 'warn',
+      status: 'desktop-mobile-truncated',
+      mobileCut,
+      desktopCut,
+      detail: `${len} chars · Truncates on desktop & mobile (${desktopCut} hidden desktop · ${mobileCut} hidden mobile)`,
+    };
+  }
+  return {
+    len,
+    tone: 'bad',
+    status: 'over-limit',
+    mobileCut,
+    desktopCut,
+    detail: `${len} chars · over YouTube ${TITLE_MAX_LIMIT}-char limit (Truncates on desktop & mobile)`,
+  };
+}
+
 // v1.9.0: blocks are re-timed at the episode's calibrated WPM (if any), so runtime and chapters always follow the real voice-over pace.
 export function withBlocks(episode, blocks) {
   const timed = applyWpmToBlocks(blocks, episode.wpmCalibration);

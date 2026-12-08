@@ -48,8 +48,8 @@ export function drawThumbnail(ctx, W, H, { thumbnail, image, art }) {
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, w, h);
   const glow = ctx.createRadialGradient(w * 0.78, h * 0.5, 0, w * 0.78, h * 0.5, w * 0.5);
-  glow.addColorStop(0, 'rgba(245,158,11,0.16)');
-  glow.addColorStop(1, 'rgba(245,158,11,0)');
+  glow.addColorStop(0, 'rgba(240,120,158,0.16)');
+  glow.addColorStop(1, 'rgba(240,120,158,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
@@ -87,18 +87,18 @@ export function drawThumbnail(ctx, W, H, { thumbnail, image, art }) {
   const textW = w * 0.56 - pad;
   ctx.textBaseline = 'alphabetic';
 
-  // Top tag pill
+  // Top tag pill (Monochrome Pro + Refined Rose, 0 yellow/amber)
   const top = thumbnail?.topTag?.trim();
-  ctx.font = `600 38px ${FONT}`;
+  ctx.font = `700 38px ${FONT}`;
   const label = top || 'Genre / POV';
   const pw = ctx.measureText(label).width + 56;
   roundRect(ctx, pad, pad, pw, 66, 33);
-  ctx.fillStyle = top ? 'rgba(245,158,11,0.16)' : 'rgba(39,39,42,0.6)';
+  ctx.fillStyle = top ? '#F0789E' : 'rgba(39,39,42,0.65)';
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = top ? 'rgba(245,158,11,0.55)' : '#3f3f46';
+  ctx.strokeStyle = top ? 'rgba(250,250,250,0.22)' : '#3f3f46';
   ctx.stroke();
-  ctx.fillStyle = top ? '#fbbf24' : '#52525b';
+  ctx.fillStyle = top ? '#09090B' : '#71717a';
   ctx.fillText(label, pad + 28, pad + 46);
 
   // Main hook: largest size (up to 112px) that fits in 4 lines inside the left block.

@@ -25,6 +25,7 @@
 // Warnings are English messages for the UI. Imported content stays as written (Bahasa Indonesia).
 
 import { checkDioPrompts } from './dioCanon.js';
+import { isTimestampOrHeadingCue, sanitizeBottomTag, sanitizeTitleCandidate } from './phaseParser.js';
 import {
   DEFAULT_ACT_TITLES,
   DEFAULT_DISCLAIMER,
@@ -344,12 +345,16 @@ function parseAbTest(sec, titles, warnings) {
       continue;
     }
     const { fields } = parseFields(chunk.lines, OPTION_LABELS, { single: ['title', 'top', 'middle', 'bottom'] });
+    const rawTitle = unquote(fields.title || titles.byOption[n] || (n === 1 ? titles.main : ''));
+    const rawHook = unquote(fields.middle || '');
+    const rawBottom = unquote(fields.bottom || '');
+    const cleanField = (v, max) => (/\[[^\]]*\]|\d{1,2}:\d{2}\s*[-–—~]\s*\d{1,2}:\d{2}/.test(v) ? sanitizeTitleCandidate(v, max) : v);
     const packet = {
       optionName: chunk.heading.slice(0, 80),
-      youtubeTitle: unquote(fields.title || titles.byOption[n] || (n === 1 ? titles.main : '')),
+      youtubeTitle: cleanField(rawTitle, 120),
       topTag: unquote(fields.top || ''),
-      mainHook: unquote(fields.middle || ''),
-      bottomTag: unquote(fields.bottom || ''),
+      mainHook: cleanField(rawHook, 80),
+      bottomTag: sanitizeBottomTag(rawBottom),
       fontStyle: oneLine(fields.font || ''),
       positivePrompt: unquote(oneLine(fields.positive || '')),
       negativePrompt: unquote(oneLine(fields.negative || '')),
@@ -412,7 +417,7 @@ function parseSfx(sec) {
     const labelled = t.match(/^([^:,]{1,25}):\s*(.+)$/); // "Footsteps: wood floor steps, door creak"
     kept.push(labelled ? labelled[2] : t);
   }
-  return splitList(kept.join('\n').replace(/["“”`]/g, ''), 50).filter((k) => k.length <= 80);
+  return splitList(kept.join('\n').replace(/["“”`]/g, ''), 50).filter((k) => k.length <= 80 && !isTimestampOrHeadingCue(k));
 }
 
 const CHAPTER_RE = /^(?:[-•]\s*)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*[-–—:)]?\s*(.+)$/;
@@ -500,11 +505,17 @@ function parseTagParts(rest) {
   let retakeFlag = false;
   for (const part of String(rest || '').split('|').map((s) => s.trim()).filter(Boolean)) {
     let m;
-    if ((m = part.match(SFX_GROUP))) sfx.push(m[1].trim());
-    else if ((m = part.match(PAUSE_RE))) pauseSeconds += toNum(m[1]);
+    if ((m = part.match(SFX_GROUP))) {
+      const val = m[1].trim();
+      if (val && !isTimestampOrHeadingCue(val)) sfx.push(val);
+    } else if ((m = part.match(PAUSE_RE))) pauseSeconds += toNum(m[1]);
     else if (/^retake$/i.test(part)) retakeFlag = true;
-    else if ((m = part.match(/^(?:cue|vocal)\s*:\s*(.+)$/i))) vocal.push(m[1].trim());
-    else vocal.push(part); // unknown part: kept as a vocal cue so nothing is lost
+    else if ((m = part.match(/^(?:cue|vocal)\s*:\s*(.+)$/i))) {
+      const val = m[1].trim();
+      if (val && !isTimestampOrHeadingCue(val)) vocal.push(val);
+    } else if (!isTimestampOrHeadingCue(part)) {
+      vocal.push(part); // unknown part: kept as a vocal cue so nothing is lost
+    }
   }
   return { cue: buildCue([...vocal, ...(sfx.length ? [`SFX: ${sfx.join(', ')}`] : [])]), pauseSeconds, retakeFlag };
 }
@@ -529,7 +540,7 @@ function parseLegacyLines(text) {
     for (const g of groups) {
       const pm = g.match(PAUSE_RE);
       if (pm) addPause(toNum(pm[1]));
-      else if (g) cues.push(g);
+      else if (g && !isTimestampOrHeadingCue(g)) cues.push(g);
     }
     if (!rest) {
       pending.push(...cues);
