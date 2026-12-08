@@ -30,26 +30,6 @@ export function ThumbnailPreview({ thumbnail, image = null, art }) {
   );
 }
 
-function FeedMockup({ episode, image }) {
-  const title = episode.title.trim();
-  const cut = title.length > TITLE_LIMIT;
-  return (
-    <Panel title="YouTube home feed" hint="How the title truncates beside the thumbnail">
-      <div className="flex gap-3 rounded-lg bg-[#09090b] p-2.5">
-        <div className="w-[46%] shrink-0"><ThumbnailPreview thumbnail={episode.thumbnail} image={image} art={episode.thumbArt} /></div>
-        <div className="min-w-0 flex-1 text-sm">
-          <p className="line-clamp-3 font-medium leading-snug text-zinc-100">
-            {title ? (cut ? `${title.slice(0, TITLE_LIMIT).trimEnd()}…` : title) : <span className="text-zinc-600">Your title appears here</span>}
-          </p>
-          <p className="mt-1 text-[13px] text-zinc-400">@diovesper</p>
-          <p className="text-[13px] text-zinc-600">12K views · 2 hours ago</p>
-        </div>
-      </div>
-      {cut && <p className="mt-2 text-[13px] text-[#D4A359]">Cut off after {TITLE_LIMIT} characters: <span className="text-zinc-500 line-through">{title.slice(TITLE_LIMIT)}</span></p>}
-    </Panel>
-  );
-}
-
 function Checklist({ episode }) {
   const items = useMemo(() => {
     const t = episode.thumbnail;
@@ -72,7 +52,7 @@ function Checklist({ episode }) {
   const bad = items.filter(([tone]) => tone === 'bad' || tone === 'warn').length;
 
   return (
-    <Panel title="Packaging & Canon checklist" action={<span className={`text-[13px] ${bad ? 'text-[#D4A359]' : 'text-emerald-400'}`}>{bad ? `${bad} to fix` : 'All clear'}</span>}>
+    <Panel title="Packaging & Canon checklist" action={<span className={`text-[13px] ${bad ? 'text-[#F4A5BE]' : 'text-emerald-400'}`}>{bad ? `${bad} to fix` : 'All clear'}</span>}>
       <ul className="space-y-1.5">
         {items.map(([tone, label, detail]) => (
           <li key={label} className="flex items-start gap-2 text-sm">
@@ -144,7 +124,6 @@ export default function PackagingSide({ episode, patch, refImage, notify }) {
         </div>
         <p className="mt-1.5 text-[13px] text-zinc-500">Exports exactly this composition at {THUMB_W}x{THUMB_H}, ready for YouTube.</p>
       </Panel>
-      <FeedMockup episode={episode} image={image} />
       <Checklist episode={episode} />
     </>
   );

@@ -6,7 +6,7 @@ import { BTN_SMALL, CARD } from './ui.jsx';
 // so Act 1 starts high above the fold at 1024x904 and 1440px.
 
 const STATUS = {
-  short: { label: 'Under 10m', full: 'Under 10 minutes target', cls: 'border-[#D4A359]/30 bg-[#D4A359]/10 text-[#D4A359]' },
+  short: { label: 'Under 10m', full: 'Under 10 minutes target', cls: 'border-white/[0.12] bg-white/[0.05] text-zinc-300' },
   target: { label: '10–15m ✓', full: 'Good length, 10 to 15 minutes', cls: 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]' },
   long: { label: 'Over 15m', full: 'Over 15 minutes', cls: 'border-white/[0.12] bg-[#18181D] text-zinc-300' },
 };

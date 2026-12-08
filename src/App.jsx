@@ -1098,6 +1098,8 @@ export default function App() {
                     auditIssues={report?.issues || []}
                     onPronounChange={(v) => patch((e) => ({ ...e, pronounRegister: v }))}
                     onOpenLore={openLore}
+                    refImage={refImage}
+                    onOpenPackaging={() => setStudioTab('packaging')}
                     paste={{
                       text: scriptText,
                       onTextChange: setScriptText,

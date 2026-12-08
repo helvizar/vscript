@@ -1,4 +1,4 @@
 import pkg from '../../package.json';
 
-// Single source of truth for the version shown in the header and footer (v1.11.1).
-export const APP_VERSION = pkg.version || '1.11.1';
+// Single source of truth for the version shown in the header and footer (v1.12.0).
+export const APP_VERSION = pkg.version || '1.12.0';

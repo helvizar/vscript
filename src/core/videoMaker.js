@@ -106,11 +106,12 @@ export function drawVideoFrame(ctx, W, H, { t, hookT = t, image, hook, captions,
     ctx.drawImage(image, w / 2 - (iw * sc) / 2 + dx, h * 0.46 - (ih * sc) / 2 + dy, iw * sc, ih * sc);
   } else {
     const g = ctx.createRadialGradient(w / 2, h * 0.4, 0, w / 2, h * 0.4, w * 0.8);
-    g.addColorStop(0, 'rgba(245,158,11,0.18)');
-    g.addColorStop(1, 'rgba(245,158,11,0)');
+    g.addColorStop(0, 'rgba(240,120,158,0.16)');
+    g.addColorStop(0.55, 'rgba(24,24,29,0.22)');
+    g.addColorStop(1, 'rgba(9,9,11,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#3f3f46';
+    ctx.fillStyle = '#52525b';
     ctx.font = `500 44px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.fillText('Upload a character image', w / 2, h * 0.42);
@@ -135,20 +136,26 @@ export function drawVideoFrame(ctx, W, H, { t, hookT = t, image, hook, captions,
   ctx.fillRect(0, 0, w, h * 0.3);
 
   // Audio-reactive waveform bars (mirrored around a centre line). Idle sway when there is no audio signal.
+  // Monochrome Pro + Refined Rose gradient (#FAFAFA -> #F0789E).
   const baseY = h * 0.6;
   const gap = 8;
   const bw = (w * 0.78 - gap * (BARS - 1)) / BARS;
   const x0 = w * 0.11;
+  const waveGrad = ctx.createLinearGradient(x0, baseY - 162, x0 + w * 0.78, baseY + 162);
+  waveGrad.addColorStop(0, '#FAFAFA');
+  waveGrad.addColorStop(1, '#F0789E');
   for (let i = 0; i < BARS; i++) {
     const idx = Math.floor((i / BARS) * (levels ? levels.length * 0.6 : 1));
     const live = levels ? levels[idx] / 255 : 0;
     const idle = 0.07 + 0.05 * Math.sin(t * 2 + i * 0.5);
     const v = Math.max(idle, live);
     const bh = 12 + v * 150;
-    ctx.fillStyle = `rgba(245,158,11,${0.45 + v * 0.5})`;
+    ctx.globalAlpha = 0.5 + v * 0.5;
+    ctx.fillStyle = waveGrad;
     roundRect(ctx, x0 + i * (bw + gap), baseY - bh, bw, bh * 2, bw / 2);
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
 
   // 3-second hook banner (top), fades out.
   if (hook && hookT < HOOK_SECONDS + 0.4) {
@@ -162,7 +169,7 @@ export function drawVideoFrame(ctx, W, H, { t, hookT = t, image, hook, captions,
     ctx.fillStyle = 'rgba(9,9,11,0.78)';
     ctx.fill();
     ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(245,158,11,0.7)';
+    ctx.strokeStyle = 'rgba(240,120,158,0.75)';
     ctx.stroke();
     ctx.fillStyle = '#fafafa';
     ctx.textAlign = 'center';

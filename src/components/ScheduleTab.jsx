@@ -58,8 +58,8 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
         {RELEASE_FORMATS.map((f) => (
           <li key={f.id}><FormatTag id={f.id} full /></li>
         ))}
-        <li className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4A359]">
-          <span className="rounded-full border border-dashed border-[#D4A359]/40 bg-[#D4A359]/10 px-2 py-0.5">Upload gap</span>
+        <li className="inline-flex items-center gap-1.5 text-xs font-medium text-[#F4A5BE]">
+          <span className="rounded-full border border-dashed border-[#F0789E]/25 bg-[#F0789E]/10 px-2 py-0.5 text-[#F4A5BE]">Upload gap</span>
           <span className="text-zinc-500">a week with no release</span>
         </li>
       </ul>
@@ -74,7 +74,7 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
               <div key={w.start}>
                 {gaps.has(w.start) && (
                   <p className="mb-0.5 text-right">
-                    <span className="inline-block rounded-full border border-dashed border-[#D4A359]/35 bg-[#D4A359]/10 px-2 py-px text-[11px] font-medium text-[#D4A359]" title="No release is scheduled in this week">
+                    <span className="inline-block rounded-full border border-dashed border-[#F0789E]/25 bg-[#F0789E]/10 px-2 py-px text-[11px] font-medium text-[#F4A5BE]" title="No release is scheduled in this week">
                       Upload gap · week of {parseYmd(w.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                     </span>
                   </p>
@@ -87,7 +87,7 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
                     return (
                       <div
                         key={d.date}
-                        className={`group relative min-h-[4.5rem] rounded-lg border p-1 transition-colors hover:border-white/[0.16] ${isSel ? 'border-[#F0789E] ring-1 ring-[#F0789E]/45' : isToday ? 'border-[#F0789E]/60' : 'border-white/[0.06]'} ${d.inMonth ? 'bg-[#09090B]' : 'bg-[#0D0D11]'} ${gaps.has(w.start) && d.inMonth && !isSel ? 'border-dashed border-[#D4A359]/25' : ''}`}
+                        className={`group relative min-h-[4.5rem] rounded-lg border p-1 transition-colors hover:border-white/[0.16] ${isSel ? 'border-[#F0789E] ring-1 ring-[#F0789E]/45' : isToday ? 'border-[#F0789E]/60' : 'border-white/[0.06]'} ${d.inMonth ? 'bg-[#09090B]' : 'bg-[#0D0D11]'} ${gaps.has(w.start) && d.inMonth && !isSel ? 'border-dashed border-[#F0789E]/20' : ''}`}
                       >
                         {/* The date button stretches over the whole cell; badges sit above it. */}
                         <button
@@ -274,7 +274,7 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
                   {options.map((o) => <option key={o.key} value={o.key}>{o.label}{o.date ? ` (now ${o.date})` : ''}</option>)}
                 </select>
               </div>
-              {picked?.date && <p className="text-[13px] text-[#D4A359]">This moves it from {prettyDate(picked.date)} to {prettyDate(date)}.</p>}
+              {picked?.date && <p className="text-[13px] text-[#F4A5BE]">This moves it from {prettyDate(picked.date)} to {prettyDate(date)}.</p>}
               <button type="button" disabled={!pick} onClick={() => { onAddExisting(pick); setPick(''); }} className={BTN_AMBER}>Schedule on this date</button>
             </>
           )}

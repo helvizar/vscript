@@ -3,6 +3,23 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-12-08
+
+**AVD Retention Diagnostics (0-Quota + YouTube Overlay), YouTube Feed CTR Simulator, Hook-to-Thumbnail Promise Bar, and Final Yellow / VideoRenderer Polish**
+
+### Added
+- **Local AVD Retention Diagnostics & Closed-Loop YouTube Overlay (`src/core/retentionEngine.js`, `src/core/scriptHud.js`, `ScriptHud.jsx`, `ContextSections.jsx`, `ScriptAuditModal.jsx`).** Added 100% browser-local (0 API quota), real-time retention auditing that runs immediately on both pasted raw scripts in `Full Script Input` and structured 5-Act scripts:
+  1. **Act 1 Hook Pressure (0–30s):** Detects flat AI small-talk openers and missing emotional/conflict/sensory triggers in the first 30 seconds.
+  2. **AI Monotony / Wall-of-Text Detector:** Flags contiguous dialogue blocks (> 95 words or > 40s) without vocal cues (`[WHISPER]`, `[DEEP]`, `[SOFT]`, etc.), `[PAUSE ...]`, or `[SFX: ...]`, naming the exact Act.
+  3. **Act Pacing Imbalance:** Flags disproportionate Act 1–5 runtime splits (overlong Act 1 / Act 2 / Act 5 or rushed Act 4 Climax).
+  4. **Closed-Loop YouTube Retention Overlay:** Maps cached channel historical drop-off curves (`loadYouTubeCache`) onto the active script's Act 1–5 boundaries, with a calm non-blocking hint when YouTube is not yet connected.
+  Compact score pill and clickable warnings appear in `ScriptHud` and expand into full fix hints inside `ScriptAuditModal`.
+- **YouTube Feed CTR Simulator (`YouTubeFeedSimulator.jsx`, `PackagingTab.jsx`, `PackagingSide.jsx`).** Added a lazy-loaded YouTube Home simulator displaying the active episode's **Thumbnail + Title + Duration + Channel (`Dio V.`)** side-by-side with neutral comparator cards, instant **Desktop Home / Mobile Feed** and **YT Dark / YT Light** toggles, automatic **Title Truncation & Clarity Check** (highlighting ~56-char mobile cutoff and warning if emotional/hook keywords are clipped), and a sleek dark 16:9 wireframe fallback when no thumbnail artwork has been uploaded yet.
+- **Hook-to-Thumbnail Promise Bar (`ScriptStudioView.jsx`, `App.jsx`).** Added an ultra-slim collapsible strip (~38px) directly above Act 1 displaying a mini 16:9 thumbnail preview, active episode title, and a quick jump button to `Packaging & SEO`, keeping Act 1 and `Quick Cue Toolbar` above the fold at `1024×904`.
+
+### Changed
+- **Final Yellow / Sand Sweep & `VideoRenderer` Polish (`src/core/videoMaker.js`, `VideoRenderer.jsx`, `PacingBar.jsx`, `ScheduleTab.jsx`).** Updated the 9:16 video renderer canvas from golden-yellow glow/waveform/hook stroke to Monochrome Pro + Refined Rose (soft obsidian-rose radial glow, `#FAFAFA` → `#F0789E` gradient waveform, Refined Rose hook border). Replaced browser-default `Choose File` buttons in `VideoRenderer.jsx` with accessible Monochrome Pro custom upload controls (`id`/`name`/`<label htmlFor>`). Converted `Under 10m` in `PacingBar.jsx` to a clean neutral pill (`bg-white/[0.05] border-white/[0.12] text-zinc-300`) and `Upload gap` in `ScheduleTab.jsx` to subtle rose-slate (`bg-[#F0789E]/10 border-[#F0789E]/25 text-[#F4A5BE]`).
+
 ## [1.11.1] - 2026-12-08
 
 **Monochrome Pro + Refined Rose Palette Sweep, Crisp White Primary CTAs, Neutral Disabled States, Balanced Tinted Pills, and Portal-Backed Toast Visibility Fix**

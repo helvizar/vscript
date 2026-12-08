@@ -1,7 +1,9 @@
 import { PRONOUN_REGISTERS, normalizePhases, phasesFromBlocks, countSpokenWords } from './schema.js';
 import { checkScriptCompliance, withPhaseTitles } from './scriptStructurer.js';
-import { calcRuntime, isInCut } from './retentionEngine.js';
+import { calcRuntime, diagnoseRetention, isInCut } from './retentionEngine.js';
 import { stripSpeakerTags } from './speakers.js';
+
+export { diagnoseRetention };
 
 // Live Script HUD numbers. Pure and cheap: runs on every edit, no API call.
 

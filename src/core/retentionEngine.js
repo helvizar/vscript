@@ -232,3 +232,365 @@ export function analyzeRetention(episode) {
     steepest,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Local AVD Retention Diagnostics (0 API quota) + Closed-Loop YouTube Overlay
+// ---------------------------------------------------------------------------
+
+const DEFAULT_DIAG_WPM = 135;
+const MONOTONY_WORD_LIMIT = 95;
+const MONOTONY_SEC_LIMIT = 40;
+
+const CUE_TOKEN_RE = /\[\s*(?:WHISPER|DEEP|SOFT|WARM|LOW VOICE|NORMAL|INTENSE|PAUSE[^[\]]*|SFX\s*:[^[\]]*)\s*\]/gi;
+const ACT_HEADER_RE = /^\s*(?:#+\s*)?(?:FASE|ACT|BABAK|PHASE)\s*([1-5])\b[^\n]*/i;
+const AI_OPENER_RE =
+  /\b(halo\s+(?:semua|semuanya|guys|teman(?:-teman)?|pendengar|kamu)|selamat\s+(?:datang|malam\s+semuanya|pagi\s+semuanya)|di\s+video\s+kali\s+ini|kembali\s+lagi|apa\s+kabar(?:\s+kamu)?(?:\s+hari\s+ini)?|hari\s+ini\s+(?:kita|aku\s+mau\s+(?:cerita|bahas|ngobrol))|sebelum\s+(?:mulai|kita\s+mulai)|jangan\s+lupa\s+(?:like|subscribe)|perkenalkan\s+nama\s+aku|terima\s+kasih\s+sudah\s+(?:klik|datang))\b/i;
+const HOOK_TRIGGER_RE =
+  /(\?|\[\s*(?:SFX\s*:|WHISPER|DEEP|LOW VOICE|INTENSE|PAUSE)|\b(?:kenapa|jangan|takut|marah|sakit|nangis|menangis|bohong|rahasia|tunggu|dengerin|diam|sini|berhenti|capek|kangen|cemburu|maaf|tolong|jujur|pergi|tinggal|gemetar|dingin|hujan|sendiri|pulang|tidur|mimpi|khawatir|panik|peluk|pintu|gelap|jatuh|luka|darah|hilang)\b)/i;
+
+const spokenWordsOf = (text) => {
+  const clean = String(text || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .trim();
+  return clean ? clean.split(/\s+/).filter((w) => /\p{L}|\p{N}/u.test(w)).length : 0;
+};
+
+function parseActsFromRaw(rawText, wpm = DEFAULT_DIAG_WPM) {
+  const lines = String(rawText || '').split('\n');
+  const buckets = new Map();
+  let currentAct = 1;
+  let foundHeader = false;
+
+  for (const rawLine of lines) {
+    const m = ACT_HEADER_RE.exec(rawLine);
+    if (m) {
+      currentAct = Number(m[1]);
+      foundHeader = true;
+      if (!buckets.has(currentAct)) buckets.set(currentAct, { num: currentAct, label: `Act ${currentAct}`, texts: [] });
+      continue;
+    }
+    if (!rawLine.trim()) continue;
+    if (!buckets.has(currentAct)) {
+      buckets.set(currentAct, { num: currentAct, label: foundHeader ? `Act ${currentAct}` : 'Act 1 (Raw)', texts: [] });
+    }
+    buckets.get(currentAct).texts.push(rawLine);
+  }
+
+  const acts = [...buckets.values()]
+    .sort((a, b) => a.num - b.num)
+    .map((a) => {
+      const text = a.texts.join('\n');
+      const words = spokenWordsOf(text);
+      const seconds = (words / wpm) * 60;
+      return { num: a.num, label: a.label, text, words, seconds };
+    })
+    .filter((a) => a.words > 0 || a.text.trim().length > 0);
+
+  return { acts, multiAct: foundHeader && acts.length >= 2 };
+}
+
+function extractActsForDiagnostics(episode, rawText, preferRaw) {
+  const wpm = episode?.wpmCalibration?.wpm || DEFAULT_DIAG_WPM;
+  const inCut = (episode?.blocks || []).filter(isInCut);
+  const raw = String(rawText || '').trim();
+
+  if (raw && (inCut.length === 0 || preferRaw)) {
+    return { ...parseActsFromRaw(raw, wpm), source: 'raw', wpm };
+  }
+  if (!inCut.length) {
+    return { acts: [], multiAct: false, source: 'none', wpm };
+  }
+
+  const byAct = new Map();
+  for (const b of inCut) {
+    const num = Number(b.act) || 1;
+    const entry = byAct.get(num) || { num, label: `Act ${num}`, texts: [], words: 0, seconds: 0 };
+    if (b.text) entry.texts.push(b.text);
+    entry.words += b.words || spokenWordsOf(b.text);
+    entry.seconds += b.seconds || 0;
+    byAct.set(num, entry);
+  }
+  const acts = [...byAct.values()]
+    .sort((a, b) => a.num - b.num)
+    .map((a) => ({ num: a.num, label: a.label, text: a.texts.join('\n'), words: a.words, seconds: a.seconds }));
+
+  return { acts, multiAct: acts.length >= 2, source: 'blocks', wpm };
+}
+
+function longestMonotonyRun(text, wpm) {
+  const chunks = String(text || '').split(CUE_TOKEN_RE);
+  let worstWords = 0;
+  for (const chunk of chunks) {
+    const w = spokenWordsOf(chunk);
+    if (w > worstWords) worstWords = w;
+  }
+  return { words: worstWords, seconds: (worstWords / wpm) * 60 };
+}
+
+function buildYouTubeOverlay(acts, totalSeconds, episode, ytVideos = []) {
+  const syncedCurves = (Array.isArray(ytVideos) ? ytVideos : [])
+    .map((v) => ({
+      curve: Array.isArray(v?.retention?.curve) ? v.retention.curve : [],
+      hook30s: v?.retention?.audienceWatchRatio30s ?? null,
+    }))
+    .filter((x) => x.curve.length >= 2);
+
+  if (!syncedCurves.length && episode?.metrics?.retentionCurve?.length >= 2) {
+    syncedCurves.push({
+      curve: episode.metrics.retentionCurve,
+      hook30s: episode.metrics.audienceWatchRatio30s ?? null,
+    });
+  }
+
+  if (!syncedCurves.length) {
+    return {
+      connected: false,
+      videoCount: 0,
+      avgHook30s: null,
+      dropZone: null,
+      mappedAct: null,
+      message: 'Hubungkan YouTube di Dashboard → Analytics untuk overlay zona drop-off channel ke Act 1–5.',
+    };
+  }
+
+  // Average watch ratio at 0%, 10%, ..., 100% across synced channel videos.
+  const buckets = [];
+  for (let i = 0; i <= 10; i++) {
+    const ratio = i / 10;
+    const vals = syncedCurves.map((c) => interpolateWatch(c.curve, ratio)).filter((v) => v != null);
+    buckets.push({ ratio, watch: vals.length ? vals.reduce((s, n) => s + n, 0) / vals.length : null });
+  }
+
+  let worstDrop = null;
+  for (let i = 0; i < buckets.length - 1; i++) {
+    const a = buckets[i];
+    const b = buckets[i + 1];
+    if (a.watch == null || b.watch == null) continue;
+    const dropPts = (a.watch - b.watch) * 100;
+    if (!worstDrop || dropPts > worstDrop.dropPts) {
+      worstDrop = {
+        startRatio: a.ratio,
+        endRatio: b.ratio,
+        startPct: Math.round(a.ratio * 100),
+        endPct: Math.round(b.ratio * 100),
+        dropPts: Math.round(dropPts * 10) / 10,
+      };
+    }
+  }
+
+  const hooks = syncedCurves.map((c) => c.hook30s).filter((v) => v != null);
+  const avgHook30s = hooks.length ? Math.round((hooks.reduce((s, n) => s + n, 0) / hooks.length) * 100) : null;
+
+  let mappedAct = null;
+  if (worstDrop && acts.length && totalSeconds > 0) {
+    const midRatio = (worstDrop.startRatio + worstDrop.endRatio) / 2;
+    let elapsed = 0;
+    for (const act of acts) {
+      const startRatio = elapsed / totalSeconds;
+      const endRatio = (elapsed + act.seconds) / totalSeconds;
+      if (midRatio >= startRatio && midRatio <= endRatio) {
+        mappedAct = { num: act.num, label: act.label, startTime: formatDuration(elapsed), midTime: formatDuration(midRatio * totalSeconds) };
+        break;
+      }
+      elapsed += act.seconds;
+    }
+    if (!mappedAct) {
+      const last = acts[acts.length - 1];
+      mappedAct = { num: last.num, label: last.label, startTime: formatDuration(Math.max(0, totalSeconds - last.seconds)), midTime: formatDuration(midRatio * totalSeconds) };
+    }
+  }
+
+  const message =
+    worstDrop && mappedAct
+      ? `Drop-off rata-rata channel (${worstDrop.startPct}%–${worstDrop.endPct}%, -${worstDrop.dropPts}pt) jatuh di ${mappedAct.label} (~${mappedAct.midTime}).`
+      : worstDrop
+        ? `Drop-off rata-rata channel di ${worstDrop.startPct}%–${worstDrop.endPct}% (-${worstDrop.dropPts}pt dari ${syncedCurves.length} video).`
+        : `Data retensi dari ${syncedCurves.length} video YouTube aktif.`;
+
+  return {
+    connected: true,
+    videoCount: syncedCurves.length,
+    avgHook30s,
+    dropZone: worstDrop,
+    mappedAct,
+    message,
+  };
+}
+
+/**
+ * Local 0-API-quota AVD Retention Diagnostics for ScriptHud & ScriptAuditModal.
+ * Checks:
+ *  1. Act 1 Hook Pressure (0-30s)
+ *  2. AI Monotony / Wall-of-Text (>95 words or >40s without vocal cue, [PAUSE], or [SFX])
+ *  3. Act Pacing Imbalance (Act 1-5 proportions)
+ *  4. Closed-Loop YouTube Retention Overlay (maps historical channel drop-off onto Acts 1-5)
+ */
+export function diagnoseRetention(episode, { rawText = '', preferRaw = false, ytVideos = [] } = {}) {
+  const { acts, multiAct, source, wpm } = extractActsForDiagnostics(episode, rawText, preferRaw);
+  const totalWords = acts.reduce((s, a) => s + a.words, 0);
+  const totalSeconds = acts.reduce((s, a) => s + a.seconds, 0);
+  const ytOverlay = buildYouTubeOverlay(acts, totalSeconds, episode, ytVideos);
+
+  if (!acts.length || totalWords < 15) {
+    return {
+      hasScript: false,
+      source,
+      score: 100,
+      status: 'strong',
+      findings: [],
+      ytOverlay,
+    };
+  }
+
+  const findings = [];
+
+  // 1. Act 1 Hook Pressure (0-30s)
+  const act1 = acts.find((a) => a.num === 1) || acts[0];
+  if (act1) {
+    const firstWords = act1.text.trim().split(/\s+/).slice(0, 75).join(' ');
+    const openerMatch = AI_OPENER_RE.exec(firstWords);
+    const hasTrigger = HOOK_TRIGGER_RE.test(firstWords);
+
+    if (openerMatch) {
+      findings.push({
+        id: 'hook-ai-opener',
+        category: 'hook',
+        severity: 'high',
+        act: act1.num,
+        actLabel: act1.label,
+        title: 'Hook Pressure (0–30d): basa-basi datar khas AI',
+        detail: `Pembuka "${openerMatch[0]}" di ${act1.label} berisiko memicu skip sebelum 30 detik.`,
+        fixHint: 'Hapus sapaan umum dan buka langsung dengan situasi emosional, pertanyaan, atau [SFX].',
+      });
+    } else if (act1.words >= 55 && !hasTrigger) {
+      findings.push({
+        id: 'hook-no-trigger',
+        category: 'hook',
+        severity: 'high',
+        act: act1.num,
+        actLabel: act1.label,
+        title: 'Hook Pressure (0–30d): belum ada pemicu konflik/emosi',
+        detail: `30 detik pertama (${act1.label}) datar tanpa pemicu emosi, pertanyaan, atau cue [SFX]/[WHISPER].`,
+        fixHint: 'Tambahkan konflik langsung, pertanyaan ke "kamu", atau [SFX]/[WHISPER] di 2 kalimat pertama.',
+      });
+    }
+
+    if (multiAct && act1.seconds > 110) {
+      findings.push({
+        id: 'hook-act1-long',
+        category: 'hook',
+        severity: 'medium',
+        act: act1.num,
+        actLabel: act1.label,
+        title: `Act 1 terlalu panjang (${formatDuration(act1.seconds)})`,
+        detail: 'Open loop di atas 01:50 rawan membuat pendengar bosan sebelum cerita utama bergerak.',
+        fixHint: 'Pangkas eksposisi awal dan percepat transisi ke Act 2.',
+      });
+    }
+  }
+
+  // 2. AI Monotony / Wall-of-Text Detector
+  for (const act of acts) {
+    const run = longestMonotonyRun(act.text, wpm);
+    if (run.words > MONOTONY_WORD_LIMIT || run.seconds > MONOTONY_SEC_LIMIT) {
+      findings.push({
+        id: `monotony-act-${act.num}`,
+        category: 'monotony',
+        severity: run.words >= 140 || run.seconds >= 60 ? 'high' : 'medium',
+        act: act.num,
+        actLabel: act.label,
+        title: `Monotony / Wall-of-Text di ${act.label}`,
+        detail: `${run.words} kata beruntun (~${Math.round(run.seconds)}d) tanpa cue vokal ([WHISPER]/[DEEP]/[SOFT]), [PAUSE], atau [SFX].`,
+        fixHint: 'Sisipkan [PAUSE 1.5s], pergantian register vokal, atau [SFX] tiap ~60–80 kata.',
+      });
+    }
+  }
+
+  // 3. Act Pacing Imbalance (only when 2+ Acts and >= 2 minutes)
+  if (multiAct && totalSeconds >= 120) {
+    const byNum = new Map(acts.map((a) => [a.num, a]));
+    const pct = (a) => Math.round((a.seconds / totalSeconds) * 100);
+    const a1 = byNum.get(1);
+    const a2 = byNum.get(2);
+    const a4 = byNum.get(4);
+    const a5 = byNum.get(5);
+
+    if (a1 && a1.seconds / totalSeconds > 0.25) {
+      findings.push({
+        id: 'pacing-act1',
+        category: 'pacing',
+        severity: 'medium',
+        act: 1,
+        actLabel: 'Act 1',
+        title: `Act Pacing: Act 1 terlalu besar (${pct(a1)}%)`,
+        detail: 'Porsi Act 1 melebihi 25% total durasi episode.',
+        fixHint: 'Padatkan hook awal agar cepat masuk ke Immersion (Act 2).',
+      });
+    }
+    if (a2 && a2.seconds / totalSeconds > 0.45) {
+      findings.push({
+        id: 'pacing-act2',
+        category: 'pacing',
+        severity: 'medium',
+        act: 2,
+        actLabel: 'Act 2',
+        title: `Act Pacing: Act 2 bertele-tele (${pct(a2)}%)`,
+        detail: 'Act 2 memakan > 45% durasi; rawan kehilangan momentum sebelum Re-Hook.',
+        fixHint: 'Pindahkan sebagian dinamika ke Act 3 (Re-Hook) atau pangkas pengulangan.',
+      });
+    }
+    if (a4 && totalSeconds >= 180 && a4.seconds / totalSeconds < 0.12) {
+      findings.push({
+        id: 'pacing-act4',
+        category: 'pacing',
+        severity: 'medium',
+        act: 4,
+        actLabel: 'Act 4',
+        title: `Act Pacing: Act 4 Klimaks terlalu singkat (${pct(a4)}%)`,
+        detail: 'Klimaks hanya di bawah 12% durasi — payoff emosional bisa terasa terburu-buru.',
+        fixHint: 'Perpanjang beat emosional di Act 4 dengan jeda [PAUSE] dan dialog intim.',
+      });
+    }
+    if (a5 && a5.seconds / totalSeconds > 0.22) {
+      findings.push({
+        id: 'pacing-act5',
+        category: 'pacing',
+        severity: 'medium',
+        act: 5,
+        actLabel: 'Act 5',
+        title: `Act Pacing: Act 5 Outro terlalu panjang (${pct(a5)}%)`,
+        detail: 'Outro melebihi 22% durasi; penonton cenderung berhenti setelah konflik selesai.',
+        fixHint: 'Tutup lebih rapat setelah resolusi untuk menjaga Average View Duration.',
+      });
+    }
+  }
+
+  // 4. Closed-Loop YouTube Retention Overlay warning
+  if (ytOverlay.connected && ytOverlay.dropZone && ytOverlay.dropZone.dropPts >= 8 && ytOverlay.mappedAct) {
+    findings.push({
+      id: `yt-dropoff-act-${ytOverlay.mappedAct.num}`,
+      category: 'youtube',
+      severity: ytOverlay.dropZone.dropPts >= 15 ? 'high' : 'medium',
+      act: ytOverlay.mappedAct.num,
+      actLabel: ytOverlay.mappedAct.label,
+      title: `YouTube Drop-Off Zone di ${ytOverlay.mappedAct.label} (~${ytOverlay.mappedAct.midTime})`,
+      detail: `Kurva historis channel turun -${ytOverlay.dropZone.dropPts}pt di rentang ${ytOverlay.dropZone.startPct}%–${ytOverlay.dropZone.endPct}%.`,
+      fixHint: `Tambahkan pattern-interrupt ([SFX] / pergantian nada / re-hook) tepat sebelum ${ytOverlay.mappedAct.midTime}.`,
+    });
+  }
+
+  const penalty = findings.reduce((sum, f) => sum + (f.severity === 'high' ? 22 : 12), 0);
+  const score = Math.max(0, 100 - penalty);
+  const status = score >= 80 ? 'strong' : score >= 55 ? 'watch' : 'risk';
+
+  return {
+    hasScript: true,
+    source,
+    score,
+    status,
+    findings,
+    ytOverlay,
+  };
+}
+

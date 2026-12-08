@@ -11,7 +11,8 @@ import { BTN, BTN_AMBER, Panel, Pill } from './ui.jsx';
 // Props: hook, body (short-form script), estSeconds (fallback length without audio), notify
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const FILE = 'block w-full cursor-pointer rounded-lg border border-[#27272a] bg-[#09090b] text-sm text-zinc-300 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-[#FAFAFA] file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-zinc-950 file:text-[#09090B] hover:file:bg-[#E4E4E7]';
+const UPLOAD_SHELL = 'mt-1.5 flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#18181D] p-1.5 pr-3 transition-colors hover:border-white/[0.14] focus-within:border-[#F0789E]/55 focus-within:ring-2 focus-within:ring-[#F0789E]/30';
+const UPLOAD_TRIGGER = 'vs-spring inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#202027] px-3 py-1.5 text-xs font-semibold text-[#FAFAFA] hover:border-white/[0.2] hover:bg-[#27272F] active:scale-[0.97]';
 
 export default function VideoRenderer({ hook, body, estSeconds, notify }) {
   const ids = { img: useId(), aud: useId() };
@@ -143,14 +144,38 @@ export default function VideoRenderer({ hook, body, estSeconds, notify }) {
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,17rem)]">
         <div className="min-w-0 space-y-3">
           <div>
-            <label htmlFor={ids.img} className="text-sm font-medium text-zinc-200">Character / cover image <span className="font-normal text-zinc-500">(PNG, JPG, WebP)</span></label>
-            <input id={ids.img} type="file" accept="image/png,image/jpeg,image/webp" onChange={pickImage} disabled={rendering} className={`${FILE} mt-1`} />
-            {imageName && <p className="mt-1 truncate text-[13px] text-emerald-400">{imageName}</p>}
+            <span className="text-sm font-medium text-zinc-200">Character / cover image <span className="font-normal text-zinc-500">(PNG, JPG, WebP)</span></span>
+            <div className={`${UPLOAD_SHELL} ${rendering ? 'opacity-60' : ''}`}>
+              <input id={ids.img} name="renderer-cover-image" type="file" accept="image/png,image/jpeg,image/webp" onChange={pickImage} disabled={rendering} className="sr-only" />
+              <label htmlFor={ids.img} className={`${UPLOAD_TRIGGER} ${rendering ? 'pointer-events-none text-[#52525B]' : ''}`}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span>{imageName ? 'Replace image' : 'Upload cover image'}</span>
+              </label>
+              <span className={`min-w-0 flex-1 truncate text-[13px] ${imageName ? 'text-[#34D399]' : 'text-zinc-500'}`}>
+                {imageName || 'No image selected'}
+              </span>
+            </div>
           </div>
           <div>
-            <label htmlFor={ids.aud} className="text-sm font-medium text-zinc-200">Voice-over audio <span className="font-normal text-zinc-500">(.mp3, .wav, .m4a, .ogg)</span></label>
-            <input id={ids.aud} type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/ogg,.mp3,.wav,.m4a,.ogg" onChange={pickAudio} disabled={rendering} className={`${FILE} mt-1`} />
-            <p className="mt-1 truncate text-[13px] text-zinc-500">{audio ? `${audio.name} · ${fmt(audio.duration)}` : `No audio: the video lasts ${fmt(duration)} (script estimate) and has no sound.`}</p>
+            <span className="text-sm font-medium text-zinc-200">Voice-over audio <span className="font-normal text-zinc-500">(.mp3, .wav, .m4a, .ogg)</span></span>
+            <div className={`${UPLOAD_SHELL} ${rendering ? 'opacity-60' : ''}`}>
+              <input id={ids.aud} name="renderer-vo-audio" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/ogg,.mp3,.wav,.m4a,.ogg" onChange={pickAudio} disabled={rendering} className="sr-only" />
+              <label htmlFor={ids.aud} className={`${UPLOAD_TRIGGER} ${rendering ? 'pointer-events-none text-[#52525B]' : ''}`}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+                <span>{audio ? 'Replace audio' : 'Upload VO audio'}</span>
+              </label>
+              <span className={`min-w-0 flex-1 truncate text-[13px] ${audio ? 'text-[#34D399]' : 'text-zinc-500'}`}>
+                {audio ? `${audio.name} · ${fmt(audio.duration)}` : `Optional · ${fmt(duration)} silent estimate`}
+              </span>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {playing ? <button type="button" onClick={stop} className={BTN}>Stop preview</button> : <button type="button" onClick={play} disabled={rendering} className={BTN}>Play preview</button>}

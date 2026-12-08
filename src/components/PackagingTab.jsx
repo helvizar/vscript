@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { countWords, selectPacket } from '../core/schema.js';
 import { withPackaging } from '../core/episodeHelpers.js';
 import { buildAutoChapters, chapterWarnings, timestampText } from '../core/releaseText.js';
@@ -8,9 +8,11 @@ import ReleasePackageSection from './ReleasePackageSection.jsx';
 import SwipeInsertDrawer from './SwipeInsertDrawer.jsx';
 import { BTN, BTN_AMBER, CopyBox, CopyButton, GRID_65_35, INPUT, ModelBadge, Panel, STICKY_COL, segmentCls } from './ui.jsx';
 
+const YouTubeFeedSimulator = lazy(() => import('./YouTubeFeedSimulator.jsx'));
+
 // Episode Studio > Packaging & SEO, 65% / 35%.
-//   Left   title, character reference + 3 A/B packets, 3-layer thumbnail text, tags, Release Package Generator
-//   Right  live thumbnail, YouTube home feed mockup, packaging & canon checklist (sticky)
+//   Left   title, YouTube Feed CTR Simulator, character reference + 3 A/B packets, 3-layer thumbnail text, tags, Release Package Generator
+//   Right  live thumbnail, packaging & canon checklist (sticky)
 
 function TagsField({ tags, onCommit }) {
   const joined = tags.join(', ');
@@ -21,7 +23,7 @@ function TagsField({ tags, onCommit }) {
     onCommit([...new Set(draft.split(',').map((t) => t.trim()).filter(Boolean))]);
     setDraft(null);
   };
-  return <textarea id="ep-tags" value={text} onChange={(e) => setDraft(e.target.value)} onBlur={commit} rows={2} placeholder="asmr indonesia, roleplay, comfort story" className={`${INPUT} resize-y`} />;
+  return <textarea id="ep-tags" name="ep-tags" value={text} onChange={(e) => setDraft(e.target.value)} onBlur={commit} rows={2} placeholder="asmr indonesia, roleplay, comfort story" className={`${INPUT} resize-y`} />;
 }
 
 function LayerField({ id, label, hint, value, onChange, warn }) {
@@ -29,10 +31,10 @@ function LayerField({ id, label, hint, value, onChange, warn }) {
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-sm font-medium text-zinc-200">{label}</label>
-        <span className={`text-[13px] tabular-nums ${warn ? 'text-[#D4A359]' : 'text-zinc-600'}`}>{value.length}</span>
+        <span className={`text-[13px] tabular-nums ${warn ? 'text-[#F4A5BE]' : 'text-zinc-600'}`}>{value.length}</span>
       </div>
-      <input id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} mt-1`} />
-      <p className={`mt-0.5 text-[13px] ${warn ? 'text-[#D4A359]' : 'text-zinc-500'}`}>{hint}</p>
+      <input id={id} name={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} mt-1`} />
+      <p className={`mt-0.5 text-[13px] ${warn ? 'text-[#F4A5BE]' : 'text-zinc-500'}`}>{hint}</p>
     </div>
   );
 }
@@ -43,7 +45,7 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
   const packets = episode.abPackets;
   const active = packets[episode.activePacketIndex];
   const hookLong = countWords(t.mainHook) > 6 || t.mainHook.length > 40;
-  const titleCls = episode.title.length > 100 ? 'text-rose-400' : episode.title.length > 70 ? 'text-[#D4A359]' : 'text-zinc-600';
+  const titleCls = episode.title.length > 100 ? 'text-rose-400' : episode.title.length > 70 ? 'text-[#F4A5BE]' : 'text-zinc-600';
   const chapterText = episode.chapters.map((c) => `${c.time} ${c.title}`).join('\n');
   const setThumb = (key, value) => patch((e) => withPackaging(e, { thumbnail: { [key]: value } }));
   const autoChapters = buildAutoChapters(episode.blocks);
@@ -55,9 +57,13 @@ export default function PackagingTab({ episode, patch, notify, seriesContext, bu
       <div className="min-w-0 space-y-3.5">
         <Panel title="Episode title" action={<span className="flex items-center gap-2.5"><span className={`text-[13px] tabular-nums ${titleCls}`}>{episode.title.length} / 100</span><button type="button" onClick={onCopyNotion} title="Title, status, series, pronouns, words, runtime, auto-chapters and SFX / EQ sheet as Markdown" className={BTN_AMBER}>Copy for Notion</button></span>}>
           <label htmlFor="ep-title" className="sr-only">Title</label>
-          <input id="ep-title" value={episode.title} onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))} placeholder="Any format works. Bahasa Indonesia titles are recommended." className={INPUT} />
-          <p className="mt-1 text-[13px] text-zinc-500">Under 70 characters shows fully in the feed.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
+          <input id="ep-title" name="ep-title" value={episode.title} onChange={(e) => patch((ep) => withPackaging(ep, { title: e.target.value }))} placeholder="Any format works. Bahasa Indonesia titles are recommended." className={INPUT} />
+          <p className="mt-1 text-[13px] text-zinc-500">Under 56 chars stays uncut on Mobile; under 68 chars on Desktop.{active ? ' Edits are saved to the active A/B option.' : ''}</p>
         </Panel>
+
+        <Suspense fallback={<div className="rounded-xl border border-white/[0.06] bg-[#111114] px-4 py-6 text-center text-sm text-zinc-400">Loading YouTube Feed CTR Simulator...</div>}>
+          <YouTubeFeedSimulator episode={episode} refImage={refImage} />
+        </Suspense>
 
         <SwipeInsertDrawer items={swipeItems} episode={episode} patch={patch} notify={notify} />
 

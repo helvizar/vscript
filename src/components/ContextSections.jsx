@@ -2,14 +2,15 @@ import { useMemo } from 'react';
 import { PRONOUN_REGISTERS, normalizePhases, phasesFromBlocks } from '../core/schema.js';
 import { checkScriptCompliance, withPhaseTitles } from '../core/scriptStructurer.js';
 import { loadDiscoveredLore } from '../core/loreStore.js';
-import { loadLoreRules } from '../core/storageAdapter.js';
+import { loadLoreRules, loadYouTubeCache } from '../core/storageAdapter.js';
+import { diagnoseRetention } from '../core/retentionEngine.js';
 import { HOOK_BENCHMARK_PERCENT, engagementRate, localAudit } from '../core/reviewEngine.js';
 import { PanelSection } from './AppShell.jsx';
 import ManualMetricFields from './ManualMetricFields.jsx';
 
 // Sections of the right context panel, per view. Pure display plus small edits, no AI calls.
 
-const DOT = { error: 'bg-rose-400', warn: 'bg-[#D4A359]', info: 'bg-zinc-500' };
+const DOT = { error: 'bg-rose-400', warn: 'bg-[#F0789E]', info: 'bg-zinc-500' };
 
 /** Active Lore & Pronoun Rules (5-Act Script & Pacing). */
 export function LorePronounSection({ pronounRegister, onPronounChange }) {
@@ -28,11 +29,66 @@ export function LorePronounSection({ pronounRegister, onPronounChange }) {
       <p className="mt-3 text-[13px] text-zinc-500">{active.length} canon {active.length === 1 ? 'rule' : 'rules'}{discovered.length ? ` + ${discovered.length} discovered` : ''} go into every AI prompt.</p>
       <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto text-[13px] text-zinc-400">
         {active.slice(0, 12).map((r) => (
-          <li key={r.id || r.text} className="flex gap-1.5"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#D4A359]" aria-hidden="true" /><span>{r.text}</span></li>
+          <li key={r.id || r.text} className="flex gap-1.5"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F0789E]" aria-hidden="true" /><span>{r.text}</span></li>
         ))}
         {active.length > 12 && <li className="text-zinc-600">+ {active.length - 12} more in Dashboard › Lore</li>}
         {!active.length && <li className="text-zinc-600">No canon rules set. Add them in Dashboard › Lore.</li>}
       </ul>
+    </PanelSection>
+  );
+}
+
+/** Full AVD Retention Diagnostics detail list (shown inside ScriptAuditModal). */
+export function RetentionDiagnosticsSection({ episode, rawScriptText = '', preferRaw = false }) {
+  const ytVideos = useMemo(() => loadYouTubeCache()?.data?.videos || [], []);
+  const diag = useMemo(
+    () => diagnoseRetention(episode, { rawText: rawScriptText, preferRaw, ytVideos }),
+    [episode, rawScriptText, preferRaw, ytVideos]
+  );
+  const pillCls =
+    diag.status === 'strong'
+      ? 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]'
+      : diag.status === 'watch'
+        ? 'border-[#F0789E]/30 bg-[#F0789E]/10 text-[#F4A5BE]'
+        : 'border-[#FB7185]/40 bg-[#E11D48]/15 text-[#FB7185]';
+
+  return (
+    <PanelSection
+      title="AVD Retention Diagnostics"
+      action={
+        diag.hasScript ? (
+          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${pillCls}`}>
+            {diag.score}/100
+          </span>
+        ) : null
+      }
+    >
+      {!diag.hasScript ? (
+        <p className="text-[13px] text-zinc-500">Tempel atau tulis naskah untuk menjalankan audit retensi lokal (0 kuota API).</p>
+      ) : diag.findings.length === 0 ? (
+        <p className="text-[13px] text-[#34D399]">Hook 0–30d, dinamika cue vokal/jeda, dan keseimbangan Act 1–5 sudah sehat.</p>
+      ) : (
+        <ul className="max-h-64 space-y-2.5 overflow-y-auto">
+          {diag.findings.map((f) => (
+            <li key={f.id} className="rounded-lg border border-white/[0.06] bg-[#121216] p-2.5 text-[13px]">
+              <div className="flex items-start gap-2">
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${f.severity === 'high' ? 'bg-[#FB7185]' : 'bg-[#F0789E]'}`} aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-[#FAFAFA]">{f.title}</p>
+                  <p className="mt-0.5 text-zinc-300">{f.detail}</p>
+                  {f.fixHint && <p className="mt-1 text-xs text-zinc-400">Saran: {f.fixHint}</p>}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2.5 rounded-lg border border-white/[0.06] bg-[#121216] px-2.5 py-2 text-xs text-zinc-400">
+        <span className={diag.ytOverlay.connected ? 'font-semibold text-[#F4A5BE]' : 'font-medium text-zinc-300'}>
+          {diag.ytOverlay.connected ? `Closed-Loop YouTube Overlay (${diag.ytOverlay.videoCount} video): ` : 'Closed-Loop YouTube Overlay: '}
+        </span>
+        {diag.ytOverlay.message}
+      </p>
     </PanelSection>
   );
 }
@@ -48,7 +104,7 @@ export function AuditFlagsSection({ episode, extraIssues = [] }) {
   const hasScript = episode.blocks.length > 0;
   const errors = flags.filter((f) => f.severity === 'error').length;
   return (
-    <PanelSection title="Style & Canon Audit" action={flags.length ? <span className={`rounded-full border px-2 py-0.5 text-xs ${errors ? 'border-rose-500/30 text-rose-400' : 'border-[#D4A359]/30 text-[#D4A359]'}`}>{flags.length} {flags.length === 1 ? 'flag' : 'flags'}</span> : null}>
+    <PanelSection title="Style & Canon Audit" action={flags.length ? <span className={`rounded-full border px-2 py-0.5 text-xs ${errors ? 'border-rose-500/30 text-rose-400' : 'border-[#F0789E]/30 text-[#F4A5BE]'}`}>{flags.length} {flags.length === 1 ? 'flag' : 'flags'}</span> : null}>
       {!hasScript ? (
         <p className="text-[13px] text-zinc-600">Write or structure a script to run the audit.</p>
       ) : !flags.length ? (

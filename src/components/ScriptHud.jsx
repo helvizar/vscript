@@ -1,12 +1,20 @@
 import { useId, useMemo } from 'react';
 import { PRONOUN_REGISTERS } from '../core/schema.js';
 import { formatDuration } from '../core/retentionEngine.js';
-import { analyzeScript } from '../core/scriptHud.js';
+import { analyzeScript, diagnoseRetention } from '../core/scriptHud.js';
+import { loadYouTubeCache } from '../core/storageAdapter.js';
 import FreshnessCheck from './FreshnessCheck.jsx';
 import { BTN_SMALL, Dot, Panel, Stat } from './ui.jsx';
 
 // Live Script HUD (right column, 5-Act Script & Pacing). Pure display, no AI call.
 // Dio canon summary is a 1-line collapsible <details> so Quick Cue Toolbar stays 100% above the fold at 1024x904.
+
+const RETENTION_PILL = {
+  strong: 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]',
+  watch: 'border-[#F0789E]/30 bg-[#F0789E]/10 text-[#F4A5BE]',
+  risk: 'border-[#FB7185]/40 bg-[#E11D48]/15 text-[#FB7185]',
+};
+const RETENTION_LABEL = { strong: 'Strong', watch: 'Watch', risk: 'Risk' };
 
 function Check({ tone, label, value, detail }) {
   return (
@@ -23,15 +31,29 @@ function Check({ tone, label, value, detail }) {
   );
 }
 
-export default function ScriptHud({ episode, episodes = [], extraIssues = [], onPronounChange, onOpenAudit, onOpenLore }) {
+export default function ScriptHud({
+  episode,
+  episodes = [],
+  extraIssues = [],
+  rawScriptText = '',
+  preferRaw = false,
+  onPronounChange,
+  onOpenAudit,
+  onOpenLore,
+}) {
   const selectId = useId();
   const a = useMemo(() => analyzeScript(episode, extraIssues), [episode, extraIssues]);
+  const ytVideos = useMemo(() => loadYouTubeCache()?.data?.videos || [], []);
+  const retention = useMemo(
+    () => diagnoseRetention(episode, { rawText: rawScriptText, preferRaw, ytVideos }),
+    [episode, rawScriptText, preferRaw, ytVideos]
+  );
   const has = episode.blocks.length > 0;
   const gap = a.seconds - 600;
   const sample = (list) => list.slice(0, 3).map((f) => `${f.phaseTitle} L${f.lineNumber}: ${f.match}`).join(' · ');
   const reg = episode.pronounRegister;
   const p = a.pronoun;
-  const totalFlags = a.stiff.length + a.banned.length + p.mismatches + a.canon.length;
+  const totalFlags = a.stiff.length + a.banned.length + p.mismatches + a.canon.length + retention.findings.length;
 
   return (
     <Panel
@@ -55,22 +77,88 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
         <Stat label="Spoken words" value={a.words.toLocaleString()} />
         <Stat label="Est. duration" value={formatDuration(a.seconds)} sub={has ? (gap >= 0 ? `+${formatDuration(gap)} over 10:00` : `${formatDuration(-gap)} short of 10:00`) : 'No script yet'} />
       </div>
+
+      <section aria-label="AVD Retention Diagnostics" className="mt-2.5 rounded-lg border border-white/[0.06] bg-[#0D0D11] p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-xs font-semibold text-[#FAFAFA]">Retention Diagnostics</span>
+            {retention.source === 'raw' && (
+              <span className="rounded border border-white/[0.10] bg-white/[0.05] px-1.5 py-px text-[10px] font-medium text-zinc-300">
+                Raw
+              </span>
+            )}
+          </div>
+          {retention.hasScript ? (
+            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${RETENTION_PILL[retention.status]}`}>
+              {retention.score}/100 · {RETENTION_LABEL[retention.status]}
+            </span>
+          ) : (
+            <span className="shrink-0 text-[11px] text-zinc-500">0 quota</span>
+          )}
+        </div>
+
+        {!retention.hasScript ? (
+          <p className="mt-1 text-xs text-zinc-400">Tempel atau tulis naskah untuk audit Hook, Monotony &amp; Pacing secara lokal.</p>
+        ) : retention.findings.length === 0 ? (
+          <p className="mt-1 text-xs text-[#34D399]">Hook 0–30d, variasi cue, dan proporsi Act terlihat sehat.</p>
+        ) : (
+          <ul className="mt-1.5 space-y-1" aria-label="Retention warnings">
+            {retention.findings.slice(0, 2).map((f) => (
+              <li key={f.id}>
+                <button
+                  type="button"
+                  onClick={onOpenAudit}
+                  className="vs-smooth flex w-full items-start gap-1.5 rounded-md border border-white/[0.06] bg-[#141419] px-2 py-1 text-left text-xs hover:border-[#F0789E]/35 hover:bg-[#18181D] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+                >
+                  <span
+                    className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${f.severity === 'high' ? 'bg-[#FB7185]' : 'bg-[#F0789E]'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-[#FAFAFA]">{f.title}</span>
+                    <span className="block truncate text-[11px] text-zinc-400">{f.detail}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+            {retention.findings.length > 2 && onOpenAudit && (
+              <li>
+                <button
+                  type="button"
+                  onClick={onOpenAudit}
+                  className="text-[11.5px] font-medium text-[#F4A5BE] hover:text-[#F0789E] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+                >
+                  +{retention.findings.length - 2} peringatan retensi lainnya → Buka detail
+                </button>
+              </li>
+            )}
+          </ul>
+        )}
+
+        <p className="mt-1.5 truncate text-[11px] text-zinc-500" title={retention.ytOverlay.message}>
+          <span className={retention.ytOverlay.connected ? 'font-medium text-[#F4A5BE]' : 'text-zinc-400'}>
+            {retention.ytOverlay.connected ? `YT Overlay (${retention.ytOverlay.videoCount}): ` : 'YT Overlay: '}
+          </span>
+          {retention.ytOverlay.message}
+        </p>
+      </section>
+
       {!has ? (
-        <p className="mt-2.5 text-xs text-zinc-400">Write or structure a script to run live style and canon checks.</p>
+        <p className="mt-2 text-xs text-zinc-400">Structure script ke 5 Act untuk cek gaya &amp; canon baris per baris.</p>
       ) : (
-        <ul className="mt-2.5 space-y-1.5" aria-label="Script checks">
+        <ul className="mt-2 space-y-1.5" aria-label="Script checks">
           <Check tone={a.stiff.length ? 'warn' : 'ok'} label={'Stiff "tidak" (use ga / ngga)'} value={a.stiff.length} detail={a.stiff.length ? sample(a.stiff) : /saya|anda/i.test(reg) ? 'Formal register: allowed' : undefined} />
           <Check tone={a.banned.length ? 'warn' : 'ok'} label="Banned poetic words" value={a.banned.length} detail={a.banned.length ? sample(a.banned) : undefined} />
           <Check tone={p.mismatches ? 'warn' : 'ok'} label={`Pronouns (${reg})`} value={p.mismatches ? `${p.mismatches} off` : 'Consistent'} detail={p.mismatches ? `casual ${p.counts.casual} · gue/lu ${p.counts.street} · saya/anda ${p.counts.formal}` : undefined} />
           <Check tone={a.canon.length ? 'bad' : 'ok'} label="Canon (ear jewelry, moles, singing)" value={a.canon.length} detail={a.canon.length ? sample(a.canon) : undefined} />
         </ul>
       )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        {has && onOpenAudit && (
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {(has || retention.hasScript) && onOpenAudit && (
           <button
             type="button"
             onClick={onOpenAudit}
-            className={`${BTN_SMALL} !px-2 !py-0.5 !text-xs ${totalFlags ? '!border-[#D4A359]/40 !text-[#D4A359] hover:!bg-[#D4A359]/10' : ''}`}
+            className={`${BTN_SMALL} !px-2 !py-0.5 !text-xs ${totalFlags ? '!border-[#F0789E]/35 !text-[#F4A5BE] hover:!bg-[#F0789E]/10' : ''}`}
           >
             View all flags{totalFlags > 0 ? ` (${totalFlags})` : ''}
           </button>
@@ -86,7 +174,7 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
         )}
       </div>
       <FreshnessCheck episode={episode} episodes={episodes} />
-      <details className="group mt-2.5 border-t border-white/[0.06] pt-2">
+      <details className="group mt-2 border-t border-white/[0.06] pt-2">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-0.5 text-xs font-medium text-zinc-300 hover:text-[#FAFAFA] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
           <span>Dio Canon Summary</span>
           <span className="text-zinc-400 vs-smooth group-open:rotate-180" aria-hidden="true">▾</span>

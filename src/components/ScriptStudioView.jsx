@@ -80,7 +80,99 @@ function ZenCueStrip({ target, onInsert }) {
   );
 }
 
-export default function ScriptStudioView({ episode, episodes = [], patch, notify, actions, pinned, onUnpin, paste, bridge, ai, auditIssues, onPronounChange, onOpenLore }) {
+function ThumbnailPromiseBar({ episode, refImage, onOpenPackaging }) {
+  const [expanded, setExpanded] = useState(false);
+  const title = episode.title?.trim() || '';
+  const hook = episode.thumbnail?.mainHook?.trim() || '';
+  const topTag = episode.thumbnail?.topTag?.trim() || '';
+  const hasPromise = Boolean(title || hook || refImage?.dataUrl);
+
+  return (
+    <section
+      aria-label="Thumbnail Promise"
+      data-testid="thumbnail-promise-bar"
+      className={`${CARD} overflow-hidden`}
+    >
+      <div className="flex min-h-[38px] items-center gap-2 px-2.5 py-1">
+        <div
+          className="relative h-6 w-11 shrink-0 overflow-hidden rounded border border-white/[0.10] bg-[#09090B]"
+          aria-hidden="true"
+        >
+          {refImage?.dataUrl ? (
+            <img src={refImage.dataUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#18181D] to-[#09090B] text-[8px] font-semibold text-zinc-500">
+              16:9
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-0.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+        >
+          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-[#F4A5BE]">
+            Thumbnail Promise
+          </span>
+          <span className="text-zinc-600" aria-hidden="true">·</span>
+          <span className={`min-w-0 truncate text-xs ${title ? 'font-medium text-[#FAFAFA]' : 'text-zinc-500'}`}>
+            {title || (hook ? `Hook: ${hook}` : 'Belum ada judul / thumbnail — bayar janji klik di 15d pertama Act 1')}
+          </span>
+          <span className={`ml-auto shrink-0 text-[11px] text-zinc-500 vs-smooth ${expanded ? 'rotate-180' : ''}`} aria-hidden="true">
+            ▾
+          </span>
+        </button>
+
+        {onOpenPackaging && (
+          <button
+            type="button"
+            onClick={onOpenPackaging}
+            className={`${BTN_SMALL} !px-2 !py-0.5 !text-[11.5px] shrink-0`}
+            title="Buka tab Packaging & SEO untuk atur judul dan thumbnail"
+          >
+            {hasPromise ? 'Edit Packaging' : 'Packaging & SEO →'}
+          </button>
+        )}
+      </div>
+
+      {expanded && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-white/[0.06] bg-[#0D0D11] px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="text-zinc-300">
+              <span className="font-semibold text-[#FAFAFA]">Janji 15 detik pertama:</span> pastikan baris pembuka Act 1 langsung memvalidasi judul &amp; visual thumbnail agar penonton tidak skip.
+            </p>
+            {(topTag || hook) && (
+              <p className="text-zinc-400">
+                {topTag ? `[${topTag}] ` : ''}
+                {hook ? `Hook thumbnail: "${hook}"` : ''}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function ScriptStudioView({
+  episode,
+  episodes = [],
+  patch,
+  notify,
+  actions,
+  pinned,
+  onUnpin,
+  paste,
+  bridge,
+  ai,
+  auditIssues,
+  onPronounChange,
+  onOpenLore,
+  refImage = null,
+  onOpenPackaging,
+}) {
   const runtime = calcRuntime(episode.blocks);
   const fieldRef = useRef(null);
   const [target, setTarget] = useState(null);
@@ -117,6 +209,7 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
     });
   };
   const hasBlocks = episode.blocks.length > 0;
+  const preferRaw = Boolean(paste?.text?.trim()) && (!hasBlocks || Boolean(paste?.expanded));
   const [calOpen, setCalOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
 
@@ -162,6 +255,12 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
           </div>
         )}
 
+        <ThumbnailPromiseBar
+          episode={episode}
+          refImage={refImage}
+          onOpenPackaging={onOpenPackaging}
+        />
+
         <PhaseEditor
           blocks={episode.blocks}
           actions={actions}
@@ -192,6 +291,8 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
             onClose={() => setAuditOpen(false)}
             episode={episode}
             extraIssues={auditIssues}
+            rawScriptText={paste?.text || ''}
+            preferRaw={preferRaw}
             onPronounChange={onPronounChange}
             onOpenLore={onOpenLore}
           />
@@ -203,6 +304,8 @@ export default function ScriptStudioView({ episode, episodes = [], patch, notify
             episode={episode}
             episodes={episodes}
             extraIssues={auditIssues}
+            rawScriptText={paste?.text || ''}
+            preferRaw={preferRaw}
             onPronounChange={onPronounChange}
             onOpenAudit={() => setAuditOpen(true)}
             onOpenLore={onOpenLore}

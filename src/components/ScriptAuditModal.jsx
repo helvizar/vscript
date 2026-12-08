@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AuditFlagsSection, LorePronounSection } from './ContextSections.jsx';
+import { AuditFlagsSection, LorePronounSection, RetentionDiagnosticsSection } from './ContextSections.jsx';
 import { BTN } from './ui.jsx';
 
 const ACTION_BTN = 'active:scale-[0.97] transition-all duration-150';
@@ -9,6 +9,8 @@ export default function ScriptAuditModal({
   onClose,
   episode,
   extraIssues = [],
+  rawScriptText = '',
+  preferRaw = false,
   onPronounChange,
   onOpenLore,
 }) {
@@ -38,10 +40,10 @@ export default function ScriptAuditModal({
         <div className="flex flex-wrap items-center gap-3 border-b border-[#27272a] px-5 py-4">
           <div className="min-w-0">
             <h2 id="audit-modal-title" className="text-lg font-semibold text-zinc-100">
-              Full Script Audit &amp; Canon Inspector
+              Full Script Audit &amp; Retention Inspector
             </h2>
             <p className="truncate text-[13px] text-zinc-400">
-              Line-by-line style, pronoun, and Dio canon checks (0 API quota)
+              AVD retention diagnostics, line-by-line style, pronoun, and Dio canon checks (0 API quota)
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">
@@ -70,8 +72,13 @@ export default function ScriptAuditModal({
         </div>
 
         <div className="grid flex-1 gap-4 overflow-y-auto p-5 lg:grid-cols-[1.35fr_1fr]">
-          <div className="overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]">
-            <AuditFlagsSection episode={episode} extraIssues={extraIssues} />
+          <div className="space-y-4">
+            <div className="overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]">
+              <RetentionDiagnosticsSection episode={episode} rawScriptText={rawScriptText} preferRaw={preferRaw} />
+            </div>
+            <div className="overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]">
+              <AuditFlagsSection episode={episode} extraIssues={extraIssues} />
+            </div>
           </div>
           <div className="overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]">
             <LorePronounSection pronounRegister={episode.pronounRegister} onPronounChange={onPronounChange} />
