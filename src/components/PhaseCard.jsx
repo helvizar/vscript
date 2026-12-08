@@ -175,13 +175,14 @@ function SceneEditor({ block, actTitle, isNew, actions, notify, formal, onFocusF
   );
 }
 
-export default function PhaseCard({ act, title, header, formal = false, onFocusField, core, scenes, range, open, onToggle, actions, notify, polishing, anyBusy, onPolish, onCopyPrompt }) {
+export default function PhaseCard({ act, title, header, formal = false, onFocusField, core, scenes, range, open, onToggle, actions, notify, polishing, anyBusy, onPolish, onCopyPrompt, flashSeq = 0 }) {
   const [mode, setMode] = useState('edit'); // 'edit' | 'preview'
   const [addLocked, guardAdd] = useActionLock(300);
   const [newBlockIds, setNewBlockIds] = useState(() => new Set());
   const prevSceneIdsRef = useRef(scenes.map((s) => s.id));
   const hadCoreRef = useRef(Boolean(core));
   const [coreFlashing, setCoreFlashing] = useState(false);
+  const actFlashing = Boolean(flashSeq);
 
   // Detect newly added scenes or core block to trigger highlight flash.
   useEffect(() => {
@@ -232,7 +233,7 @@ export default function PhaseCard({ act, title, header, formal = false, onFocusF
   };
 
   return (
-    <section aria-label={`Act ${act}: ${title}`} className="rounded-xl border border-white/[0.06] bg-[#111114]">
+    <section aria-label={`Act ${act}: ${title}`} className={`rounded-xl border border-white/[0.06] bg-[#111114] ${actFlashing ? 'vs-flash-new' : ''}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
         <button
           type="button"

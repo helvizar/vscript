@@ -3,7 +3,7 @@ import { PRONOUN_REGISTERS, normalizePhases, phasesFromBlocks } from '../core/sc
 import { checkScriptCompliance, withPhaseTitles } from '../core/scriptStructurer.js';
 import { loadDiscoveredLore } from '../core/loreStore.js';
 import { loadLoreRules, loadYouTubeCache } from '../core/storageAdapter.js';
-import { diagnoseRetention } from '../core/retentionEngine.js';
+import { canAutoFixRetention, diagnoseRetention } from '../core/retentionEngine.js';
 import { HOOK_BENCHMARK_PERCENT, engagementRate, localAudit } from '../core/reviewEngine.js';
 import { PanelSection } from './AppShell.jsx';
 import ManualMetricFields from './ManualMetricFields.jsx';
@@ -39,12 +39,20 @@ export function LorePronounSection({ pronounRegister, onPronounChange }) {
 }
 
 /** Full AVD Retention Diagnostics detail list (shown inside ScriptAuditModal). */
-export function RetentionDiagnosticsSection({ episode, rawScriptText = '', preferRaw = false }) {
+export function RetentionDiagnosticsSection({
+  episode,
+  rawScriptText = '',
+  preferRaw = false,
+  onAutoFixRetention,
+  canUndoRetention = false,
+  onUndoRetention,
+}) {
   const ytVideos = useMemo(() => loadYouTubeCache()?.data?.videos || [], []);
   const diag = useMemo(
     () => diagnoseRetention(episode, { rawText: rawScriptText, preferRaw, ytVideos }),
     [episode, rawScriptText, preferRaw, ytVideos]
   );
+  const fixable = canAutoFixRetention(diag);
   const pillCls =
     diag.status === 'strong'
       ? 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]'
@@ -56,11 +64,31 @@ export function RetentionDiagnosticsSection({ episode, rawScriptText = '', prefe
     <PanelSection
       title="AVD Retention Diagnostics"
       action={
-        diag.hasScript ? (
-          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${pillCls}`}>
-            {diag.score}/100
-          </span>
-        ) : null
+        <div className="flex items-center gap-1.5">
+          {fixable && onAutoFixRetention && (
+            <button
+              type="button"
+              onClick={onAutoFixRetention}
+              className="vs-spring rounded-md bg-[#FAFAFA] px-2.5 py-1 text-xs font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70"
+            >
+              Auto-Fix Retention
+            </button>
+          )}
+          {canUndoRetention && onUndoRetention && (
+            <button
+              type="button"
+              onClick={onUndoRetention}
+              className="vs-spring rounded-md border border-white/[0.10] bg-[#18181D] px-2 py-1 text-xs font-medium text-zinc-300 hover:bg-[#202027] hover:text-[#FAFAFA]"
+            >
+              Undo
+            </button>
+          )}
+          {diag.hasScript ? (
+            <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${pillCls}`}>
+              {diag.score}/100
+            </span>
+          ) : null}
+        </div>
       }
     >
       {!diag.hasScript ? (

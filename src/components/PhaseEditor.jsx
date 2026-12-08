@@ -25,13 +25,21 @@ export default function PhaseEditor({
   expandKey = '',
   zenMode = false,
   onToggleZen,
+  flashActs = null,
 }) {
   const populated = () => new Set(PHASE_DEFINITIONS.map((_, i) => i + 1).filter((act) => blocks.some((b) => b.act === act && b.text.trim())));
   const [open, setOpen] = useState(() => (populated().size ? populated() : new Set([1])));
   const [seenKey, setSeenKey] = useState(expandKey);
+  const [seenFlashSeq, setSeenFlashSeq] = useState(0);
   if (seenKey !== expandKey) {
     setSeenKey(expandKey);
     setOpen(populated().size ? populated() : new Set([1]));
+  }
+  if (flashActs?.seq && flashActs.seq !== seenFlashSeq) {
+    setSeenFlashSeq(flashActs.seq);
+    if (Array.isArray(flashActs.acts) && flashActs.acts.length) {
+      setOpen((s) => new Set([...s, ...flashActs.acts]));
+    }
   }
   const toggle = (act) =>
     setOpen((s) => {
@@ -117,6 +125,7 @@ export default function PhaseEditor({
           open={open.has(a.act)}
           onToggle={() => toggle(a.act)}
           notify={notify}
+          flashSeq={flashActs?.acts?.includes(a.act) ? flashActs.seq : 0}
           actions={{
             ...actions,
             addBlock: (act, kind) => {

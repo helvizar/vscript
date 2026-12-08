@@ -13,6 +13,9 @@ export default function ScriptAuditModal({
   preferRaw = false,
   onPronounChange,
   onOpenLore,
+  onAutoFixRetention,
+  canUndoRetention = false,
+  onUndoRetention,
 }) {
   const closeRef = useRef(null);
 
@@ -74,7 +77,14 @@ export default function ScriptAuditModal({
         <div className="grid flex-1 gap-4 overflow-y-auto p-5 lg:grid-cols-[1.35fr_1fr]">
           <div className="space-y-4">
             <div className="overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]">
-              <RetentionDiagnosticsSection episode={episode} rawScriptText={rawScriptText} preferRaw={preferRaw} />
+              <RetentionDiagnosticsSection
+                episode={episode}
+                rawScriptText={rawScriptText}
+                preferRaw={preferRaw}
+                onAutoFixRetention={onAutoFixRetention}
+                canUndoRetention={canUndoRetention}
+                onUndoRetention={onUndoRetention}
+              />
             </div>
             <div className="overflow-hidden rounded-xl border border-[#27272a] bg-[#09090b]">
               <AuditFlagsSection episode={episode} extraIssues={extraIssues} />

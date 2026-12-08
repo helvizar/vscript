@@ -13,21 +13,21 @@ import { buildCommands } from './core/commands.js';
 import { buildCleanVoText, buildEpisodeExport, buildNotionMarkdown, downloadText, exportFileName } from './core/episodeExport.js';
 import { actTitleOf, applySeo, duplicateEpisode, withBlocks, withPackaging } from './core/episodeHelpers.js';
 import { addIdea, buildIdeaSeedBlock, hasIdea, ideaEpisodeTitle, ideaSeedOf, manualIdea } from './core/ideaVault.js';
-import { applyCut, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
-import { analyzeReferenceImageAndGenerateThumbnailPackets, architectScript, generateExpansionModules, insertExpansions, MODEL_CHAIN, polishPhaseText, structureFullScript } from './core/geminiService.js';
+import { applyCut, autoFixRetention, formatImpact, isInCut, planCut, setBlockEnabled } from './core/retentionEngine.js';
+import { analyzeReferenceImageAndGenerateThumbnailPackets, architectOffline, architectScript, generateExpansionModules, getActiveHealthyModelLabel, getConfiguredApiKeys, insertExpansions, polishPhaseText, structureFullScript } from './core/geminiService.js';
 import { buildPolishPrompt } from './core/phasePolish.js';
 import { buildReviewRulesBlock, ACT_LABELS } from './core/reviewEngine.js';
 import { buildPinnedRulesBlock, makePinned } from './core/pinnedRules.js';
 import { buildLorePromptContext, addDiscoveredLore } from './core/loreStore.js';
 import { sanitizeTitleCandidate } from './core/phaseParser.js';
-import { applyPhasesToEpisode, applyProductionToEpisode, buildProductionSheet, mergeProductionSheet, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
+import { applyPhasesToEpisode, applyProductionToEpisode, buildCompactPrompt, buildProductionSheet, draftAutonomousPackaging, mergeProductionSheet, numberScript, phasesSpokenWords, rawSpokenWords, structureFromCompactJson, structureLocally, withPhaseTitles } from './core/scriptStructurer.js';
 import { buildSeriesContext } from './core/seriesContext.js';
 import { createLiveSession, duplicateLiveSession } from './core/liveStudio.js';
 import { addSwipe, hasVideoSwipe, swipeFromVideo } from './core/swipeFile.js';
 import { nextUntitledEpisodeTitle, shortLabel } from './core/uiFeedback.js';
 import { APP_VERSION } from './core/version.js';
 import { isAuthenticated } from './core/youtubeService.js';
-import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, parseApiKeys, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
+import { deleteEpisode, loadCalendarPlans, loadContinuityPresets, loadEpisodes, loadIdeaVault, loadLiveSessions, loadLoreRules, loadPinnedRules, loadQaDeck, loadSchedulePrefs, loadSettings, loadShortDraft, loadSupporters, loadSwipeFile, saveCalendarPlans, saveEpisodes, saveIdeaVault, saveLiveSessions, savePinnedRules, saveQaDeck, saveSchedulePrefs, saveShortDraft, saveSupporters, saveSwipeFile } from './core/storageAdapter.js';
 
 const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal.jsx'));
 const EpisodeCoachModal = lazy(() => import('./components/EpisodeCoachModal.jsx'));
@@ -117,8 +117,9 @@ export default function App() {
   const toastTimersRef = useRef(new Map());
   const toastSeqRef = useRef(0);
   const flashTimerRef = useRef(null);
+  const actFlashTimerRef = useRef(null);
 
-  // Full Script Input panel + lore discovery
+  // Full Script Input panel + lore discovery + v1.13.0 autonomous fallback & retention doctor
   const [scriptText, setScriptText] = useState('');
   const [structuring, setStructuring] = useState(false);
   const [candidates, setCandidates] = useState([]);
@@ -126,12 +127,16 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [quotaHint, setQuotaHint] = useState(false);
+  const [fallbackInfo, setFallbackInfo] = useState(null);
+  const [undoRetention, setUndoRetention] = useState(null);
+  const [flashActs, setFlashActs] = useState(null);
 
   useEffect(() => {
     document.title = 'VScript';
     const timers = toastTimersRef.current;
     return () => {
       clearTimeout(flashTimerRef.current);
+      clearTimeout(actFlashTimerRef.current);
       timers.forEach((id) => clearTimeout(id));
       timers.clear();
     };
@@ -449,6 +454,8 @@ export default function App() {
     (text) => {
       setScriptText(text);
       setReport(null);
+      setFallbackInfo(null);
+      setQuotaHint(false);
       notify('saved', `Script ditempel: ${rawSpokenWords(text).toLocaleString()} kata.`);
     },
     [notify]
@@ -457,6 +464,8 @@ export default function App() {
   const clearScript = () => {
     setScriptText('');
     setReport(null);
+    setFallbackInfo(null);
+    setQuotaHint(false);
     notify('info', 'Full Script Input cleared.');
   };
 
@@ -709,14 +718,42 @@ export default function App() {
     notify('saved', 'Workspace backup restored cleanly.');
   };
 
-  const applyStructured = (r, raw) => {
+  const isDefaultEpisodeTitle = (rawTitle) => {
+    const trimmed = String(rawTitle || '').trim();
+    return !trimmed || /^untitled episode(?:\s+\d+)?$/i.test(trimmed);
+  };
+
+  const applyStructured = (r, raw, { autoDraftPackaging = true } = {}) => {
     const now = new Date().toISOString();
+    const fallbackDraft = r.packagingDraft || draftAutonomousPackaging({ phases: r.phases, scriptTitle: r.title });
+    const draftTitle = sanitizeTitleCandidate(r.title, 56) || sanitizeTitleCandidate(fallbackDraft?.title, 56) || '';
+    const draftHook = String(fallbackDraft?.mainHook || r.thumbnail?.mainHook || '').trim();
+    const autoFilledTitle = autoDraftPackaging && isDefaultEpisodeTitle(episode.title) && draftTitle ? draftTitle : '';
+    const autoFilledHook = autoDraftPackaging && !String(episode.thumbnail?.mainHook || '').trim() && draftHook ? draftHook : '';
+
     patchEpisode(episode.id, (e) => {
       const next = applyPhasesToEpisode(e, r.phases, raw);
       let ep = applyProductionToEpisode(withBlocks(next, next.blocks), r.production);
       ep = { ...ep, phaseHeaders: normalizePhaseHeaders(r.headers), structuredAt: now };
-      const cleanStructuredTitle = sanitizeTitleCandidate(r.title);
-      if (cleanStructuredTitle && (!e.title.trim() || e.title.trim() === 'Untitled episode')) ep = { ...ep, title: cleanStructuredTitle };
+
+      if (autoDraftPackaging) {
+        const wantTitle = isDefaultEpisodeTitle(e.title) && Boolean(draftTitle);
+        const wantHook = !String(e.thumbnail?.mainHook || '').trim() && Boolean(draftHook);
+        if (wantTitle || wantHook) {
+          ep = withPackaging(ep, {
+            ...(wantTitle ? { title: draftTitle } : {}),
+            ...(wantHook
+              ? { thumbnail: { mainHook: draftHook, topTag: ep.thumbnail?.topTag || 'Roleplay / POV' } }
+              : {}),
+          });
+        }
+      } else {
+        const cleanStructuredTitle = sanitizeTitleCandidate(r.title, 56);
+        if (cleanStructuredTitle && isDefaultEpisodeTitle(e.title)) {
+          ep = withPackaging(ep, { title: cleanStructuredTitle });
+        }
+      }
+
       if (r.polish && r.rawPhases) {
         const rawSheet = buildProductionSheet(r.rawPhases, {}, r.notes || {});
         ep = {
@@ -735,7 +772,11 @@ export default function App() {
       }
       return ep;
     });
+
     setOpenIds(new Set());
+    setUndoRetention((cur) => (cur?.episodeId === episode.id ? null : cur));
+    if (autoFilledTitle) triggerEpisodeFlash(`autopkg:${episode.id}`);
+
     if (r.lore.length) {
       setCandidates((prev) => {
         const known = new Set(prev.map((c) => c.text.toLowerCase()));
@@ -750,7 +791,9 @@ export default function App() {
       locked: r.locked,
       polish: r.polish || null,
       offline: r.offline,
+      smartLocal: Boolean(r.smartLocal),
       manual: r.manual,
+      modelUsed: r.modelUsed || r.polish?.modelUsed || null,
       error: r.error,
       warnings: r.warnings,
       words: phasesSpokenWords(r.phases),
@@ -759,6 +802,7 @@ export default function App() {
     });
     setMode('studio');
     setStudioTab('script');
+    return { autoFilledTitle, autoFilledHook };
   };
 
   const runAutoStructure = async ({ onStatusChange } = {}) => {
@@ -767,28 +811,100 @@ export default function App() {
     if (episode.blocks.length && !window.confirm('AI Auto Structure mengganti script 5 phase episode ini. Lanjut?')) return;
     setStructuring(true);
     setQuotaHint(false);
-    setBusyText('Mengunci 5 phase & AI Script Doctor…');
+    setFallbackInfo(null);
+    setBusyText('Menganalisis naskah...');
     const status = (s) => {
       onStatus(s);
       onStatusChange?.(s.message);
     };
     try {
-      const r = await structureFullScript(raw, { onStatus: status, seriesContext: currentSeriesContext(), pronounRegister: episode.pronounRegister });
-      applyStructured(r, raw);
-      if (r.error && /quota|429|503|busy|cooling|server/i.test(r.error)) setQuotaHint(true);
+      const r = await structureFullScript(raw, {
+        onStatus: status,
+        seriesContext: currentSeriesContext(),
+        pronounRegister: episode.pronounRegister,
+      });
+
+      if (r.cloudFailed) {
+        setFallbackInfo({
+          active: true,
+          reason: r.error || 'Semua model cloud sedang sibuk (503) atau belum ada Gemini API key.',
+        });
+        setQuotaHint(true);
+        setBridgeOpen(false);
+        notify(
+          'warn',
+          r.noApiKey
+            ? 'Gemini API key belum disetel — gunakan Smart Local Structurer (0 Kuota) atau AI Bridge.'
+            : 'Semua model cloud sedang sibuk (503/kuota) — pilih jalur instan tanpa buntu di bawah.'
+        );
+        return;
+      }
+
+      const pkg = applyStructured(r, raw, { autoDraftPackaging: true });
+      setFallbackInfo(null);
+      setQuotaHint(false);
+      setPanelOpen(false);
+      setBridgeOpen(false);
+
       const blocking = r.issues.filter((i) => i.severity === 'error').length;
-      const lockNote = r.locked ? 'FASE = Act terkunci 1:1. ' : '';
+      const winningModel = (r.modelUsed || r.polish?.modelUsed || '').replace(/^models\//, '');
+      const modelNote = winningModel
+        ? `via ${winningModel}${r.fellBack ? ' (model cadangan)' : ''}`
+        : '1:1 lokal';
+      const polishNote = r.polish?.applied ? ` · ${r.polish.polishedCount}/5 Act dipoles` : '';
+      const pkgParts = [];
+      if (pkg.autoFilledTitle) pkgParts.push(`Judul “${shortLabel(pkg.autoFilledTitle, 28)}”`);
+      if (pkg.autoFilledHook) pkgParts.push(`Hook “${pkg.autoFilledHook}”`);
+      const pkgNote = pkgParts.length ? ` · ${pkgParts.join(' & ')} diisi otomatis` : '';
+      const canonNote = blocking ? ` · ${blocking} canon error` : '';
+
       notify(
-        r.offline || blocking || !r.polish ? 'warn' : 'saved',
-        r.polish
-          ? `${lockNote}AI Script Doctor selesai: ${r.polish.polishedCount}/5 phase dipolish.${r.lore.length ? ` ${r.lore.length} lore baru.` : ''}${blocking ? ` ${blocking} canon error, cek laporan.` : ''}${r.fellBack ? ' Model cadangan dipakai.' : ''}`
-          : `${lockNote}Dibagi ke 5 phase tanpa polish: ${r.error ? `Gemini gagal (${r.error})` : 'tidak ada Gemini key'}.`
+        blocking ? 'warn' : 'saved',
+        `Selesai ${modelNote}: 5-Act tersusun bersih${polishNote}${pkgNote}${canonNote}.`
       );
     } catch (e) {
+      setFallbackInfo({ active: true, reason: e.message });
       notify('error', e.message);
     } finally {
       setStructuring(false);
       setBusyText('');
+    }
+  };
+
+  const runSmartLocalStructurer = () => {
+    const raw = scriptText.trim();
+    if (!raw) return;
+    if (episode.blocks.length && !fallbackInfo?.active && !window.confirm('Smart Local Structurer mengganti script 5 phase episode ini. Lanjut?')) return;
+    try {
+      const r = architectOffline(raw, { pronounRegister: episode.pronounRegister });
+      const pkg = applyStructured(r, raw, { autoDraftPackaging: true });
+      setFallbackInfo(null);
+      setQuotaHint(false);
+      setPanelOpen(false);
+      setBridgeOpen(false);
+      const pkgNote = pkg.autoFilledTitle ? ` · Judul “${shortLabel(pkg.autoFilledTitle, 28)}” siap` : '';
+      notify('saved', `Smart Local Structurer selesai (0 kuota): 5-Act & ${r.production.sfx.length} SFX tersusun${pkgNote}.`);
+    } catch (e) {
+      notify('error', e.message);
+    }
+  };
+
+  const copyPromptAndOpenBridge = async () => {
+    const raw = scriptText.trim();
+    setFallbackInfo(null);
+    setQuotaHint(false);
+    setBridgeOpen(true);
+    if (!raw) return;
+    try {
+      const prompt = buildCompactPrompt({
+        numbered: numberScript(raw),
+        loreContext: buildLorePromptContext(),
+        seriesContext: currentSeriesContext(),
+        includeSystem: true,
+      });
+      await copyText(prompt, 'Prompt disalin ke clipboard (0 kuota) — tempel JSON hasil chat di AI Bridge.');
+    } catch (e) {
+      notify('error', e.message);
     }
   };
 
@@ -798,11 +914,40 @@ export default function App() {
     if (episode.blocks.length && !window.confirm('Quick Split mengganti script 5 phase episode ini. Lanjut?')) return;
     try {
       const r = structureLocally(raw, { pronounRegister: episode.pronounRegister });
-      applyStructured(r, raw);
+      applyStructured(r, raw, { autoDraftPackaging: false });
+      setFallbackInfo(null);
+      setQuotaHint(false);
       notify('saved', `${r.locked ? 'FASE = Act terkunci 1:1. ' : ''}Quick Split selesai (0 quota).`);
     } catch (e) {
       notify('error', e.message);
     }
+  };
+
+  const handleAutoFixRetention = () => {
+    const res = autoFixRetention(episode);
+    if (!res.changed) {
+      notify('info', 'Retensi 5-Act sudah seimbang — tidak ada blok monoton untuk diperbaiki.');
+      return;
+    }
+    setUndoRetention({ episodeId: episode.id, blocks: episode.blocks });
+    patch((e) =>
+      withBlocks(
+        e,
+        res.blocks.map((b) => normalizeBlock({ ...b, pauseSeconds: pauseFromText(b.text) }))
+      )
+    );
+    clearTimeout(actFlashTimerRef.current);
+    setFlashActs({ seq: Date.now(), acts: res.actsFixed });
+    actFlashTimerRef.current = setTimeout(() => setFlashActs(null), 780);
+    notify('saved', res.summary);
+  };
+
+  const handleUndoRetention = () => {
+    if (!undoRetention || undoRetention.episodeId !== episode.id) return;
+    const restored = undoRetention.blocks;
+    setUndoRetention(null);
+    patch((e) => withBlocks(e, restored));
+    notify('info', 'Auto-Fix Retention dibatalkan — dialog dikembalikan seperti semula.');
   };
 
   const revertPolish = () => {
@@ -822,12 +967,15 @@ export default function App() {
     if (!raw) throw new Error('Paste your script in Full Script Input first.');
     if (episode.blocks.length && !window.confirm('Manual AI Bridge mengganti script 5 phase episode ini. Lanjut?')) return 'Cancelled. Nothing was changed.';
     const r = structureFromCompactJson(raw, jsonText, { pronounRegister: episode.pronounRegister });
-    applyStructured(r, raw);
+    const pkg = applyStructured(r, raw, { autoDraftPackaging: true });
+    setFallbackInfo(null);
+    setQuotaHint(false);
     setBridgeOpen(false);
     setPanelOpen(false);
     const lineCount = r.phases.reduce((n, p) => n + p.lines.length, 0);
     const rows = r.production.sfx.length;
-    const summary = `Applied: ${lineCount} lines in 5 Acts, ${rows} SFX ${rows === 1 ? 'row' : 'rows'}, ${r.lore.length} lore ${r.lore.length === 1 ? 'suggestion' : 'suggestions'}, ${r.issues.length} audit ${r.issues.length === 1 ? 'flag' : 'flags'}. 0 API quota used.`;
+    const pkgNote = pkg.autoFilledTitle ? ` Auto-titled “${shortLabel(pkg.autoFilledTitle, 28)}”.` : '';
+    const summary = `Applied: ${lineCount} lines in 5 Acts, ${rows} SFX ${rows === 1 ? 'row' : 'rows'}, ${r.lore.length} lore ${r.lore.length === 1 ? 'suggestion' : 'suggestions'}, ${r.issues.length} audit ${r.issues.length === 1 ? 'flag' : 'flags'}.${pkgNote} 0 API quota used.`;
     notify('saved', summary);
     return summary;
   };
@@ -1002,14 +1150,21 @@ export default function App() {
     : [];
 
   // ----- header status pills -----
-  const keyCount = useMemo(() => parseApiKeys(settings.geminiApiKey).length, [settings.geminiApiKey]);
-  const gemini = useMemo(
-    () =>
-      !keyCount
-        ? { tone: 'idle', label: 'AI not set up' }
-        : { tone: 'ok', label: `${MODEL_CHAIN[0].replace('models/', '')}${keyCount > 1 ? ` · ${keyCount} keys` : ''}` },
-    [keyCount]
-  );
+  const keyCount = getConfiguredApiKeys(settings.geminiApiKey).length;
+  const activeModel = keyCount ? getActiveHealthyModelLabel(settings) : null;
+  const activeModelShort = activeModel?.short || '';
+  const activeModelCascaded = Boolean(activeModel?.cascaded);
+  const gemini = useMemo(() => {
+    if (!keyCount) return { tone: 'idle', label: 'AI not set up' };
+    const keySuffix = keyCount > 1 ? ` · ${keyCount} keys` : '';
+    return {
+      tone: 'ok',
+      label: `${activeModelShort}${keySuffix}`,
+      tooltip: activeModelCascaded
+        ? `Smart Cascade aktif (model utama sedang cooldown 4m) · memakai ${activeModelShort}${keySuffix}`
+        : `Gemini aktif: ${activeModelShort}${keySuffix}`,
+    };
+  }, [keyCount, activeModelShort, activeModelCascaded]);
   const ytConnected = isAuthenticated();
   const ytSyncedAt = episode.youtube.syncedAt;
   const ytClientId = settings.googleClientId;
@@ -1114,6 +1269,12 @@ export default function App() {
                       onPasteText: handlePasteText,
                       onAutoStructure: runAutoStructure,
                       onQuickSplit: runQuickSplit,
+                      onSmartLocalStructure: runSmartLocalStructurer,
+                      onCopyPromptAndOpenBridge: copyPromptAndOpenBridge,
+                      onDismissFallback: () => {
+                        setFallbackInfo(null);
+                        setQuotaHint(false);
+                      },
                       onClear: clearScript,
                       busy: structuring,
                       busyText,
@@ -1126,6 +1287,7 @@ export default function App() {
                       bridgeOpen,
                       onToggleBridge: () => setBridgeOpen((v) => !v),
                       quotaHint,
+                      fallback: fallbackInfo,
                     }}
                     bridge={{ open: bridgeOpen, seriesContext: currentSeriesContext(), onApply: applyBridgeJson, onClose: () => setBridgeOpen(false) }}
                     ai={{
@@ -1139,6 +1301,10 @@ export default function App() {
                       onCopyPrompt: copyPolishPrompt,
                       onMergeLegacy: mergeLegacy,
                       onRevertPolish: revertPolish,
+                      flashActs,
+                      onAutoFixRetention: handleAutoFixRetention,
+                      canUndoRetention: Boolean(undoRetention && undoRetention.episodeId === episode.id),
+                      onUndoRetention: handleUndoRetention,
                     }}
                   />
                 )}

@@ -279,6 +279,7 @@ export default function ScriptStudioView({
           expandKey={`${episode.id}:${episode.structuredAt}`}
           zenMode={zenMode}
           onToggleZen={() => setZenMode((z) => !z)}
+          flashActs={ai.flashActs}
         />
       </div>
 
@@ -298,6 +299,9 @@ export default function ScriptStudioView({
             preferRaw={preferRaw}
             onPronounChange={onPronounChange}
             onOpenLore={onOpenLore}
+            onAutoFixRetention={ai.onAutoFixRetention}
+            canUndoRetention={ai.canUndoRetention}
+            onUndoRetention={ai.onUndoRetention}
           />
         </Suspense>
       )}
@@ -312,6 +316,9 @@ export default function ScriptStudioView({
             onPronounChange={onPronounChange}
             onOpenAudit={() => setAuditOpen(true)}
             onOpenLore={onOpenLore}
+            onAutoFixRetention={ai.onAutoFixRetention}
+            canUndoRetention={ai.canUndoRetention}
+            onUndoRetention={ai.onUndoRetention}
           />
           <PolishLog polish={episode.polish} onRevert={ai.onRevertPolish} />
           <CueToolbar target={target} onInsert={insertCue} />

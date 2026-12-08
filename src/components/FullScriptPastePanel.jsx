@@ -47,12 +47,24 @@ function Report({ report, onClose }) {
   const counts = { error: 0, warn: 0, info: 0 };
   issues.forEach((i) => counts[i.severity]++);
 
+  const sourceLabel = report.manual
+    ? 'Manual AI Bridge (0 kuota)'
+    : report.smartLocal
+      ? 'Smart Local Structurer (0 kuota)'
+      : report.offline
+        ? 'split lokal (tanpa AI)'
+        : report.modelUsed
+          ? `${report.modelUsed.replace(/^models\//, '')}${report.polish ? ' + Script Doctor' : ''}`
+          : report.polish
+            ? 'Gemini + AI Script Doctor'
+            : 'Gemini';
+
   return (
     <div className="mt-3 rounded-lg border border-white/[0.06] bg-[#09090B] p-3.5" aria-label="Structure report">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-[#FAFAFA]">Hasil AI Auto Structure</h3>
         <span className="text-[13px] tabular-nums text-zinc-400">
-          {report.lineCount} baris · {report.words} kata · {report.locked ? 'FASE = Act terkunci · ' : ''}{report.manual ? 'Manual AI Bridge (0 kuota)' : report.offline ? 'split lokal (tanpa AI)' : report.polish ? 'Gemini + AI Script Doctor' : 'Gemini'}
+          {report.lineCount} baris · {report.words} kata · {report.locked ? 'FASE = Act terkunci · ' : ''}{sourceLabel}
         </span>
         <button type="button" onClick={onClose} className="vs-spring ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
           Tutup
@@ -109,6 +121,9 @@ export default function FullScriptPastePanel({
   onPasteText,
   onAutoStructure,
   onQuickSplit,
+  onSmartLocalStructure,
+  onCopyPromptAndOpenBridge,
+  onDismissFallback,
   onClear,
   busy = false,
   busyText = '',
@@ -122,6 +137,7 @@ export default function FullScriptPastePanel({
   bridgeOpen = false,
   onToggleBridge,
   quotaHint = false,
+  fallback = null,
 }) {
   const [status, setStatus] = useState('');
   const runAutoStructure = async () => {
@@ -132,7 +148,7 @@ export default function FullScriptPastePanel({
       setStatus('');
     }
   };
-  const showQuotaHint = !bridgeOpen && (quotaHint || /quota|429|503|busy|cooling|server/i.test(report?.error || ''));
+  const showFallback = Boolean(fallback?.active) || (!bridgeOpen && (quotaHint || /quota|429|503|busy|cooling|server|timed out/i.test(report?.error || '')));
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = expandedProp ?? localExpanded;
   const setExpanded = (fn) => {
@@ -245,14 +261,51 @@ export default function FullScriptPastePanel({
           {status || busyText || 'Menyusun…'}
         </p>
       )}
-      {showQuotaHint && (
-        <p className="border-t border-white/[0.06] px-3.5 py-2 text-[13px] text-[#D4A359]">
-          API quota or server is the problem right now.{' '}
-          <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
-            Open Manual AI Bridge (0 Quota)
-          </button>{' '}
-          to do the same job in a free web chat.
-        </p>
+      {showFallback && !busy && (
+        <div
+          role="region"
+          aria-label="Zero Dead-End Fallback"
+          data-testid="zero-dead-end-fallback"
+          className="border-t border-[#F0789E]/25 bg-[#0D0D11] px-3.5 py-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#F4A5BE]">
+                Cloud AI Sedang Penuh / Offline · Jalur Tanpa Buntu
+              </p>
+              <p className="mt-0.5 text-[13px] text-zinc-300">
+                {fallback?.reason || report?.error || 'Semua model cloud mengembalikan 503 atau API key belum disetel.'} Pilih salah satu jalur instan di bawah:
+              </p>
+            </div>
+            {onDismissFallback && (
+              <button
+                type="button"
+                onClick={onDismissFallback}
+                className="rounded-md px-2 py-0.5 text-xs text-zinc-500 hover:bg-[#18181D] hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+              >
+                Tutup
+              </button>
+            )}
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!hasText}
+              onClick={onSmartLocalStructure || onQuickSplit}
+              className="vs-touch vs-spring inline-flex items-center gap-1.5 rounded-lg bg-[#FAFAFA] px-3 py-1.5 text-xs font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] sm:text-[13px]"
+            >
+              <span>Run Smart Local Structurer (0 Kuota)</span>
+            </button>
+            <button
+              type="button"
+              disabled={!hasText}
+              onClick={onCopyPromptAndOpenBridge || onToggleBridge}
+              className="vs-touch vs-spring inline-flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-[#18181D] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/[0.18] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] sm:text-[13px]"
+            >
+              <span>Copy Prompt &amp; Open AI Bridge</span>
+            </button>
+          </div>
+        </div>
       )}
 
       <div id={bodyId} hidden={!expanded} className="border-t border-white/[0.06] p-3.5">

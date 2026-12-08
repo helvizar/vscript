@@ -22,11 +22,24 @@ const HEADER_RE = /^(?:FASE|ACT|BABAK|PHASE)\s*([1-5])\b\s*(.*)$/i;
 const TIME_RE = /\(?\s*(\d{1,2}:\d{2}(?:\s*[-–—]\s*\d{1,2}:\d{2})?)\s*\)?/;
 const TIMESTAMP_RANGE_RE = /\d{1,2}:\d{2}(?::\d{2})?\s*[-–—~]\s*\d{1,2}:\d{2}(?::\d{2})?/;
 const TIMESTAMP_ONLY_RE = /^\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—~]\s*\d{1,2}:\d{2}(?::\d{2})?)?\s*$/;
+const LEAD_TIMESTAMP_LINE_RE =
+  /^\s*[[(]?\s*(\d{1,2}:\d{2}(?::\d{2})?\s*[-–—~]\s*\d{1,2}:\d{2}(?::\d{2})?)\s*[\])]?\s*[:\-–—|•·]?\s*(.*)$/;
+const DIALOGUE_CUE_RE = /\[\s*(?:sfx\s*:|pause\b|jeda\b|whisper\b|deep\b|soft\b|warm\b|low\s*voice\b|normal\b|intense\b)/i;
 const TECHNICAL_BRACKET_RE =
   /\[\s*(?:\d{1,2}:\d{2}[^\]]*|sfx\s*:[^\]]*|pause[^\]]*|jeda[^\]]*|whisper|deep|soft|warm|low\s*voice|normal|intense|(?:fase|act|babak|phase)\s*[1-5][^\]]*)\s*\]/gi;
 const ACT_LABEL_RE = /^(?:(?:fase|act|babak|phase)\s*[1-5]\b|open\s*loop\b|immersion\b|re-?\s*hook\b|klimaks\b|climax\b|outro\b)/i;
 const GENERIC_SECTION_RE =
-  /^(?:pembukaan|opening|intro|pendahuluan|kedatangan|perkenalan|isi|inti|klimaks|climax|penutup|closing|ending|outro|open\s*loop|immersion|re-?\s*hook|resolusi|aftercare)(?:\s*(?:&|dan|\/|-|–|—)\s*(?:pembukaan|opening|intro|pendahuluan|kedatangan|perkenalan|isi|inti|klimaks|climax|penutup|closing|ending|outro|open\s*loop|immersion|re-?\s*hook|resolusi|aftercare))*$/i;
+  /^(?:pembukaan|opening|intro|pendahuluan|kedatangan|perkenalan|isi|inti|klimaks|climax|penutup|closing|ending|outro|open\s*loop|immersion|re-?\s*hook|resolusi|aftercare)(?:\s*(?:&|dan|\/|-|–|—|:)\s*(?:pembukaan|opening|intro|pendahuluan|kedatangan|perkenalan|isi|inti|klimaks|climax|penutup|closing|ending|outro|open\s*loop|immersion|re-?\s*hook|resolusi|aftercare))*$/i;
+
+function inferSectionPhaseKey(text) {
+  const s = String(text || '').toLowerCase();
+  if (/\b(open\s*loop|pembukaan|opening|intro|pendahuluan|kedatangan)\b/.test(s)) return 'open_loop';
+  if (/\bimmersion\b/.test(s)) return 'immersion';
+  if (/\bre-?\s*hook\b/.test(s)) return 're_hook';
+  if (/\b(klimaks|climax)\b/.test(s)) return 'klimaks';
+  if (/\b(outro|penutup|closing|ending|aftercare)\b/.test(s)) return 'outro';
+  return null;
+}
 
 /** "FASE 1: Panggilan Tengah Malam (00:00 - 02:15)" -> { num, key, label, time, raw } or null. */
 export function parsePhaseHeader(line) {
@@ -45,6 +58,56 @@ export function parsePhaseHeader(line) {
   return { num, key: PHASE_DEFINITIONS[num - 1].key, label, time, raw: t };
 }
 
+/**
+ * Detects non-spoken structural heading lines such as:
+ *   - "FASE 1: Pembukaan (00:00 - 01:30)"
+ *   - "[00:00 - 01:30] Pembukaan & Kedatangan" or "[00:00 - 01:30]"
+ *   - "Pembukaan & Kedatangan", "Immersion", "Re-Hook", "Klimaks", "Outro"
+ * Never matches lines carrying vocal/SFX/PAUSE cues, quotes, or sentence-ending punctuation.
+ */
+export function parseStructuralHeading(line) {
+  const raw = stripSpans(line).trim();
+  if (!raw || raw.length > 180) return null;
+  const ph = parsePhaseHeader(raw);
+  if (ph) return { isHeading: true, phaseKey: ph.key, label: ph.label, time: ph.time, raw: ph.raw };
+  if (DIALOGUE_CUE_RE.test(raw) || /["“”'‘’]/.test(raw)) return null;
+
+  const unmarked = stripMarks(raw.replace(/\*{1,3}|_{2,3}/g, ''));
+  const tsLead = unmarked.match(LEAD_TIMESTAMP_LINE_RE);
+  if (tsLead) {
+    const time = tsLead[1].replace(/\s*[-–—~]\s*/, '–').replace(/\s+/g, '');
+    const rest = stripMarks(tsLead[2]);
+    if (!rest) return { isHeading: true, phaseKey: null, label: '', time, raw: unmarked };
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (words.length <= 8 && !/[.!?…]$/.test(rest) && !/\[[^\]]*\]/.test(rest)) {
+      return { isHeading: true, phaseKey: inferSectionPhaseKey(rest), label: rest, time, raw: unmarked };
+    }
+    return null;
+  }
+
+  // Trailing timestamp range on a heading, e.g. "Pembukaan & Kedatangan (00:00 - 01:30)" or "Immersion [01:30 - 04:00]"
+  let body = unmarked;
+  let time = '';
+  const tm = body.match(new RegExp(`[\\[(]?\\s*(${TIMESTAMP_RANGE_RE.source})\\s*[\\])]?\\s*$`));
+  if (tm) {
+    time = tm[1].replace(/\s*[-–—~]\s*/, '–').replace(/\s+/g, '');
+    body = stripMarks(body.slice(0, tm.index));
+  }
+  if (!body || /[.!?…]$/.test(body) || /\[[^\]]*\]/.test(body)) return null;
+  if (GENERIC_SECTION_RE.test(body)) {
+    return { isHeading: true, phaseKey: inferSectionPhaseKey(body), label: body, time, raw: unmarked };
+  }
+  if (/^\s*#{1,4}\s+\S/.test(raw)) {
+    const pk = inferSectionPhaseKey(body);
+    if (pk && body.split(/\s+/).length <= 7) {
+      return { isHeading: true, phaseKey: pk, label: body, time, raw: unmarked };
+    }
+  }
+  return null;
+}
+
+export const isStructuralHeadingLine = (line) => Boolean(parseStructuralHeading(line));
+
 /** True when a bracketed cue or raw SFX text is actually a timestamp range/marker or Act heading (never a real SFX). */
 export function isTimestampOrHeadingCue(raw) {
   const inner = String(raw || '')
@@ -53,7 +116,7 @@ export function isTimestampOrHeadingCue(raw) {
     .trim();
   if (!inner) return true;
   if (TIMESTAMP_ONLY_RE.test(inner) || TIMESTAMP_RANGE_RE.test(inner)) return true;
-  if (parsePhaseHeader(inner) || ACT_LABEL_RE.test(inner)) return true;
+  if (parsePhaseHeader(inner) || ACT_LABEL_RE.test(inner) || GENERIC_SECTION_RE.test(inner)) return true;
   return false;
 }
 
@@ -222,6 +285,13 @@ export function preprocessScript(raw) {
 
   const segs = [];
   const headers = {};
+  const recordHeader = (key, info) => {
+    if (!key || !info) return;
+    if (!headers[key]) headers[key] = { label: info.label || '', time: info.time || '', raw: info.raw || '' };
+    else if (!headers[key].label && info.label) {
+      headers[key] = { label: info.label, time: headers[key].time || info.time || '', raw: info.raw || headers[key].raw };
+    }
+  };
   const open = (key) => {
     const seg = { key, parts: [] };
     segs.push(seg);
@@ -231,10 +301,14 @@ export function preprocessScript(raw) {
   for (const line of body) {
     const h = locked ? parsePhaseHeader(line) : null;
     if (h) {
-      if (!headers[h.key]) headers[h.key] = { label: h.label, time: h.time, raw: h.raw };
-      else if (!headers[h.key].label && h.label) headers[h.key] = { label: h.label, time: headers[h.key].time || h.time, raw: h.raw };
+      recordHeader(h.key, h);
       cur = open(h.key);
       continue;
+    }
+    const sh = parseStructuralHeading(line);
+    if (sh) {
+      recordHeader(sh.phaseKey || cur.key, sh);
+      if (locked || !sh.phaseKey) continue; // keep phase-keyed headings only long enough for parseInto to switch phaseKey, then parseInto skips them
     }
     cur.parts.push(line);
   }

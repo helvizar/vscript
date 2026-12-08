@@ -5,20 +5,19 @@
 // descriptions, insights) is Bahasa Indonesia. Image generation prompts, visual trait notes and
 // Pixabay SFX keywords are English. Messages meant for the app UI (errors, warnings) are English.
 //
-// Free-tier guard (5 RPM / 20 RPD per Google project):
-//   - Strict model chain: gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.7-flash. No flash-lite model, ever.
-//   - Client-side pacer: at least ~13 s between ANY two outbound generateContent requests.
-//   - 503: exponential backoff with jitter (2 s, 4 s, 6 s), then the next model.
-//   - 429 / quota: rotate to the next API key (one per line in Settings), then the next model. A key that hit
-//     its daily limit is skipped until the quota resets; a per-minute limit cools down for the time Google asks.
-// Every AI result carries `modelUsed` (exact model ID that answered, or null when the offline fallback ran)
-// and `fellBack` (true when it was not the first choice). Status objects sent to onStatus always carry a
-// ready-to-show English `message`.
+// Resilient Cloud Engine (v1.13.0):
+//   - Smart Model Cascade: gemini-2.5-flash -> gemini-2.5-flash-lite -> gemini-2.0-flash -> gemini-2.0-flash-lite.
+//   - 16s Fast-Fail per model attempt: on 503/5xx/timeout, cascades to the next healthy model after ~350ms (0 stuck retries).
+//   - 4-minute Session Circuit Breaker: models that recently failed 503/429/timeout are bypassed on subsequent calls.
+//   - Optional Backup API Key rotation: automatically rotates on 429/401/403 quota or key exhaustion.
+//   - Security: all requests send API keys strictly via `x-goog-api-key` HTTP header (never in query strings or logs).
+// Every AI result carries `modelUsed` (exact model ID that answered, or null when local fallback ran)
+// and `fellBack` (true when a backup model or backup key answered).
 
 import {
   EXPANSION_CATEGORIES,
   VOCAL_REGISTERS,
-  countWords,
+  blocksFromPhases,
   guessRegisterFromText,
   normalizeBlock,
   normalizeNotionProps,
@@ -28,8 +27,8 @@ import {
 } from './schema.js';
 import { loadLoreRules, loadSettings, parseApiKeys, saveSelectedModel } from './storageAdapter.js';
 import { LORE_CATEGORIES, buildLorePromptContext, discoveredLoreLines, isKnownLore, loadDiscoveredLore } from './loreStore.js';
-import { assembleFromLineIndex, buildCompactPrompt, numberScript } from './scriptStructurer.js';
-import { applyDoctor, buildDoctorPrompt } from './scriptDoctor.js';
+import { assembleFromLineIndex, buildCompactPrompt, numberScript, toV3Register } from './scriptStructurer.js';
+import { applyDoctor, buildDoctorPrompt, safetyNet } from './scriptDoctor.js';
 import { DIO_ACCESSORY_PROMPT, enforceDioPrompts } from './dioCanon.js';
 import { seriesPromptBlock } from './seriesContext.js';
 import { buildReviewPrompt, normalizeReviewJson } from './reviewEngine.js';
@@ -41,28 +40,80 @@ import { buildReleasePrompt, buildReplyPrompt, lowercaseCommunity, normalizeRele
 import { sanitizeBottomTag, sanitizeTitleCandidate } from './phaseParser.js';
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-// The ONLY models VScript calls, in this order. Never add a flash-lite model here.
-export const MODEL_CHAIN = Object.freeze(['models/gemini-4-hydrogen', 'models/gemini-3.8-flash', 'models/gemini-3.7-flash']);
+// Resilient production cascade: primary balanced Flash -> ultra-light Flash-Lite -> high-availability 2.0 Flash / Flash-Lite.
+export const MODEL_CHAIN = Object.freeze([
+  'models/gemini-2.5-flash',
+  'models/gemini-2.5-flash-lite',
+  'models/gemini-2.0-flash',
+  'models/gemini-2.0-flash-lite',
+]);
 const SHORT_RUNTIME_SECONDS = 600; // under 10 min -> expansions allowed
-const MIN_SPACING_MS = 13000; // 5 RPM free tier = one request per 12 s, plus a safety margin
-const BACKOFF_503_MS = [2000, 4000, 6000]; // exponential backoff before moving to the next model
+export const REQUEST_TIMEOUT_MS = 16_000; // 16s fast-fail per model attempt (never hang for minutes on an overloaded model)
+const MODEL_LIST_TIMEOUT_MS = 16_000;
+export const CASCADE_DELAY_MS = 350; // brief ~350ms pause when cascading across models or rotating keys
+export const SESSION_COOLDOWN_MS = 4 * 60 * 1000; // 4-minute session circuit breaker for 503/429/5xx/timeout models
+const RPM_WINDOW_MS = 60_000;
+const RPM_MAX_PER_SLOT = 4; // keeps each (API key, model) under Google AI Studio's 5-RPM free-tier ceiling without artificial 13s stalls
 const MAX_IMAGE_BASE64_CHARS = 14_000_000; // about 10 MB of image data
 const IMAGE_MIME = /^image\/(png|jpe?g|webp|heic|heif)$/i;
 
-// Models that support generateContent but are not usable for JSON text work.
-const EXCLUDED_MODELS = /embed|imagen|veo|aqa|tts|image|audio|live|robotics|computer-use|gemma|learnlm|lite/i;
+// Models that support generateContent but are not usable for JSON text work. (Flash-Lite IS allowed for fast-fail resilience.)
+const EXCLUDED_MODELS = /embed|imagen|veo|aqa|tts|image|audio|live|robotics|computer-use|gemma|learnlm/i;
 
 // ---------------------------------------------------------------------------
-// Small helpers
+// Storage helpers (optional keys only — schema.js & storageAdapter.js stay untouched)
+// ---------------------------------------------------------------------------
+
+const LS_COOLDOWNS = 'vscript_gemini_cooldowns_v1';
+const LS_BACKUP_KEY = 'vscript_gemini_backup_key_v1';
+const LS_DISCOVERED_MODELS = 'vscript_gemini_discovered_models_v1';
+
+const lsGet = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const lsSet = (key, value) => {
+  try {
+    if (value === '' || value === null || value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: in-memory state still works for this session.
+  }
+};
+
+/** Optional Backup Gemini API Key (stored separately for 0 breaking schema migration; never logged or put in URLs). */
+export function loadBackupApiKey() {
+  return parseApiKeys(lsGet(LS_BACKUP_KEY) || '')[0] || '';
+}
+
+export function saveBackupApiKey(rawKey) {
+  const clean = parseApiKeys(rawKey || '')[0] || '';
+  lsSet(LS_BACKUP_KEY, clean);
+  return clean;
+}
+
+/** Returns deduplicated [primaryKey(s)..., backupKey] ready for automatic 429/403 rotation. */
+export function getConfiguredApiKeys(explicitApiKey) {
+  const base =
+    explicitApiKey !== undefined && explicitApiKey !== null && String(explicitApiKey).trim()
+      ? parseApiKeys(explicitApiKey)
+      : parseApiKeys(loadSettings().geminiApiKey);
+  const backup = loadBackupApiKey();
+  return [...new Set([...base, ...(backup ? [backup] : [])].filter(Boolean))];
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers & HTTP transport (x-goog-api-key header ONLY — never query string)
 // ---------------------------------------------------------------------------
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const asString = (v, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const normalizeModelName = (m) => (String(m).startsWith('models/') ? m : `models/${m}`);
-
-const REQUEST_TIMEOUT_MS = 60_000;
-const MODEL_LIST_TIMEOUT_MS = 20_000;
+const shortModel = (m) => String(m || '').replace(/^models\//, '');
 
 async function requestJson(url, init = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
@@ -78,7 +129,7 @@ async function requestJson(url, init = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
     }
   } catch (e) {
     if (e?.name === 'AbortError') {
-      const err = new Error(`Gemini request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`);
+      const err = new Error(`Gemini request timed out after ${Math.round(timeoutMs / 1000)}s.`);
       err.kind = 'timeout';
       throw err;
     }
@@ -113,20 +164,63 @@ function parseJsonText(text) {
 }
 
 // ---------------------------------------------------------------------------
-// Model auto-discovery
+// Session Circuit Breaker (4-minute in-memory model health tracker)
 // ---------------------------------------------------------------------------
 
-// Higher score = newer / preferred.
-// Tier: hydrogen or gemini-4+ first, then gemini-3.x, then gemini-2.5, then the rest.
+const sessionCircuitBreaker = new Map(); // normalizedModelName -> { until, reason }
+
+export function isModelInSessionCooldown(modelName) {
+  const norm = normalizeModelName(modelName);
+  const entry = sessionCircuitBreaker.get(norm);
+  if (!entry) return false;
+  if (entry.until <= Date.now()) {
+    sessionCircuitBreaker.delete(norm);
+    return false;
+  }
+  return true;
+}
+
+export function tripModelCircuit(modelName, reason = '503', durationMs = SESSION_COOLDOWN_MS) {
+  const norm = normalizeModelName(modelName);
+  sessionCircuitBreaker.set(norm, { until: Date.now() + durationMs, reason: String(reason) });
+}
+
+export function resetSessionCircuitBreaker() {
+  sessionCircuitBreaker.clear();
+}
+
+export function getCircuitBreakerSnapshot() {
+  const now = Date.now();
+  const out = {};
+  for (const [model, entry] of sessionCircuitBreaker.entries()) {
+    if (entry.until > now) out[model] = { ...entry, remainingMs: entry.until - now };
+    else sessionCircuitBreaker.delete(model);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Model auto-discovery & Smart Cascade chain builder
+// ---------------------------------------------------------------------------
+
 function scoreModel(m) {
   const id = `${m.name} ${m.displayName || ''}`.toLowerCase();
   const version = parseFloat((id.match(/gemini[- ](\d+(?:\.\d+)?)/) || [])[1] || '0');
-  let score = /hydrogen/.test(id) ? 5000 : version * 1000;
-  if (/flash/.test(id)) score += 20; // flash beats pro at equal version (speed, free-tier quota)
+  let score = version * 1000;
+  if (/flash/.test(id) && !/lite/.test(id)) score += 30; // balanced Flash first
+  else if (/flash/.test(id) && /lite/.test(id)) score += 20; // high-availability Flash-Lite right behind Flash
   else if (/pro/.test(id)) score += 10;
-  if (/lite/.test(id)) score -= 15;
-  if (/preview|exp/.test(id)) score -= 5; // stable beats preview at equal version
+  if (/preview|exp/.test(id)) score -= 8; // stable beats preview at equal version
   return score;
+}
+
+function readDiscoveredModels() {
+  try {
+    const arr = JSON.parse(lsGet(LS_DISCOVERED_MODELS) || '[]');
+    return Array.isArray(arr) ? arr.filter((m) => typeof m === 'string' && !EXCLUDED_MODELS.test(m)) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -134,7 +228,7 @@ function scoreModel(m) {
  * Returns [{ name: 'models/...', displayName, description, score }]. Always fetches fresh.
  */
 export async function fetchAvailableGeminiModels(apiKeyInput) {
-  const apiKey = parseApiKeys(apiKeyInput)[0]; // several keys may be saved; discovery only needs one
+  const apiKey = getConfiguredApiKeys(apiKeyInput)[0];
   if (!apiKey) throw new Error('Gemini API key missing.');
   const raw = [];
   let pageToken = '';
@@ -159,12 +253,15 @@ export async function fetchAvailableGeminiModels(apiKeyInput) {
     )
     .map((m) => ({
       name: m.name,
-      displayName: m.displayName || m.name.replace('models/', ''),
+      displayName: m.displayName || shortModel(m.name),
       description: m.description || '',
       score: scoreModel(m),
     }))
     .sort((a, b) => b.score - a.score);
 
+  if (list.length) {
+    lsSet(LS_DISCOVERED_MODELS, JSON.stringify(list.slice(0, 8).map((m) => m.name)));
+  }
   return list;
 }
 
@@ -175,57 +272,88 @@ export async function detectAndSaveBestModel(apiKey = loadSettings().geminiApiKe
   return models;
 }
 
-/**
- * Models to try, in order: explicit preferred > manual override > saved selected model,
- * followed by the default MODEL_CHAIN as fallbacks. Any model matching EXCLUDED_MODELS
- * (including flash-lite, embed, imagen, etc.) is always blocked.
- */
-export async function buildModelChain(_apiKey, preferred) {
-  const st = loadSettings();
-  const candidates = [preferred, st.geminiModelOverride, st.geminiModel]
+function buildRawCandidateChain(settings = loadSettings(), preferred = '') {
+  const userPicked = [preferred, settings?.geminiModelOverride, settings?.geminiModel]
     .map((m) => String(m || '').trim())
     .filter(Boolean)
     .map(normalizeModelName)
     .filter((m) => !EXCLUDED_MODELS.test(m));
+  // Ignore retired fictional placeholder IDs from v1.5 if still stored in old localStorage
+  const isLegacyPlaceholder = (m) => /gemini-4-hydrogen|gemini-3\.[78]-flash/i.test(m);
+  const discovered = readDiscoveredModels().filter((m) => /flash/i.test(m) && !isLegacyPlaceholder(m));
   const seen = new Set();
   const chain = [];
-  for (const m of [...candidates, ...MODEL_CHAIN]) {
+  for (const m of [...userPicked.filter((x) => !isLegacyPlaceholder(x)), ...MODEL_CHAIN, ...discovered]) {
     if (!seen.has(m)) {
       seen.add(m);
       chain.push(m);
     }
   }
-  return chain;
+  return chain.length ? chain : [...MODEL_CHAIN];
 }
 
-/** The model that would be tried first. */
+/**
+ * Models to try, in order: explicit preferred > manual override > saved selected model,
+ * followed by MODEL_CHAIN (Flash -> Flash-Lite) and any discovered Flash fallbacks.
+ */
+export async function buildModelChain(_apiKey, preferred) {
+  return buildRawCandidateChain(loadSettings(), preferred);
+}
+
+/** Synchronous status summary for TopBar showing the currently active healthy model & cascade state. */
+export function getActiveHealthyModelLabel(settings = loadSettings()) {
+  const chain = buildRawCandidateChain(settings);
+  const healthy = chain.find((m) => !isModelInSessionCooldown(m)) || chain[0];
+  return {
+    model: healthy,
+    short: shortModel(healthy),
+    cascaded: healthy !== chain[0],
+  };
+}
+
+/** The healthy model that would be tried first right now. */
 export async function resolveModel(apiKey = loadSettings().geminiApiKey) {
-  return (await buildModelChain(apiKey))[0];
+  const chain = await buildModelChain(apiKey);
+  return chain.find((m) => !isModelInSessionCooldown(m)) || chain[0];
 }
 
 // ---------------------------------------------------------------------------
-// Core Gemini call: retry, then fall back to the next model
+// Core Gemini call: Fast-Fail (16s), Session Circuit Breaker, Backup Key Rotation, & Auto-Cascade
 // ---------------------------------------------------------------------------
 
-// This model cannot help (gone, empty answer, broken JSON). A different model might.
-const isModelProblem = (e) => e.status === 404 || e.kind === 'empty' || e.kind === 'parse';
-// This KEY cannot help (invalid, revoked, no permission). Another key might.
-const isKeyProblem = (e) => e.status === 401 || e.status === 403 || (e.status === 400 && /api key|API_KEY/i.test(e.message || ''));
+const isOverloadOrModelFailure = (e) =>
+  e?.status === 503 ||
+  e?.status === 500 ||
+  e?.status === 502 ||
+  e?.status === 504 ||
+  e?.status === 404 ||
+  e?.kind === 'timeout' ||
+  e?.kind === 'empty' ||
+  e?.kind === 'parse';
+
+const isKeyProblem = (e) =>
+  e?.status === 401 ||
+  e?.status === 403 ||
+  (e?.status === 400 && /api key|API_KEY/i.test(e?.message || ''));
 
 async function requestOnce(apiKey, modelName, system, parts, temperature) {
   const url = `${API_BASE}/${modelName}:generateContent`;
-  const data = await requestJson(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
+  const data = await requestJson(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts }],
+        generationConfig: { responseMimeType: 'application/json', temperature },
+      }),
     },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts }],
-      generationConfig: { responseMimeType: 'application/json', temperature },
-    }),
-  });
+    REQUEST_TIMEOUT_MS
+  );
   if (data.promptFeedback?.blockReason) {
     const err = new Error(`Gemini blocked the prompt: ${data.promptFeedback.blockReason}`);
     err.kind = 'blocked';
@@ -251,57 +379,39 @@ async function requestOnce(apiKey, modelName, system, parts, temperature) {
 }
 
 // ---------------------------------------------------------------------------
-// Free-tier guard: 5 RPM pacer + per-key cooldowns
+// Sliding-window per-(key, model) 5-RPM guard + per-key quota cooldowns
 // ---------------------------------------------------------------------------
 
-const LS_LAST_REQUEST = 'vscript_gemini_last_request_v1';
-const LS_COOLDOWNS = 'vscript_gemini_cooldowns_v1';
-
-const lsGet = (key) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-const lsSet = (key, value) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Storage blocked: the guard still works for this page load.
-  }
-};
-
-let lastRequestAt = Math.min(Number(lsGet(LS_LAST_REQUEST)) || 0, Date.now()); // survives a page reload
-let pacerTail = Promise.resolve();
-
-/**
- * Waits until at least MIN_SPACING_MS have passed since the previous outbound request, then claims the slot.
- * Calls are queued, so two clicks in a row can never send two requests closer together than that.
- */
-function paceRequest(onStatus) {
-  const job = pacerTail.then(async () => {
-    for (;;) {
-      const wait = lastRequestAt + MIN_SPACING_MS - Date.now();
-      if (wait <= 0) break;
-      const seconds = Math.ceil(wait / 1000);
-      onStatus?.({ type: 'wait', seconds, message: `Rate-limit guard: waiting ${seconds}s before sending...` });
-      await sleep(Math.min(wait, 1000));
-    }
-    lastRequestAt = Date.now();
-    lsSet(LS_LAST_REQUEST, String(lastRequestAt));
-    onStatus?.({ type: 'send', message: 'Sending request...' });
-  });
-  pacerTail = job.catch(() => {});
-  return job;
-}
-
-// Cooldowns are keyed by a short hash of the key (never the key itself) + model. Quota is per project AND per model.
 const keyHash = (k) => {
   let h = 5381;
   for (let i = 0; i < k.length; i++) h = ((h << 5) + h + k.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
 };
+
+const slotTimestamps = new Map(); // "keyHash|model" -> number[]
+
+async function paceSlot(apiKey, modelName, onStatus) {
+  const slot = `${keyHash(apiKey)}|${modelName}`;
+  for (;;) {
+    const now = Date.now();
+    const recent = (slotTimestamps.get(slot) || []).filter((ts) => now - ts < RPM_WINDOW_MS);
+    if (recent.length < RPM_MAX_PER_SLOT) {
+      recent.push(now);
+      slotTimestamps.set(slot, recent);
+      return;
+    }
+    const waitMs = recent[0] + RPM_WINDOW_MS - now + 100;
+    if (waitMs <= 0) continue;
+    const secs = Math.ceil(waitMs / 1000);
+    onStatus?.({
+      type: 'wait',
+      seconds: secs,
+      message: `Menjaga batas RPM free-tier (${secs}d) pada ${shortModel(modelName)}...`,
+    });
+    await sleep(Math.min(waitMs, 1000));
+  }
+}
+
 const readCooldowns = () => {
   try {
     const o = JSON.parse(lsGet(LS_COOLDOWNS) || '{}');
@@ -321,14 +431,12 @@ function setCooldown(apiKey, model, until) {
   c[coolKey(apiKey, model)] = until;
   lsSet(LS_COOLDOWNS, JSON.stringify(c));
 }
-// The free-tier daily quota resets at midnight Pacific time. 07:00 UTC is the earlier of the two possible offsets.
 function nextQuotaReset() {
   const d = new Date();
   d.setUTCHours(7, 0, 0, 0);
   if (d.getTime() <= Date.now()) d.setUTCDate(d.getUTCDate() + 1);
   return d.getTime();
 }
-/** Cooldown deadline for a 429: until the daily reset when it is a per-day limit, else the retry delay Google gave (min 60 s). */
 function cooldownFor429(e) {
   const text = `${e.message} ${e.detail || ''}`;
   if (/per\s*day|perday|daily|RequestsPerDay/i.test(text)) return { until: nextQuotaReset(), daily: true };
@@ -337,82 +445,127 @@ function cooldownFor429(e) {
   return { until: Date.now() + secs * 1000, daily: false };
 }
 
-const shortModel = (m) => m.replace('models/', '');
-
 /**
- * Returns { json, modelUsed, fellBack }. For each model in MODEL_CHAIN, tries each configured API key:
- *   503  -> backoff 2 s, 4 s, 6 s (with jitter) on the same key, then the next MODEL
- *   429  -> cool that key down for this model, rotate to the next KEY, then the next MODEL
- *   bad key (401/403/invalid) -> skip that key everywhere
- * Every request goes through the 5 RPM pacer. Throws when nothing worked, with kind 'quota' when quota was the cause.
- * onStatus receives objects that always carry `message` (type: wait | retry | rotate | fallback).
+ * Fast-Fail Smart Cascade:
+ *  - 16s timeout per attempt; zero repeated retries on a stuck/503 model.
+ *  - Session Circuit Breaker skips models that failed 503/429/5xx/timeout within the last 4 minutes.
+ *  - On 429/401/403: rotates to Backup API Key if configured & healthy; otherwise cascades to next model (~350ms).
+ *  - On 503/500/502/504/404/timeout/empty/parse: trips 4-min circuit breaker and jumps to next model (~350ms).
  */
 async function generateJson({ apiKey, model, system, parts, temperature = 0.7, onStatus }) {
-  const keys = parseApiKeys(apiKey);
+  const keys = getConfiguredApiKeys(apiKey);
   if (!keys.length) throw new Error('Gemini API key missing.');
-  const chain = await buildModelChain(apiKey, model);
+  const fullChain = await buildModelChain(apiKey, model);
+  const primaryModel = fullChain[0];
+
+  const healthyChain = fullChain.filter((m) => !isModelInSessionCooldown(m));
+  // If every model tripped recently and user explicitly retried, probe ordered by earliest-expiring cooldown (half-open).
+  const activeChain =
+    healthyChain.length > 0
+      ? healthyChain
+      : [...fullChain].sort(
+          (a, b) => (sessionCircuitBreaker.get(a)?.until || 0) - (sessionCircuitBreaker.get(b)?.until || 0)
+        );
+
   let lastError = null;
   let sawQuota = false;
   let attempted = 0;
 
-  for (const [i, modelName] of chain.entries()) {
-    if (i > 0) onStatus?.({ type: 'fallback', from: chain[i - 1], to: modelName, message: `Switching to backup model ${shortModel(modelName)}...` });
-    let keyIndex = 0;
-    for (const key of keys) {
-      keyIndex++;
-      if (cooldownUntil(key, modelName) > Date.now()) {
-        sawQuota = true;
-        continue; // already known to be out of quota
-      }
-      if (attempted > 0 && keyIndex > 1) {
-        onStatus?.({ type: 'rotate', message: `Switching to backup API key ${keyIndex} of ${keys.length} (${shortModel(modelName)})...` });
-      }
+  for (let i = 0; i < activeChain.length; i++) {
+    const modelName = activeChain[i];
+    const nextModel = activeChain[i + 1] || null;
+    const healthyKeysForModel = keys.filter((k) => cooldownUntil(k, modelName) <= Date.now());
+    // Half-open fallback if all keys had short 429 timers and no healthy model/key remains
+    const candidateKeys = healthyKeysForModel.length ? healthyKeysForModel : sawQuota && i === activeChain.length - 1 ? [keys[0]] : [];
+    if (!candidateKeys.length) {
+      sawQuota = true;
+      continue;
+    }
 
-      let moveOn = ''; // '' = try again, 'key' = next key, 'model' = next model
-      for (let attempt = 0; !moveOn; attempt++) {
-        await paceRequest(onStatus);
-        attempted++;
-        try {
-          const json = await requestOnce(key, modelName, system, parts, temperature);
-          return { json, modelUsed: modelName, fellBack: i > 0 };
-        } catch (e) {
-          lastError = e;
-          if (e.status === 503) {
-            if (attempt < BACKOFF_503_MS.length) {
-              const base = BACKOFF_503_MS[attempt];
-              const delayMs = base + Math.round(Math.random() * base * 0.25); // jitter
-              onStatus?.({ type: 'retry', model: modelName, attempt: attempt + 1, of: BACKOFF_503_MS.length, delayMs, status: 503, message: `Gemini server busy (503), retrying (${attempt + 1}/${BACKOFF_503_MS.length})...` });
-              await sleep(delayMs);
-              continue;
-            }
-            moveOn = 'model'; // the server is overloaded for this model: another key will not help
-          } else if (e.status === 429) {
+    for (let ki = 0; ki < candidateKeys.length; ki++) {
+      const key = candidateKeys[ki];
+      const hasBackupKeyNext = ki + 1 < candidateKeys.length;
+      if (attempted === 0) {
+        onStatus?.({
+          type: 'send',
+          model: modelName,
+          message:
+            modelName !== primaryModel
+              ? `Menganalisis via model sehat ${shortModel(modelName)}...`
+              : `Menganalisis dengan ${shortModel(modelName)}...`,
+        });
+      }
+      await paceSlot(key, modelName, onStatus);
+      attempted++;
+
+      try {
+        const json = await requestOnce(key, modelName, system, parts, temperature);
+        sessionCircuitBreaker.delete(normalizeModelName(modelName));
+        return { json, modelUsed: modelName, fellBack: modelName !== primaryModel || ki > 0 };
+      } catch (e) {
+        lastError = e;
+        if (isOverloadOrModelFailure(e)) {
+          const reason = e.kind === 'timeout' ? 'timeout 16d' : String(e.status || e.kind || '503');
+          tripModelCircuit(modelName, reason);
+          if (nextModel) {
+            onStatus?.({
+              type: 'fallback',
+              from: modelName,
+              to: nextModel,
+              status: e.status || 503,
+              message: `Model ${shortModel(modelName)} sibuk (${reason}) · pindah ke model cadangan ${shortModel(nextModel)}...`,
+            });
+            await sleep(CASCADE_DELAY_MS);
+          }
+          break; // Fast-fail: never retry or rotate keys on an overloaded/broken model
+        }
+
+        if (e.status === 429 || isKeyProblem(e)) {
+          if (e.status === 429) {
             sawQuota = true;
             const { until, daily } = cooldownFor429(e);
             setCooldown(key, modelName, until);
             e.daily = daily;
-            moveOn = 'key';
-          } else if (isKeyProblem(e)) {
-            setCooldown(key, '*', Date.now() + 60 * 60 * 1000);
-            moveOn = 'key';
-          } else if (isModelProblem(e)) {
-            moveOn = 'model';
           } else {
-            throw e; // bad request or blocked prompt: no other key or model can fix it
+            setCooldown(key, '*', Date.now() + 60 * 60 * 1000);
           }
+
+          if (hasBackupKeyNext) {
+            onStatus?.({
+              type: 'rotate',
+              model: modelName,
+              message: `Key utama terkena batas (${e.status || 'kuota'}) · rotasi ke Backup API Key...`,
+            });
+            await sleep(CASCADE_DELAY_MS);
+            continue;
+          }
+
+          tripModelCircuit(modelName, String(e.status || '429'));
+          if (nextModel) {
+            onStatus?.({
+              type: 'fallback',
+              from: modelName,
+              to: nextModel,
+              status: e.status,
+              message: `Kuota ${shortModel(modelName)} penuh (${e.status}) · pindah ke ${shortModel(nextModel)}...`,
+            });
+            await sleep(CASCADE_DELAY_MS);
+          }
+          break;
         }
+
+        throw e; // Blocked prompt or malformed payload: another model/key will not fix it
       }
-      if (moveOn === 'model') break;
     }
   }
 
-  const err = lastError || new Error('Every API key is out of quota for now.');
-  const tried = chain.map(shortModel).join(', ');
+  const err = lastError || new Error('Semua model Gemini sedang penuh atau kuota habis.');
+  const tried = activeChain.map(shortModel).join(' → ');
   err.message = lastError
-    ? `${lastError.message} (tried ${tried}${keys.length > 1 ? `, ${keys.length} keys` : ''})`
-    : `Every API key is cooling down or out of daily quota (tried ${tried}).`;
+    ? `${lastError.message} (dicoba: ${tried}${keys.length > 1 ? `, ${keys.length} keys` : ''})`
+    : `Semua API key/model sedang cooldown kuota (dicoba: ${tried}).`;
   if (sawQuota || err.status === 429 || err.status === 503) err.kind = 'quota';
-  err.triedModels = chain;
+  err.triedModels = activeChain;
   throw err;
 }
 
@@ -422,10 +575,10 @@ const meta = (g) => ({ modelUsed: g.modelUsed, fellBack: g.fellBack });
 // Runs the online path when a key exists, else (or on failure) the offline path.
 // Result always has `offline`. Offline results have modelUsed null; a failed online attempt also adds `error`.
 async function runOrFallback(options, online, offline) {
-  const apiKey = parseApiKeys(options.apiKey ?? loadSettings().geminiApiKey).join('\n');
-  if (!apiKey) return { ...(await offline()), offline: true, modelUsed: null, fellBack: false };
+  const keys = getConfiguredApiKeys(options.apiKey);
+  if (!keys.length) return { ...(await offline()), offline: true, modelUsed: null, fellBack: false };
   try {
-    return { ...(await online(apiKey)), offline: false };
+    return { ...(await online(keys.join('\n'))), offline: false };
   } catch (e) {
     return { ...(await offline()), offline: true, modelUsed: null, fellBack: false, error: e.message };
   }
@@ -620,52 +773,100 @@ ${numbered}`;
   };
 }
 
-// Offline: five Acts by word-count quintiles, all Core, registers by keyword cues.
-// It cannot judge Core vs Expansion, so it never creates Expansion blocks.
-function architectOffline(paragraphs) {
-  const total = paragraphs.reduce((s, p) => s + countWords(p), 0) || 1;
-  const groups = [[], [], [], [], []];
-  let before = 0;
-  for (const p of paragraphs) {
-    const w = countWords(p);
-    groups[clamp(Math.floor(((before + w / 2) / total) * 5), 0, 4)].push(p);
-    before += w;
-  }
-  const blocks = groups
-    .map((g, i) => ({ g, act: i + 1 }))
-    .filter(({ g }) => g.length)
-    .map(({ g, act }) => {
-      const text = g.join('\n\n');
-      return normalizeBlock({
-        act,
-        actTitle: `Act ${act}`,
-        register: guessRegisterFromText(text),
-        kind: 'core',
-        title: `Act ${act}`,
-        text,
-      });
-    });
+/**
+ * Smart Local Structurer (0 API quota, < 1s):
+ * Deterministically structures a raw script (or paragraph array) into 5 Acts, infers natural vocal registers,
+ * preserves/extracts [SFX: ...] cues + English Pixabay keywords, generates per-Act EQ & ambience mix estimates,
+ * runs style & canon checks, and drafts a Mobile-safe CTR title (<= 56 chars) + 2-4 word thumbnail hook.
+ */
+export function architectOffline(rawOrParagraphs, options = {}) {
+  const pronounRegister = options.pronounRegister || 'aku - kamu';
+  const formal = /saya|anda/i.test(pronounRegister);
+  const rawText = Array.isArray(rawOrParagraphs)
+    ? rawOrParagraphs.join('\n\n')
+    : String(rawOrParagraphs || '');
+  const numbered = numberScript(rawText);
 
-  // Never infer title or mainHook from raw timestamp lines, [SFX: ...] cues, or generic section headers.
-  const cleanLines = paragraphs
-    .flatMap((p) => String(p || '').split('\n'))
-    .map((line) => sanitizeTitleCandidate(line, 120))
-    .filter(Boolean);
-  const firstClean = cleanLines[0] || '';
-  const firstSentence = firstClean.split(/(?<=[.!?])\s/)[0] || '';
-  const fallbackHook = sanitizeTitleCandidate(firstSentence.split(/\s+/).slice(0, 6).join(' '), 48);
-  const tags = ['roleplay', 'POV', 'comfort', 'storytelling', 'ASMR', 'voice acting'];
+  if (numbered.count > 0) {
+    const enriched = {
+      ...numbered,
+      lines: numbered.lines.map((l) => ({
+        ...l,
+        register: l.tagged ? l.register : toV3Register(guessRegisterFromText(l.dialog), l.register || 'SOFT'),
+        dialog: safetyNet(l.dialog, { formal }).text,
+      })),
+    };
+    const assembled = assembleFromLineIndex(enriched, null, { pronounRegister });
+    const blocks = blocksFromPhases(assembled.phases);
+    const draft = assembled.packagingDraft || { title: assembled.title || '', mainHook: '' };
+    const firstSpoken = assembled.phases.flatMap((p) => p.lines).find((l) => l.dialog)?.dialog || '';
+    const spokenSummary = assembled.phases
+      .flatMap((p) => p.lines.map((l) => l.dialog))
+      .join(' ')
+      .slice(0, 300);
+    const tags = ['asmr indonesia', 'audio roleplay', 'boyfriend pov', 'comfort story', 'storytelling', 'voice acting'];
+    const sfxKeywords = assembled.production?.keywords || [];
+
+    return {
+      ...assembled,
+      title: draft.title,
+      description: spokenSummary,
+      hashtags: '#ASMRIndonesia #AudioRoleplay #BoyfriendPOV #ComfortStory',
+      tags,
+      seoTags: tags.join(', '),
+      thumbnail: normalizeThumbnailLayers(null, draft.mainHook),
+      notionProps: normalizeNotionProps({ hook: firstSpoken.slice(0, 140), scriptStatus: 'Draft' }),
+      shortsCut: { dialogue: '', promoText: '', timing: '' },
+      sfxKeywords,
+      blocks,
+      polish: null,
+      manual: false,
+      smartLocal: true,
+      offline: true,
+      modelUsed: null,
+      fellBack: false,
+    };
+  }
+
+  // Fallback for ultra-minimal input with no spoken lines
+  const paragraphs = Array.isArray(rawOrParagraphs) ? rawOrParagraphs : splitParagraphs(rawText);
+  const blocks = paragraphs.slice(0, 5).map((text, idx) =>
+    normalizeBlock({
+      act: idx + 1,
+      actTitle: `Act ${idx + 1}`,
+      register: guessRegisterFromText(text),
+      kind: 'core',
+      title: `Act ${idx + 1}`,
+      text,
+    })
+  );
+  const tags = ['asmr indonesia', 'audio roleplay', 'boyfriend pov', 'comfort story'];
   return {
-    title: firstClean.slice(0, 68),
-    description: paragraphs.join(' ').slice(0, 300),
+    title: '',
+    description: '',
     hashtags: '',
     tags,
     seoTags: tags.join(', '),
-    thumbnail: normalizeThumbnailLayers(null, fallbackHook),
-    notionProps: normalizeNotionProps({ hook: firstSentence, scriptStatus: 'Draft' }),
+    thumbnail: normalizeThumbnailLayers(null, ''),
+    notionProps: normalizeNotionProps({ hook: '', scriptStatus: 'Draft' }),
     shortsCut: { dialogue: '', promoText: '', timing: '' },
     sfxKeywords: [],
     blocks,
+    phases: [],
+    lore: [],
+    issues: [],
+    production: { phases: [], sfx: [], keywords: [], source: 'local' },
+    warnings: [],
+    packagingDraft: { title: '', mainHook: '' },
+    headers: {},
+    locked: false,
+    notes: {},
+    polish: null,
+    manual: false,
+    smartLocal: true,
+    offline: true,
+    modelUsed: null,
+    fellBack: false,
   };
 }
 
@@ -681,7 +882,7 @@ export async function architectScript(rawScript, options = {}) {
   return runOrFallback(
     options,
     (apiKey) => architectOnline(apiKey, paragraphs, options),
-    () => architectOffline(paragraphs)
+    () => architectOffline(raw, options)
   );
 }
 
@@ -1302,25 +1503,74 @@ export async function structureFullScript(rawScript, options = {}) {
   if (!raw) throw new Error('Script is empty.');
   const numbered = numberScript(raw);
   if (!numbered.count) throw new Error('The script has no spoken lines to structure.');
-  const local = () => ({ ...assembleFromLineIndex(numbered, null, { pronounRegister: options.pronounRegister }), manual: false, polish: null });
+  const local = () => architectOffline(raw, { pronounRegister: options.pronounRegister });
 
-  const apiKey = parseApiKeys(options.apiKey ?? loadSettings().geminiApiKey).join('\n');
-  if (!apiKey) return { ...local(), offline: true, modelUsed: null, fellBack: false };
+  const keys = getConfiguredApiKeys(options.apiKey);
+  if (!keys.length) {
+    return {
+      ...local(),
+      offline: true,
+      cloudFailed: true,
+      noApiKey: true,
+      modelUsed: null,
+      fellBack: false,
+      error: 'Belum ada Gemini API key yang tersimpan.',
+    };
+  }
+  const apiKey = keys.join('\n');
 
   let base;
   try {
     // Locked scripts are split locally with zero AI. Only unlabeled scripts need the AI to find the 5 acts.
-    base = numbered.locked ? { ...local(), modelUsed: null, fellBack: false } : await structureOnline(apiKey, numbered, options);
+    base = numbered.locked
+      ? { ...assembleFromLineIndex(numbered, null, { pronounRegister: options.pronounRegister }), manual: false, polish: null, modelUsed: null, fellBack: false }
+      : await structureOnline(apiKey, numbered, options);
   } catch (e) {
-    return { ...local(), offline: true, modelUsed: null, fellBack: false, error: e.message };
+    return {
+      ...local(),
+      offline: true,
+      cloudFailed: true,
+      modelUsed: null,
+      fellBack: false,
+      error: e.message,
+    };
   }
-  if (options.polish === false) return { ...base, offline: numbered.locked, polish: null };
+  if (options.polish === false) {
+    return { ...base, offline: numbered.locked, cloudFailed: false, polish: null };
+  }
 
   try {
     const doc = await doctorOnline(apiKey, base, options);
-    return { ...base, ...doc, offline: false, manual: false };
+    if (!doc.polish?.applied && !numbered.locked && base.modelUsed) {
+      // Structure step already succeeded on a healthy cloud model; keep clean structure without spurious keep-warnings.
+      return { ...base, offline: false, cloudFailed: false, manual: false, polish: null };
+    }
+    return {
+      ...base,
+      ...doc,
+      packagingDraft: base.packagingDraft,
+      offline: false,
+      cloudFailed: false,
+      manual: false,
+    };
   } catch (e) {
-    return { ...base, offline: numbered.locked || base.offline === true, polish: null, error: e.message, warnings: [...(base.warnings || []), 'The AI Script Doctor did not run, so the raw 5-phase split was kept.'] };
+    if (!numbered.locked && base.modelUsed) {
+      return {
+        ...base,
+        offline: false,
+        cloudFailed: false,
+        polish: null,
+      };
+    }
+    return {
+      ...local(),
+      offline: true,
+      cloudFailed: true,
+      polish: null,
+      modelUsed: null,
+      fellBack: false,
+      error: e.message,
+    };
   }
 }
 
@@ -1342,7 +1592,7 @@ export async function scanLoreCandidates(text, options = {}) {
     options,
     async (apiKey) => {
       const discovered = loadDiscoveredLore();
-      const prompt = `Read the text below (script, brainstorm notes, or livestream/chat transcript) and find NEW lore about Dio Vesper or his world: character traits, habits, preferences, backstory, relationships, appearance details, or world rules. Include facts that were stated on purpose and ones that slipped out by accident.
+      const prompt = `Read the text below (script, brainstorm notes, or livestream/chat transcript) and find NEW lore about Dio or his world: character traits, habits, preferences, backstory, relationships, appearance details, or world rules. Include facts that were stated on purpose and ones that slipped out by accident.
 
 Skip: plot events that only matter to this one story, generic romance wording, and anything already covered by the KNOWN LORE below (same meaning counts as covered).
 
@@ -1384,9 +1634,9 @@ ${raw}`;
 // ---------------------------------------------------------------------------
 
 const requireKeys = (options) => {
-  const apiKey = parseApiKeys(options.apiKey ?? loadSettings().geminiApiKey).join('\n');
-  if (!apiKey) throw new Error('No Gemini API key saved. Use Copy Prompt to run this in a free web chat instead.');
-  return apiKey;
+  const keys = getConfiguredApiKeys(options?.apiKey);
+  if (!keys.length) throw new Error('No Gemini API key saved. Use Copy Prompt to run this in a free web chat instead.');
+  return keys.join('\n');
 };
 
 /**

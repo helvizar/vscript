@@ -19,7 +19,14 @@ import {
 import { LORE_CATEGORIES, isKnownLore, loadDiscoveredLore } from './loreStore.js';
 import { seriesPromptBlock } from './seriesContext.js';
 import { isVocalCue } from './cues.js';
-import { extractEditingNotes, isTimestampOrHeadingCue, parsePhaseHeader, preprocessScript } from './phaseParser.js';
+import {
+  extractEditingNotes,
+  isTimestampOrHeadingCue,
+  parsePhaseHeader,
+  parseStructuralHeading,
+  preprocessScript,
+  sanitizeTitleCandidate,
+} from './phaseParser.js';
 
 const PAUSE_RE = /^(?:pause|jeda)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|second|seconds|detik|dtk)?$/i;
 const SFX_RE = /^sfx\s*:\s*(.+)$/i;
@@ -41,7 +48,16 @@ export function toV3Register(name, fallback = 'SOFT') {
 }
 
 export const buildCue = (groups) => {
-  const g = groups.map((x) => String(x).trim()).filter(Boolean);
+  const seen = new Set();
+  const g = [];
+  for (const x of groups) {
+    const t = String(x).trim();
+    if (!t) continue;
+    const k = t.toLowerCase().replace(/^sfx\s*:\s*/i, 'sfx:').replace(/\s+/g, ' ');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    g.push(t);
+  }
   return g.length > 1 ? g.map((x) => `[${x}]`).join(' ') : g[0] || '';
 };
 
@@ -113,13 +129,18 @@ const freshParseState = () => ({ register: 'SOFT', registerTagged: false, pendin
 
 /**
  * Parses one text into `out` (flat lines) and keeps `state` between calls, so a cue or register set at the end of one
- * phase section carries into the next. forcedKey locks every line to one phase and switches heading detection off
- * (a spoken word such as "Klimaks" then stays dialogue).
+ * phase section carries into the next. Structural heading lines (such as "Pembukaan & Kedatangan", "Immersion",
+ * "[00:00 - 01:30] ...") are stripped so they never enter spoken dialogue.
  */
 function parseInto(out, raw, state, { forcedKey = null, detectHeadings = true } = {}) {
   for (const srcLine of String(raw || '').replace(/\r\n/g, '\n').split('\n')) {
     const trimmed = srcLine.trim();
     if (!trimmed) continue;
+    const sh = parseStructuralHeading(trimmed);
+    if (sh) {
+      if (detectHeadings && sh.phaseKey) state.phaseKey = sh.phaseKey;
+      continue;
+    }
     const hk = detectHeadings ? headingKey(trimmed) : null;
     if (hk) {
       state.phaseKey = hk;
@@ -142,6 +163,7 @@ function parseInto(out, raw, state, { forcedKey = null, detectHeadings = true } 
         continue;
       }
       for (const dialog of splitSentences(token)) {
+        if (parseStructuralHeading(dialog)) continue;
         out.push({
           register: state.register,
           cue: buildCue(state.pendingSfx),
@@ -400,6 +422,7 @@ const REGISTER_HELP = 'WHISPER (105 WPM) | SOFT (125 WPM) | NORMAL (145 WPM) | I
 export const COMPACT_SCHEMA = `Return ONE JSON object and nothing else (no markdown fence, no commentary):
 {
   "lineCount": <the number N of numbered lines you were given>,
+  "packaging": { "title": string, "mainHook": string },
   "phases": [ { "key": "open_loop" | "immersion" | "re_hook" | "klimaks" | "outro", "startLine": int, "endLine": int, "beatTitle": string, "beatSummary": string } ],
   "registers": [ { "from": int, "register": "WHISPER" | "SOFT" | "NORMAL" | "INTENSE" } ],
   "cues": [ { "line": int, "sfx": string, "pause": number } ],
@@ -423,20 +446,21 @@ const lockedBlock = (numbered) => {
 };
 
 export function buildCompactPrompt({ numbered, loreContext = '', seriesContext = '', includeSystem = false }) {
-  return `${includeSystem ? 'You are the script architect inside VScript, a studio for voice-acted Indonesian M4F ASMR roleplay (character: Dio Vesper). Reply with ONLY valid JSON.\n\n' : ''}Analyse this numbered Indonesian script (${numbered.count} lines, L001 to ${lineLabel(numbered.count)}). Do NOT rewrite, translate, summarise or return any script text. Refer to lines ONLY by number.
+  return `${includeSystem ? 'You are the script architect inside VScript, a studio for voice-acted Indonesian M4F ASMR roleplay (character: Dio). Reply with ONLY valid JSON.\n\n' : ''}Analyse this numbered Indonesian script (${numbered.count} lines, L001 to ${lineLabel(numbered.count)}). Do NOT rewrite, translate, summarise or return any script text. Refer to lines ONLY by number.
 
 ${COMPACT_SCHEMA}
 
 RULES
+- packaging: "title" = compelling Bahasa Indonesia YouTube CTR title (max 56 characters so it never truncates on mobile, no timestamps or [tags]). "mainHook" = 2 to 4 punchy Bahasa Indonesia words for the thumbnail center hook.
 - phases: all 5, in this order, contiguous, covering L001 to ${lineLabel(numbered.count)} with no gap or overlap (startLine of a phase = endLine of the previous + 1). Split only at a natural scene or mood transition, never in the middle of a spoken turn or sentence.${lockedBlock(numbered)}
   open_loop = the first ~10 seconds of speech (about 20-30 words, an unfinished promise or tension). immersion = setup and sensory comfort. re_hook = mid-script emotional or proximity shift. klimaks = peak payoff. outro = aftercare, closes the opening loop.
   beatTitle = 2-5 words, beatSummary = one short sentence, both in Bahasa Indonesia.
 - registers: vocal register changes only, active from line "from" until the next entry. Values: ${REGISTER_HELP}. You may also write the tag form, e.g. "[WHISPER - 105 WPM]". At most 12 entries. Choose by emotional moment.
-- cues: only where the script clearly implies a sound. "sfx" = short Bahasa Indonesia cue placed BEFORE that line, e.g. "hujan tipis". "pause" = seconds of silence AFTER that line (omit the field you do not need). At most 15 entries.
+- cues: only where a line has NO existing [SFX: ...] cue and clearly implies a sound. "sfx" = short Bahasa Indonesia cue placed BEFORE that line, e.g. "hujan tipis". "pause" = seconds of silence AFTER that line (omit the field you do not need). At most 15 entries.
 - lore: NEW facts about Dio or the world (traits, habits, preferences, backstory, appearance, world rules) that are NOT in KNOWN LORE. "text" = one short Bahasa Indonesia sentence stated as a fact. At most 6. Empty array if nothing new.
 - audit: real problems only. "stiff" = formal "tidak" where "ga" or "ngga" fits in aku-kamu speech. "banned" = kalut, topang, sendu, merengkuh, nestapa, sembilu, pilu, aksara, larat (any affix). "canon" = contradicts KNOWN LORE (Dio sings, dangling or hoop earrings, flashy ear jewelry, moles, wrong birthday, etc.). Dio's single tiny black dot ear stud and minimalist silver rings are CANON and are not a problem. "match" = the exact word from that line. Empty array if clean.
 - production.mix: one entry per phase. "eq" = short English mixing direction (e.g. telephone bandpass 300-3400 Hz for phone lines, close-mic warmth). "ambience" = short English ambience note.
-- production.sfx: one entry per sfx cue you added or that the script implies. "keyword" = 2-4 word ENGLISH Pixabay sound-effect search phrase, e.g. "rain on window heavy", "phone call beep", "motorcycle engine idle". "keywords" = extra English search phrases (max 8).
+- production.sfx: one entry per sfx cue you added or that the script already contains. "keyword" = 2-4 word ENGLISH Pixabay sound-effect search phrase, e.g. "rain on window heavy", "phone call beep", "door bell chime". "keywords" = extra English search phrases (max 8).
 
 KNOWN LORE (canon, never contradict):
 ${loreContext || '(none)'}
@@ -563,6 +587,7 @@ const PHONE_RE = /telepon|telpon|ponsel|\bhp\b|phone|dering|ringtone|nada sambun
 const PHONE_EQ = 'Phone-call lines: telephone bandpass 300-3400 Hz, mono, slight saturation. Return to the full close-mic chain right after the call.';
 
 const SFX_DICT = [
+  [/lonceng|bel\s*pintu|chime/, 'door bell chime'],
   [/hujan.*(jendela|kaca)|(jendela|kaca).*hujan/, 'rain on window heavy'],
   [/hujan.*(deras|lebat)|(deras|lebat).*hujan/, 'heavy rain ambience'],
   [/hujan|gerimis/, 'light rain ambience'],
@@ -575,10 +600,12 @@ const SFX_DICT = [
   [/ketuk/, 'knocking on door'],
   [/langkah|sepatu|jalan kaki/, 'footsteps on wood floor'],
   [/kunci/, 'keys jingle'],
+  [/jaket|jas|baju/, 'jacket cloth rustle'],
   [/selimut|bantal|seprai|kain/, 'blanket rustle cloth'],
   [/napas|nafas|hembus/, 'soft breathing close mic'],
   [/detak|jantung/, 'slow heartbeat'],
   [/jam dinding|\bjam\b|tik tok/, 'clock ticking quiet room'],
+  [/teh|menuang|tuang\s*air/, 'tea cup pour'],
   [/kopi|cangkir|gelas|\bmug\b/, 'coffee cup set down'],
   [/kipas|\bac\b/, 'fan hum room tone'],
   [/angin/, 'soft wind ambience'],
@@ -596,6 +623,18 @@ export const sfxKeywordFor = (cue) => {
   const hit = SFX_DICT.find(([re]) => re.test(t));
   return hit ? hit[1] : '';
 };
+
+function inferLocalAmbience(phaseKey, text) {
+  if (/hujan|gerimis|petir/i.test(text)) {
+    return phaseKey === 'klimaks'
+      ? 'Rain-on-window bed pulled 4 dB lower so close whispers dominate.'
+      : 'Soft rain-on-window stereo bed (-20 dB), ducked 2 dB on whispers.';
+  }
+  if (/malam|tidur|kamar|apartemen|teh|kopi/i.test(text) && phaseKey === 'immersion') {
+    return 'Warm quiet room tone (-22 dB) with subtle indoor foley detail.';
+  }
+  return DEFAULT_MIX[phaseKey]?.[1] || 'Soft room tone (-22 dB) under close-mic voice.';
+}
 
 /**
  * Builds { phases: [{ key, eq, ambience, edited }], sfx: [{ id, phaseKey, cue, keyword, lineNumber, ... }], keywords: [] }.
@@ -624,7 +663,8 @@ export function buildProductionSheet(phases, ai = {}, notesByKey = {}) {
     const notes = (notesByKey[phase.key] || []).filter(Boolean);
     let eq = notes.length ? notes.join(' · ') : String(a?.eq || '').trim() || DEFAULT_MIX[phase.key][0];
     if (!notes.length && PHONE_RE.test(text) && !/bandpass|band-pass/i.test(eq)) eq = `${eq} ${PHONE_EQ}`;
-    mix.push({ key: phase.key, eq, ambience: String(a?.ambience || '').trim() || DEFAULT_MIX[phase.key][1], edited: false });
+    const ambience = String(a?.ambience || '').trim() || inferLocalAmbience(phase.key, text);
+    mix.push({ key: phase.key, eq, ambience, edited: false });
 
     phase.lines.forEach((line, idx) => {
       for (const g of cueGroupsOf(line.cue)) {
@@ -658,6 +698,99 @@ export function mergeProductionSheet(prev, next) {
   return normalizeProductionSheet({ phases, sfx: [...rows, ...manual], source: next.source, generatedAt: new Date().toISOString() });
 }
 
+// --- autonomous packaging draft (CTR title <= 56 chars & 2-4 word mainHook) ---
+
+const MOBILE_SAFE_TITLE_MAX = 56;
+
+function clipWordsTo(text, maxLen) {
+  const clean = String(text || '')
+    .replace(/\bvesperscript\b|\bvesper\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  const words = clean.split(/\s+/);
+  let acc = '';
+  for (const w of words) {
+    const next = acc ? `${acc} ${w}` : w;
+    if (next.length > maxLen) break;
+    acc = next;
+  }
+  return (acc || clean.slice(0, maxLen)).replace(/[,:;–—\-&/]+$/, '').trim();
+}
+
+function clampHookWords(text) {
+  const clean = sanitizeTitleCandidate(text, 48)
+    .replace(/\bvesperscript\b|\bvesper\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!clean) return '';
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return '';
+  return words.slice(0, 4).join(' ').slice(0, 36).trim();
+}
+
+/**
+ * Produces a clean Mobile-safe CTR YouTube title (<= 56 chars) and a 2-4 word thumbnail mainHook
+ * from AI packaging output, an explicit script title, or contextual dialogue motifs (0 API quota fallback).
+ */
+export function draftAutonomousPackaging({ phases = [], scriptTitle = '', aiPackaging = null } = {}) {
+  const corpus = phases
+    .flatMap((p) => (Array.isArray(p?.lines) ? p.lines.map((l) => l.dialog || '') : []))
+    .join(' ');
+  const beatTitles = phases
+    .map((p) => String(p?.beatSummary || '').split(' - ')[0])
+    .map((b) => sanitizeTitleCandidate(b, 48))
+    .filter(Boolean);
+
+  // 1. Title candidate (<= 56 chars)
+  let title = '';
+  for (const rawCand of [scriptTitle, aiPackaging?.title]) {
+    const c = clipWordsTo(sanitizeTitleCandidate(rawCand, 80), MOBILE_SAFE_TITLE_MAX);
+    if (c && c.length >= 10) {
+      title = c;
+      break;
+    }
+  }
+  if (!title) {
+    if (/hujan|gerimis|basah/i.test(corpus) && /pulang|malam|teh|apartemen/i.test(corpus)) {
+      title = 'POV: Pulang Kehujanan & Aku Udah Nunggu Kamu';
+    } else if (/capek|lelah|kantor|kerja/i.test(corpus) && /istirahat|tenang|teh|kopi/i.test(corpus)) {
+      title = 'POV: Kamu Pulang Capek, Sini Istirahat Dulu';
+    } else if (/telepon|telpon|panggilan/i.test(corpus) && /malam|tidur/i.test(corpus)) {
+      title = 'POV: Telepon Tengah Malam Saat Kamu Sulit Tidur';
+    } else if (/demam|sakit|obat/i.test(corpus)) {
+      title = 'POV: Kamu Lagi Sakit, Biar Aku yang Jagain';
+    } else if (/nangis|menangis|sedih|takut/i.test(corpus)) {
+      title = 'POV: Sini Cerita Pelan-Pelan, Aku Dengerin';
+    } else if (/tidur|insomnia|pejam/i.test(corpus)) {
+      title = 'POV: Nemenin Kamu Sampai Tertidur Malam Ini';
+    } else if (beatTitles[0]) {
+      const base = /^pov\b/i.test(beatTitles[0]) ? beatTitles[0] : `POV: ${beatTitles[0]}`;
+      title = clipWordsTo(base, MOBILE_SAFE_TITLE_MAX);
+    } else {
+      const firstLine = phases.flatMap((p) => p?.lines || []).find((l) => countSpokenWords(l?.dialog) >= 3)?.dialog || '';
+      const cleanClause = sanitizeTitleCandidate(firstLine.split(/[.!?…]/)[0], 64);
+      title = cleanClause
+        ? clipWordsTo(/^pov\b/i.test(cleanClause) ? cleanClause : `POV: ${cleanClause}`, MOBILE_SAFE_TITLE_MAX)
+        : 'POV: Malam Tenang Berdua Setelah Hari Panjang';
+    }
+  }
+  title = clipWordsTo(title, MOBILE_SAFE_TITLE_MAX);
+
+  // 2. Main hook candidate (strictly 2-4 words)
+  let mainHook = clampHookWords(aiPackaging?.mainHook);
+  if (!mainHook) {
+    if (/pulang/i.test(corpus) && /hujan|basah|malam/i.test(corpus)) mainHook = 'Akhirnya Kamu Pulang.';
+    else if (/capek|lelah|istirahat/i.test(corpus)) mainHook = 'Sini Istirahat Dulu.';
+    else if (/sakit|demam/i.test(corpus)) mainHook = 'Biar Aku Jagain.';
+    else if (/nangis|menangis|cerita/i.test(corpus)) mainHook = 'Jangan Dipendam Sendiri.';
+    else if (/tidur|insomnia/i.test(corpus)) mainHook = 'Pejamkan Mata Pelan.';
+    else mainHook = clampHookWords(beatTitles[0]) || 'Aku di Sini.';
+  }
+
+  return { title, mainHook };
+}
+
 // --- assemble -----------------------------------------------------------------
 
 const AUDIT_SEVERITY = { canon: 'error', banned: 'warn', stiff: 'info' };
@@ -665,7 +798,7 @@ const AUDIT_SEVERITY = { canon: 'error', banned: 'warn', stiff: 'info' };
 /**
  * numbered + AI JSON (or null for the offline split) -> {
  *   phases: [{ key, beatSummary, lines }] x5, lore: [{ id, text, category, source }], issues: [...],
- *   production: { phases, sfx, keywords }, warnings: string[] }
+ *   production: { phases, sfx, keywords }, warnings: string[], packagingDraft: { title, mainHook } }
  * Every dialog string is copied from numbered.lines, never from the AI.
  */
 export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku - kamu' } = {}) {
@@ -702,12 +835,15 @@ export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku -
     numbered.lines.forEach((src) => {
       if (keys[src.n - 1] !== def.key) return;
       const groups = cueGroupsOf(src.cue).filter((g) => !isTimestampOrHeadingCue(g));
+      // Prevent SFX duplication: if the source line already has an inherent [SFX: ...] cue, never inject another AI SFX on this line.
+      const hasInherentSfx = groups.some((g) => !isVocalCue(g));
       let pause = src.pauseSeconds || 0;
       for (const c of cuesByLine.get(src.n) || []) {
         const rawCue = c.sfx ?? c.cue;
-        if (rawCue && isTimestampOrHeadingCue(rawCue)) continue;
-        const sfx = asSfx(rawCue);
-        if (sfx && !groups.some((g) => normCue(g) === normCue(sfx))) groups.push(sfx);
+        if (!hasInherentSfx && rawCue && !isTimestampOrHeadingCue(rawCue)) {
+          const sfx = asSfx(rawCue);
+          if (sfx && !groups.some((g) => normCue(g) === normCue(sfx))) groups.push(sfx);
+        }
         if (!pause && Number(c.pause) > 0) pause = Math.min(60, Math.round(Number(c.pause) * 10) / 10);
       }
       lineOwner.set(src.n, { key: def.key, index: lines.length });
@@ -793,6 +929,11 @@ export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku -
     beatSummary,
     lines: lines.map(({ register, cue, pauseSeconds, dialog }) => ({ register, cue, pauseSeconds, dialog })),
   }));
+  const packagingDraft = draftAutonomousPackaging({
+    phases: clean,
+    scriptTitle: numbered.title || '',
+    aiPackaging: json?.packaging || null,
+  });
   // production.sfx rows need globalN only while building; phases returned to callers stay in the standard line shape
   return {
     phases: clean,
@@ -801,6 +942,7 @@ export function assembleFromLineIndex(numbered, json, { pronounRegister = 'aku -
     production: { ...production, source: json ? 'ai' : 'local' },
     warnings,
     title: numbered.title || '',
+    packagingDraft,
     headers: numbered.headers || {},
     locked: Boolean(numbered.locked),
     notes: notesByKey,

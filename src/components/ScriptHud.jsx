@@ -1,12 +1,12 @@
 import { useId, useMemo } from 'react';
 import { PRONOUN_REGISTERS } from '../core/schema.js';
 import { formatDuration } from '../core/retentionEngine.js';
-import { analyzeScript, diagnoseRetention } from '../core/scriptHud.js';
+import { analyzeScript, canAutoFixRetention, diagnoseRetention } from '../core/scriptHud.js';
 import { loadYouTubeCache } from '../core/storageAdapter.js';
 import FreshnessCheck from './FreshnessCheck.jsx';
 import { BTN_SMALL, Dot, Panel, Stat } from './ui.jsx';
 
-// Live Script HUD (right column, 5-Act Script & Pacing). Pure display, no AI call.
+// Live Script HUD (right column, 5-Act Script & Pacing). Pure display + 1-click 0-quota Auto-Fix Retention.
 // Dio canon summary is a 1-line collapsible <details> so Quick Cue Toolbar stays 100% above the fold at 1024x904.
 
 const RETENTION_PILL = {
@@ -40,6 +40,9 @@ export default function ScriptHud({
   onPronounChange,
   onOpenAudit,
   onOpenLore,
+  onAutoFixRetention,
+  canUndoRetention = false,
+  onUndoRetention,
 }) {
   const selectId = useId();
   const a = useMemo(() => analyzeScript(episode, extraIssues), [episode, extraIssues]);
@@ -48,6 +51,7 @@ export default function ScriptHud({
     () => diagnoseRetention(episode, { rawText: rawScriptText, preferRaw, ytVideos }),
     [episode, rawScriptText, preferRaw, ytVideos]
   );
+  const fixable = canAutoFixRetention(retention);
   const has = episode.blocks.length > 0;
   const gap = a.seconds - 600;
   const sample = (list) => list.slice(0, 3).map((f) => `${f.phaseTitle} L${f.lineNumber}: ${f.match}`).join(' · ');
@@ -137,6 +141,33 @@ export default function ScriptHud({
               </li>
             )}
           </ul>
+        )}
+
+        {((fixable && onAutoFixRetention) || (canUndoRetention && onUndoRetention)) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {fixable && onAutoFixRetention && (
+              <button
+                type="button"
+                onClick={onAutoFixRetention}
+                data-testid="auto-fix-retention-btn"
+                title="Sisipkan jeda [PAUSE] & variasi cue vokal secara otonom pada blok monoton (0 kuota API, 100% dialog asli terjaga)"
+                className="vs-spring inline-flex items-center gap-1.5 rounded-md bg-[#FAFAFA] px-2.5 py-1 text-[11.5px] font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70"
+              >
+                <span>Auto-Fix Retention</span>
+                <span className="rounded bg-[#09090B]/10 px-1 py-px text-[10px] font-medium text-zinc-800">0 quota</span>
+              </button>
+            )}
+            {canUndoRetention && onUndoRetention && (
+              <button
+                type="button"
+                onClick={onUndoRetention}
+                data-testid="undo-auto-fix-retention-btn"
+                className="vs-spring rounded-md border border-white/[0.10] bg-[#18181D] px-2 py-1 text-[11.5px] font-medium text-zinc-300 hover:border-white/[0.16] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+              >
+                Undo Auto-Fix
+              </button>
+            )}
+          </div>
         )}
 
         <p className="mt-1.5 whitespace-normal text-[11px] leading-snug text-zinc-500">

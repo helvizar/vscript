@@ -101,7 +101,7 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
           <button
             type="button"
             onClick={onSettings}
-            title={`Gemini AI: ${gemini.label} · Click to open Settings`}
+            title={gemini.tooltip || `Gemini AI: ${gemini.label} · Click to open Settings`}
             aria-label={`Gemini AI status: ${gemini.label}. Click to open settings`}
             className={compactBadge}
           >
@@ -119,9 +119,15 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
             <span>YT</span>
           </button>
 
-          <button type="button" onClick={onSettings} title={`Gemini AI: ${gemini.label} · Click to open Settings`} className={pill} aria-label={`Gemini model: ${gemini.label}. Open settings`}>
+          <button
+            type="button"
+            onClick={onSettings}
+            title={gemini.tooltip || `Gemini AI: ${gemini.label} · Click to open Settings`}
+            className={pill}
+            aria-label={`Gemini model: ${gemini.label}. Open settings`}
+          >
             <Dot tone={gemini.tone} />
-            <span className="max-w-[9.5rem] truncate">{gemini.label}</span>
+            <span className="max-w-[10.5rem] truncate">{gemini.label}</span>
           </button>
           <button type="button" onClick={onSettings} title={`YouTube: ${yt.label} · Click to open Settings`} className={pill} aria-label={`YouTube: ${yt.label}. Open settings`}>
             <Dot tone={yt.tone} />

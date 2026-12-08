@@ -634,3 +634,213 @@ export function diagnoseRetention(episode, { rawText = '', ytVideos = [] } = {})
   };
 }
 
+// ---------------------------------------------------------------------------
+// 1-Click Autonomous Retention Doctor (0 API quota, preserves 100% spoken text)
+// ---------------------------------------------------------------------------
+
+const CUE_SPLIT_RE = /(\[\s*(?:WHISPER|DEEP|SOFT|WARM|LOW VOICE|NORMAL|INTENSE|PAUSE[^[\]]*|SFX\s*:[^[\]]*)\s*\])/gi;
+
+export function canAutoFixRetention(diagnosis) {
+  if (!diagnosis?.hasScript) return false;
+  if (diagnosis.source !== 'blocks' && diagnosis.source !== 'phases') return false;
+  return Array.isArray(diagnosis.findings) && diagnosis.findings.some((f) => f.category === 'monotony' || f.id === 'hook-no-trigger');
+}
+
+function pickContextualVocalCue(snippet, prevVocal) {
+  const s = String(snippet || '');
+  let pick = '[SOFT]';
+  if (/\b(bisik|pelan|dekat|tidur|napas|sini|rahasia|malam|gelap|pejam)\b/i.test(s)) pick = '[WHISPER]';
+  else if (/\b(tenang|aman|hangat|teh|kopi|peluk|santai|istirahat|senyum|gapapa|nyaman)\b/i.test(s)) pick = '[WARM]';
+  else if (/\b(dengerin|jujur|janji|tarik\s+napas|percaya|jangan\s+takut)\b/i.test(s)) pick = '[DEEP]';
+  else if (/\b(capek|lelah|berat|diam|sendiri|hujan)\b/i.test(s)) pick = '[LOW VOICE]';
+
+  if (pick === prevVocal) {
+    const fallbackOrder = ['[SOFT]', '[WHISPER]', '[WARM]', '[LOW VOICE]', '[DEEP]'];
+    pick = fallbackOrder.find((c) => c !== prevVocal) || '[WHISPER]';
+  }
+  return pick;
+}
+
+function splitLongSpanToUnits(span, targetWords) {
+  const rawSentences = span.match(/[^.!?\n…]+(?:[.!?…]+["')”’]*|\n+|$)/g) || [span];
+  const units = [];
+  for (const s of rawSentences) {
+    if (!s) continue;
+    if (spokenWordsOf(s) <= targetWords + 12) {
+      units.push(s);
+      continue;
+    }
+    // Sub-split run-on sentences at commas first
+    const clauses = s.match(/[^,]+(?:,\s*|$)/g) || [s];
+    for (const c of clauses) {
+      if (spokenWordsOf(c) <= targetWords + 12) {
+        units.push(c);
+      } else {
+        // Fallback for unpunctuated wall-of-text: split cleanly at word boundaries
+        const tokens = c.trim().split(/\s+/);
+        for (let i = 0; i < tokens.length; i += targetWords) {
+          const slice = tokens.slice(i, i + targetWords).join(' ');
+          units.push(i + targetWords < tokens.length ? `${slice} ` : slice);
+        }
+      }
+    }
+  }
+  return units;
+}
+
+function fixSpanMonotony(span, { targetWords, maxSafeWords, state }) {
+  const total = spokenWordsOf(span);
+  if (total <= maxSafeWords) return span;
+
+  const units = splitLongSpanToUnits(span, targetWords);
+  const chunks = [];
+  let cur = '';
+  let curWords = 0;
+
+  for (const u of units) {
+    const w = spokenWordsOf(u);
+    if (curWords > 0 && curWords + w > targetWords) {
+      chunks.push({ text: cur, words: curWords });
+      cur = u;
+      curWords = w;
+    } else {
+      cur += u;
+      curWords += w;
+    }
+  }
+  if (cur) {
+    if (chunks.length > 0 && curWords < 12 && chunks[chunks.length - 1].words + curWords <= maxSafeWords) {
+      chunks[chunks.length - 1].text += cur;
+      chunks[chunks.length - 1].words += curWords;
+    } else {
+      chunks.push({ text: cur, words: curWords });
+    }
+  }
+
+  if (chunks.length <= 1) return span;
+
+  let out = '';
+  for (let i = 0; i < chunks.length; i++) {
+    const chunkText = chunks[i].text;
+    if (i === 0) {
+      out += chunkText;
+      continue;
+    }
+    const pauseTag = state.pauses % 2 === 0 ? '[PAUSE 1.5s]' : '[PAUSE 2s]';
+    state.pauses += 1;
+    // Insert a contextual vocal shift on the first break and every alternate break so variety increases naturally
+    let insert = pauseTag;
+    if (state.vocals === 0 || i % 2 === 1) {
+      const vocal = pickContextualVocalCue(chunkText, state.lastVocal);
+      state.lastVocal = vocal;
+      state.vocals += 1;
+      insert = `${pauseTag} ${vocal}`;
+    }
+    const endsNewline = /\n\s*$/.test(out);
+    const trimmedRight = out.replace(/[ \t]+$/, '');
+    const trimmedNext = chunkText.replace(/^[ \t]+/, '');
+    out = endsNewline ? `${trimmedRight}${insert} ${trimmedNext}` : `${trimmedRight} ${insert} ${trimmedNext}`;
+  }
+  return out;
+}
+
+function autoFixBlockText(text, { wpm, fixHook = false }) {
+  const src = String(text || '');
+  if (!src.trim()) return { text: src, pauses: 0, vocals: 0 };
+
+  const maxSafeWords = Math.max(52, Math.min(82, Math.floor((wpm * 35) / 60)));
+  const targetWords = Math.max(40, Math.min(58, Math.floor((wpm * 27) / 60)));
+  const state = { pauses: 0, vocals: 0, lastVocal: '' };
+
+  let working = src;
+  if (fixHook && !/^\s*\[/.test(working)) {
+    const hookCue = pickContextualVocalCue(working.slice(0, 220), '');
+    state.lastVocal = hookCue;
+    state.vocals += 1;
+    working = `${hookCue} ${working.trimStart()}`;
+    // Also place a short breathing pause after the opening sentence if none exists in the first 45 words
+    const firstSent = working.match(/^(\[[^\]]+\]\s*[^.!?\n]{15,180}[.!?])/);
+    if (firstSent && !/\[PAUSE/i.test(firstSent[1])) {
+      working = `${firstSent[1]} [PAUSE 1.5s]${working.slice(firstSent[1].length)}`;
+      state.pauses += 1;
+    }
+  }
+
+  const parts = working.split(CUE_SPLIT_RE);
+  const rebuilt = parts
+    .map((part) => {
+      if (!part) return '';
+      if (CUE_SPLIT_RE.test(part)) {
+        CUE_SPLIT_RE.lastIndex = 0;
+        if (/^\[(?:WHISPER|DEEP|SOFT|WARM|LOW VOICE)\]/i.test(part.trim())) {
+          state.lastVocal = part.trim().toUpperCase();
+        }
+        return part;
+      }
+      CUE_SPLIT_RE.lastIndex = 0;
+      return fixSpanMonotony(part, { targetWords, maxSafeWords, state });
+    })
+    .join('');
+
+  return { text: rebuilt, pauses: state.pauses, vocals: state.vocals };
+}
+
+/**
+ * Deterministically fixes 5-Act monotony / wall-of-text and missing Act 1 vocal/pause hook triggers
+ * in 0 API quota without deleting or rewriting a single spoken word.
+ * Returns { changed, blocks, actsFixed, pausesAdded, vocalsAdded, summary }.
+ */
+export function autoFixRetention(episode) {
+  const diag = diagnoseRetention(episode);
+  const blocks = Array.isArray(episode?.blocks) ? episode.blocks : [];
+  if (!blocks.length || !canAutoFixRetention(diag)) {
+    return { changed: false, blocks, actsFixed: [], pausesAdded: 0, vocalsAdded: 0, summary: '' };
+  }
+
+  const wpm = episode?.wpmCalibration?.wpm || DEFAULT_DIAG_WPM;
+  const monotonyActs = new Set(diag.findings.filter((f) => f.category === 'monotony').map((f) => Number(f.act)));
+  const fixAct1Hook = diag.findings.some((f) => f.id === 'hook-no-trigger');
+
+  let totalPauses = 0;
+  let totalVocals = 0;
+  const actsFixedSet = new Set();
+  let hookedAct1 = false;
+
+  const nextBlocks = blocks.map((b) => {
+    if (!isInCut(b) || !String(b?.text || '').trim()) return b;
+    const actNum = Number(b.act) || 1;
+    const shouldFixMonotony = monotonyActs.has(actNum);
+    const shouldFixHook = fixAct1Hook && actNum === 1 && !hookedAct1;
+    if (!shouldFixMonotony && !shouldFixHook) return b;
+    if (shouldFixHook) hookedAct1 = true;
+
+    const res = autoFixBlockText(b.text, { wpm, fixHook: shouldFixHook });
+    if (res.text === b.text || (res.pauses === 0 && res.vocals === 0)) return b;
+    totalPauses += res.pauses;
+    totalVocals += res.vocals;
+    actsFixedSet.add(actNum);
+    return { ...b, text: res.text };
+  });
+
+  const actsFixed = [...actsFixedSet].sort((a, b) => a - b);
+  if (!actsFixed.length) {
+    return { changed: false, blocks, actsFixed: [], pausesAdded: 0, vocalsAdded: 0, summary: '' };
+  }
+
+  const actList = actsFixed.map((n) => `Act ${n}`).join(', ');
+  const parts = [];
+  if (totalPauses > 0) parts.push(`${totalPauses} jeda`);
+  if (totalVocals > 0) parts.push(`${totalVocals} variasi vokal`);
+  const summary = `Auto-Fix: ${parts.join(' & ')} disisipkan di ${actList}.`;
+
+  return {
+    changed: true,
+    blocks: nextBlocks,
+    actsFixed,
+    pausesAdded: totalPauses,
+    vocalsAdded: totalVocals,
+    summary,
+  };
+}
+
+

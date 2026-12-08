@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchAvailableGeminiModels } from '../core/geminiService.js';
+import { fetchAvailableGeminiModels, loadBackupApiKey, saveBackupApiKey } from '../core/geminiService.js';
 import { parseApiKeys } from '../core/storageAdapter.js';
 import { downloadWorkspaceBackup } from '../core/backupDownload.js';
 import {
@@ -280,6 +280,8 @@ function BackupSection({ onImported }) {
 
 export default function IntegrationsModal({ open, onClose, onSaved, onRestored }) {
   const [keyRows, setKeyRows] = useState(() => [newRow()]); // one masked row per Gemini key
+  const [backupKey, setBackupKey] = useState('');
+  const [showBackupKey, setShowBackupKey] = useState(false);
   const [clientId, setClientId] = useState('');
   const [showClientId, setShowClientId] = useState(false);
   const [models, setModels] = useState([]);
@@ -313,9 +315,12 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   useEffect(() => {
     if (!open) return;
     const s = loadSettings();
-    const key = parseApiKeys(s.geminiApiKey)[0] || '';
+    const savedBackup = loadBackupApiKey();
+    const key = parseApiKeys(s.geminiApiKey)[0] || savedBackup || '';
     const saved = parseApiKeys(s.geminiApiKey);
     setKeyRows(saved.length ? saved.map((k) => newRow(k)) : [newRow()]); // every row starts hidden
+    setBackupKey(savedBackup);
+    setShowBackupKey(false);
     setShowClientId(false);
     setClientId(s.googleClientId);
     setCustomModel(s.geminiModelOverride);
@@ -331,14 +336,14 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   // Auto-detect models shortly after the user stops typing a key. Gemini keys are about 39 characters.
   useEffect(() => {
     if (!open) return undefined;
-    const key = parseApiKeys(apiKey)[0] || '';
+    const key = parseApiKeys(apiKey)[0] || backupKey.trim() || '';
     if (key.length < 30 || key === lastCheckedKey.current) return undefined;
     const timer = setTimeout(() => {
       lastCheckedKey.current = key;
       detect(key, false);
     }, 700);
     return () => clearTimeout(timer);
-  }, [apiKey, open, detect]);
+  }, [apiKey, backupKey, open, detect]);
 
   // Close on Escape.
   useEffect(() => {
@@ -353,7 +358,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   const handleKeysEdited = (rows) => {
     setKeyRows(rows);
     setSaveState({ kind: 'idle', message: '' });
-    if (!rows.some((r) => r.value.trim())) {
+    if (!rows.some((r) => r.value.trim()) && !backupKey.trim()) {
       requestId.current += 1; // drop any request still in flight
       setModels([]);
       setSelected('');
@@ -375,7 +380,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
   };
 
   const handleDetectClick = () => {
-    const key = parseApiKeys(apiKey)[0] || '';
+    const key = parseApiKeys(apiKey)[0] || backupKey.trim() || '';
     if (!key) {
       setStatus({ state: 'invalid', message: 'Enter your Gemini API key first.' });
       keyInput.current?.focus();
@@ -387,6 +392,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
 
   const handleSave = () => {
     try {
+      saveBackupApiKey(backupKey);
       let next = saveSettings({
         geminiApiKey: parseApiKeys(apiKey).join('\n'), // one key per line; a single old key is just one line
         googleClientId: clientId.trim(),
@@ -396,7 +402,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
         const picked = models.find((m) => m.name === selected);
         next = saveSelectedModel({ name: selected, displayName: picked?.displayName || selected });
       }
-      onSaved?.(next);
+      onSaved?.({ ...next });
       setSaveState({ kind: 'ok', message: 'Saved in this browser.' });
     } catch (e) {
       setSaveState({ kind: 'error', message: e.message });
@@ -416,7 +422,8 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
     onRestored?.(); // App reloads episodes, Idea Vault and pinned rules from storage
   };
 
-  const keyCount = parseApiKeys(apiKey).length;
+  const primaryList = parseApiKeys(apiKey);
+  const keyCount = new Set([...primaryList, ...(backupKey.trim() ? [backupKey.trim()] : [])]).size;
   const gBadge = geminiBadge(status);
   const oBadge = googleBadge(clientId);
   const effectiveModel = customModel.trim() || selected;
@@ -468,7 +475,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                       <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
                         aistudio.google.com/apikey
                       </a>
-                      . Model detection uses the first key.
+                      . Sent exclusively via secure <code className="rounded bg-zinc-800 px-1 py-0.5 text-zinc-300">x-goog-api-key</code> header.
                     </>
                   }
                 >
@@ -495,10 +502,6 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                     ))}
                   </ul>
                   <button type="button" onClick={addRow} className={BUTTON_GHOST}>+ Add another key</button>
-                  <p className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-[13px] leading-relaxed text-zinc-400">
-                    Google AI Studio enforces the Free Tier limits (5 requests per minute, 20 per day) per Project / Google account. Add keys from separate projects or Google accounts and VScript rotates to the next key
-                    automatically when one hits 429 or its daily limit. Requests are also spaced about 13 seconds apart so you stay under 5 per minute.
-                  </p>
                   {status.message && (status.state === 'invalid' || status.state === 'error') && (
                     <p className="text-[13px] text-rose-400" role="alert">
                       {status.message}
@@ -507,10 +510,31 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                 </Field>
 
                 <Field
+                  id="gemini-backup-key"
+                  label="Backup Gemini API Key (optional)"
+                  badge={backupKey.trim() ? { tone: 'ok', label: 'Auto-failover armed' } : { tone: 'idle', label: 'Optional' }}
+                  hint="Dedicated failover key from a second Google AI Studio project. Automatically rotates in ~350ms if your primary key hits 429/403 quota limits."
+                >
+                  <SecretInput
+                    id="gemini-backup-key"
+                    label="Backup Gemini API Key (optional)"
+                    value={backupKey}
+                    onChange={(v) => {
+                      setBackupKey(v.replace(/\s+/g, ''));
+                      setSaveState({ kind: 'idle', message: '' });
+                    }}
+                    shown={showBackupKey}
+                    onToggle={() => setShowBackupKey((v) => !v)}
+                    placeholder="AIza... (optional backup project key)"
+                    maskedPreview={false}
+                  />
+                </Field>
+
+                <Field
                   id="gemini-model"
                   label="Gemini model"
-                  badge={effectiveModel ? { tone: 'ok', label: `Using ${effectiveLabel}` } : { tone: 'idle', label: 'No model chosen' }}
-                  hint="Not sure? Click Detect and VScript picks the newest model for you."
+                  badge={effectiveModel ? { tone: 'ok', label: `Using ${effectiveLabel}` } : { tone: 'idle', label: 'Smart Cascade active' }}
+                  hint="If the primary model hits 503/timeout (16s fast-fail), VScript automatically cascades to Flash / Flash-Lite backups with a 4-minute session circuit breaker."
                 >
                   <button
                     type="button"
@@ -518,7 +542,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                     disabled={checking}
                     className="vs-spring w-full rounded-lg bg-[#FAFAFA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
                   >
-                    {checking ? 'Detecting models...' : 'Detect and select latest model (Hydrogen / Flash)'}
+                    {checking ? 'Detecting models...' : 'Detect and select latest model (Flash / Flash-Lite)'}
                   </button>
                   <select
                     id="gemini-model"
@@ -541,7 +565,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                 <Field
                   id="gemini-custom-model"
                   label="Custom model ID (optional)"
-                  hint="Only fill this if you want a specific model. It overrides the list above, for example models/gemini-3-flash."
+                  hint="Only fill this if you want a specific model. It overrides the list above, for example models/gemini-2.5-flash."
                 >
                   <input
                     id="gemini-custom-model"
