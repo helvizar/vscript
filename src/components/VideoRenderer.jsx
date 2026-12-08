@@ -11,7 +11,7 @@ import { BTN, BTN_AMBER, Panel, Pill } from './ui.jsx';
 // Props: hook, body (short-form script), estSeconds (fallback length without audio), notify
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const FILE = 'block w-full cursor-pointer rounded-lg border border-[#27272a] bg-[#09090b] text-sm text-zinc-300 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-amber-500 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-zinc-950 hover:file:bg-amber-400';
+const FILE = 'block w-full cursor-pointer rounded-lg border border-[#27272a] bg-[#09090b] text-sm text-zinc-300 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-[#FAFAFA] file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-zinc-950 file:text-[#09090B] hover:file:bg-[#E4E4E7]';
 
 export default function VideoRenderer({ hook, body, estSeconds, notify }) {
   const ids = { img: useId(), aud: useId() };
@@ -160,7 +160,7 @@ export default function VideoRenderer({ hook, body, estSeconds, notify }) {
           {rendering && (
             <div>
               <div className="h-2.5 overflow-hidden rounded-full bg-[#09090b] ring-1 ring-inset ring-[#27272a]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label="Rendering progress">
-                <div className="h-full rounded-full bg-amber-500 transition-[width]" style={{ width: `${progress * 100}%` }} />
+                <div className="h-full rounded-full bg-[#F0789E] transition-[width]" style={{ width: `${progress * 100}%` }} />
               </div>
               <p className="mt-1 text-[13px] tabular-nums text-zinc-400">{Math.round(progress * 100)}% · {fmt(progress * duration)} / {fmt(duration)}. Rendering runs in real time, keep this tab open and visible.</p>
             </div>

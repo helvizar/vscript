@@ -439,7 +439,7 @@ function PronounRegisters() {
       <ul className="space-y-1.5">
         {PRONOUN_REGISTERS.map((r) => (
           <li key={r} className="flex items-baseline gap-3 rounded-lg border border-white/[0.06] bg-[#09090B] px-3 py-1.5 text-sm">
-            <code className="w-24 shrink-0 font-semibold text-[#F5A6BA]">{r.replace(/\s/g, '')}</code>
+            <code className="w-24 shrink-0 font-semibold text-[#F0789E]">{r.replace(/\s/g, '')}</code>
             <span className="text-zinc-400">{REGISTER_NOTES[r] || 'Custom register.'}</span>
           </li>
         ))}

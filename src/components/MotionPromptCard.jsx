@@ -61,7 +61,7 @@ export default function MotionPromptCard({ body, hasKey, notify }) {
           </div>
         </div>
         <label htmlFor="motion-use-scene" className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
-          <input id="motion-use-scene" name="motion-use-scene" type="checkbox" checked={useScene} onChange={(e) => { setUseScene(e.target.checked); setResult(null); }} className="accent-[#F5A6BA]" />
+          <input id="motion-use-scene" name="motion-use-scene" type="checkbox" checked={useScene} onChange={(e) => { setUseScene(e.target.checked); setResult(null); }} className="accent-[#F0789E]" />
           Use the short-form script as a scene hint <span className="text-[13px] text-zinc-500">(stripped of cues)</span>
         </label>
         <p className="text-[13px] text-zinc-500">{moodOf(mood).feel}. Canon locked: single tiny black dot stud, minimalist silver rings, thin silver chain, no dangling or hoop earrings, no singing.</p>

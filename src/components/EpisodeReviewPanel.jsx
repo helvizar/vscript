@@ -28,7 +28,7 @@ function Block({ n, title, children, badge }) {
   return (
     <section aria-label={title} className={`${CARD} p-4`}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-300">{n}</span>
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F0789E]/15 text-xs font-semibold text-[#F0789E]">{n}</span>
         <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
         {badge && <span className="ml-auto">{badge}</span>}
       </div>
@@ -46,7 +46,7 @@ function ListBlock({ title, items }) {
     <div>
       <h4 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</h4>
       <ul className="mt-1 space-y-1 text-zinc-300">
-        {items.map((t, i) => <li key={i} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{t}</span></li>)}
+        {items.map((t, i) => <li key={i} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-[#D4A359]" aria-hidden="true" /><span>{t}</span></li>)}
       </ul>
     </div>
   );
@@ -79,7 +79,7 @@ function LiveComments({ youtube, vault, videoTitle, episodeId }) {
                   const idea = { videoId: youtube.videoId, episodeId, videoTitle, text: c.text, author: c.author, likes: c.likes, commentedAt: c.publishedAt };
                   const saved = vault.has(idea);
                   return (
-                    <button type="button" disabled={saved} onClick={() => vault.onSave(idea)} className="rounded-md border border-[#27272a] px-2 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:text-emerald-400 disabled:opacity-80">
+                    <button type="button" disabled={saved} onClick={() => vault.onSave(idea)} className="rounded-md border border-[#27272a] px-2 py-0.5 text-xs font-medium text-[#D4A359] transition-colors hover:border-[#F0789E]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:text-emerald-400 disabled:opacity-80">
                       {saved ? 'Saved ✓' : '+ Save to Idea Vault'}
                     </button>
                   );
@@ -95,13 +95,13 @@ function LiveComments({ youtube, vault, videoTitle, episodeId }) {
 
 function Stepper({ step, message }) {
   return (
-    <div role="status" aria-live="polite" className={`${CARD} border-amber-500/30 p-3`}>
+    <div role="status" aria-live="polite" className={`${CARD} border-[#D4A359]/30 p-3`}>
       <ol className="flex flex-wrap gap-2">
         {STEPS.map((label, i) => {
           const n = i + 1;
           const state = n < step ? 'done' : n === step ? 'active' : 'todo';
           return (
-            <li key={label} title={label} className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] ${state === 'active' ? 'border-amber-500/50 bg-amber-500/10 text-amber-300' : state === 'done' ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-600'}`}>
+            <li key={label} title={label} className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[13px] ${state === 'active' ? 'border-[#D4A359]/50 bg-[#D4A359]/10 text-[#D4A359]' : state === 'done' ? 'border-emerald-500/30 text-emerald-400' : 'border-[#27272a] text-zinc-600'}`}>
               <span className="tabular-nums">{n}/3</span><span>{state === 'done' ? '✓' : state === 'active' ? '…' : ''}</span>
             </li>
           );
@@ -149,7 +149,7 @@ function ConnectVideo({ episode, episodes, patch, notify, onOpenAnalytics }) {
             })}
           </select>
           <button type="button" onClick={connect} disabled={!pick || (pick === linked && Boolean(current))} className={BTN}>{linked ? 'Refresh' : 'Connect Video'}</button>
-          {linked && <button type="button" onClick={() => patch((e) => unlinkVideoFromEpisode(e))} className="text-[13px] text-zinc-500 underline-offset-2 hover:text-zinc-300 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">Unlink</button>}
+          {linked && <button type="button" onClick={() => patch((e) => unlinkVideoFromEpisode(e))} className="text-[13px] text-zinc-500 underline-offset-2 hover:text-zinc-300 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">Unlink</button>}
         </div>
       )}
       {linked && <p className="mt-2 text-[13px] text-emerald-400">Connected ✓ {current ? current.title : `video ${linked}`}{episode.youtube.syncedAt ? ` · synced ${new Date(episode.youtube.syncedAt).toLocaleDateString()}` : ''}</p>}
@@ -271,7 +271,7 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
               {running ? 'Reviewing…' : reviewed ? 'Re-analyze' : 'Review Episode'}
             </button>
           </div>
-          {!canReview && <p className="mt-2 text-[13px] text-amber-400">Connect a video above, or type CTR / Impressions on the right, to review this episode.</p>}
+          {!canReview && <p className="mt-2 text-[13px] text-[#D4A359]">Connect a video above, or type CTR / Impressions on the right, to review this episode.</p>}
           {!hasKey && canReview && <p className="mt-2 text-[13px] text-zinc-500">No Gemini key saved. Use Copy Prompt (0 Quota) and paste the answer at the bottom.</p>}
         </div>
 
@@ -293,7 +293,7 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
               {actDrops.map((a) => (
                 <li key={a.act} className="flex items-center gap-3 text-[13px] text-zinc-400">
                   <span className="w-28 shrink-0">{ACT_LABELS[a.act - 1]}</span>
-                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#09090b]"><span className={`block h-full rounded-full ${audit.weakestAct?.act === a.act ? 'bg-rose-400' : 'bg-amber-500/70'}`} style={{ width: `${a.has ? Math.max(3, (a.points / maxDrop) * 100) : 0}%` }} /></span>
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#09090b]"><span className={`block h-full rounded-full ${audit.weakestAct?.act === a.act ? 'bg-rose-400' : 'bg-[#D4A359]/70'}`} style={{ width: `${a.has ? Math.max(3, (a.points / maxDrop) * 100) : 0}%` }} /></span>
                   <span className="w-14 text-right tabular-nums">{a.has ? `−${a.points.toFixed(1)} pts` : '—'}</span>
                 </li>
               ))}
@@ -305,7 +305,7 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
           <AiText text={r.dropOffDiagnosis} />
         </Block>
 
-        <Block n={3} title="Comment Radar" badge={r.score !== null ? <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[13px] font-semibold tabular-nums text-amber-300">{r.score}/10</span> : null}>
+        <Block n={3} title="Comment Radar" badge={r.score !== null ? <span className="rounded-full border border-[#D4A359]/30 bg-[#D4A359]/10 px-2 py-0.5 text-[13px] font-semibold tabular-nums text-[#D4A359]">{r.score}/10</span> : null}>
           <LiveComments youtube={episode.youtube} vault={vault} episodeId={episode.id} videoTitle={loadYouTubeCache()?.data?.videos?.find((v) => v.id === episode.youtube.videoId)?.title || episode.title} />
           {!reviewed && <p className="text-zinc-600">Run Review Episode to add the thematic summary, favorite moments, requests, audio feedback and an honest score on top of the live comments.</p>}
           <AiText text={r.packagingNote} />
@@ -328,12 +328,12 @@ export default function EpisodeReviewPanel({ episode, episodes, patch, notify, s
               <ol className="space-y-1.5">
                 {r.rules.map((rule, i) => (
                   <li key={i} className="flex gap-2">
-                    <span className="mt-1.5 text-[13px] font-semibold tabular-nums text-amber-400">{i + 1}.</span>
+                    <span className="mt-1.5 text-[13px] font-semibold tabular-nums text-[#D4A359]">{i + 1}.</span>
                     <textarea id={`review-rule-${i + 1}`} name={`review-rule-${i + 1}`} value={rule} onChange={(e) => setRule(i, e.target.value)} rows={2} aria-label={`Rule ${i + 1}`} className={`${INPUT} resize-y`} />
                   </li>
                 ))}
               </ol>
-              {pinned && !isPinned && pinned.episodeId === episode.id && <p className="text-[13px] text-amber-400">Rules changed since pinning. Pin again to update.</p>}
+              {pinned && !isPinned && pinned.episodeId === episode.id && <p className="text-[13px] text-[#D4A359]">Rules changed since pinning. Pin again to update.</p>}
             </>
           )}
         </Block>

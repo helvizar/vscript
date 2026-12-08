@@ -39,9 +39,9 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
   }, []);
 
   const pill =
-    'vs-spring hidden xl:inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-[13px] text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60';
+    'vs-spring hidden xl:inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-[13px] text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60';
   const compactBadge =
-    'vs-spring inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.08] bg-[#18181D] px-1.5 py-1 text-[11px] font-semibold tracking-wide text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:hidden';
+    'vs-spring inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.08] bg-[#18181D] px-1.5 py-1 text-[11px] font-semibold tracking-wide text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 xl:hidden';
 
   return (
     <header ref={headerRef} className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#09090B]/95 backdrop-blur-md">
@@ -70,13 +70,13 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
                 type="button"
                 aria-pressed={active}
                 onClick={() => onMode(id)}
-                className={`vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:px-3 xl:py-1.5 xl:text-sm ${
+                className={`vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 xl:px-3 xl:py-1.5 xl:text-sm ${
                   active
-                    ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F5A6BA]'
+                    ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F0789E]'
                     : 'text-zinc-400 hover:bg-[#18181D] hover:text-zinc-200'
                 }`}
               >
-                {active && <span className="h-1.5 w-1.5 rounded-full bg-[#F5A6BA]" aria-hidden="true" />}
+                {active && <span className="h-1.5 w-1.5 rounded-full bg-[#F0789E]" aria-hidden="true" />}
                 <span>{label}</span>
               </button>
             );
@@ -91,7 +91,7 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
             aria-label="Open command palette and keyboard shortcuts (Ctrl+K)"
             aria-keyshortcuts="Control+K Meta+K"
             title="Command palette and keyboard shortcuts (Ctrl+K)"
-            className="vs-spring inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-[12px] font-medium text-zinc-200 hover:border-[#F5A6BA]/50 hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:px-3 xl:text-[13px]"
+            className="vs-spring inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-[12px] font-medium text-zinc-200 hover:border-[#F0789E]/50 hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 xl:px-3 xl:text-[13px]"
           >
             <span className="hidden 2xl:inline">Shortcuts</span>
             <span className="font-mono text-zinc-300">Ctrl+K</span>
@@ -132,7 +132,7 @@ const TopBar = memo(function TopBar({ mode, onMode, gemini, yt, onSettings, onPa
             onClick={onSettings}
             aria-label="Settings"
             title="Open Settings"
-            className="vs-touch vs-spring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#18181D] text-zinc-300 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
+            className="vs-touch vs-spring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#18181D] text-zinc-300 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
           >
             <GearIcon />
           </button>

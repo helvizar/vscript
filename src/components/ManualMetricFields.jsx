@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 
 const INPUT =
   'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
-  'focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40';
+  'focus:border-[#F0789E]/55 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/40';
 
 function NumberField({ id, label, suffix, max, value, resetKey, onCommit }) {
   const [text, setText] = useState(value === null ? '' : String(value));

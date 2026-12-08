@@ -124,7 +124,7 @@ export default function CommandPaletteModal({ open, onClose, commands }) {
                   aria-selected={i === active}
                   onMouseMove={() => i !== active && setActive(i)}
                   onClick={() => run(c)}
-                  className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_2px_0_0_0_#F5A6BA]' : 'text-zinc-300'}`}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_2px_0_0_0_#F0789E]' : 'text-zinc-300'}`}
                 >
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
                   {c.hint && <span className="shrink-0 text-xs text-zinc-500">{c.hint}</span>}

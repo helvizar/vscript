@@ -1,5 +1,5 @@
 // Underline sub-tab bar for Dashboard and Episode Studio.
-// Active tab uses quiet luxury surface (#1E1E26) + crisp #FAFAFA text + thin Sakura Pink underline (#F5A6BA).
+// Active tab uses quiet luxury surface (#1E1E26) + crisp #FAFAFA text + thin Sakura Pink underline (#F0789E).
 
 export default function SubTabs({ tabs, value, onChange, label, right }) {
   return (
@@ -14,15 +14,15 @@ export default function SubTabs({ tabs, value, onChange, label, right }) {
               role="tab"
               aria-selected={active}
               onClick={() => onChange(t.id)}
-              className={`vs-touch vs-spring whitespace-nowrap rounded-t-lg border-b-2 px-3.5 py-2 text-[14px] font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F5A6BA]/60 sm:px-4 sm:text-[15px] ${
+              className={`vs-touch vs-spring whitespace-nowrap rounded-t-lg border-b-2 px-3.5 py-2 text-[14px] font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F0789E]/60 sm:px-4 sm:text-[15px] ${
                 active
-                  ? 'border-[#F5A6BA] bg-[#1E1E26]/75 text-[#FAFAFA]'
+                  ? 'border-[#F0789E] bg-[#1E1E26]/75 text-[#FAFAFA]'
                   : 'border-transparent text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
               }`}
             >
               {t.label}
               {t.count > 0 && (
-                <span className="ml-1.5 rounded-full border border-[#F5A6BA]/35 bg-[#F5A6BA]/15 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-[#F5A6BA]">
+                <span className="ml-1.5 rounded-full border border-[#F0789E]/35 bg-[#F0789E]/15 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-[#F0789E]">
                   {t.count}
                 </span>
               )}

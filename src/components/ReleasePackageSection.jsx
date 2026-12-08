@@ -27,13 +27,13 @@ import {
 
 const CARD = 'rounded-xl border border-[#27272a] bg-[#121215]';
 const INPUT =
-  'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40';
+  'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-[#F0789E]/55 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/40';
 const BTN =
-  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch inline-flex min-h-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 const BTN_SMALL =
-  'rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-lg border border-[#27272a] bg-[#09090b] px-2.5 py-1 text-[13px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 const BTN_AMBER =
-  'rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60';
+  'rounded-lg bg-[#FAFAFA] px-4 py-2 text-sm font-semibold text-[#09090B] transition-colors hover:bg-[#E4E4E7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 // What the AI reads: spoken words only, no [cue] groups and no leftover HTML.
 const spokenScript = (blocks) =>
@@ -69,7 +69,7 @@ function BlockHeader({ n, title, hint, right }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
         <h4 className="text-sm font-semibold text-zinc-100">
-          <span className="mr-1.5 tabular-nums text-amber-400">{n}.</span>
+          <span className="mr-1.5 tabular-nums text-[#D4A359]">{n}.</span>
           {title}
         </h4>
         {hint && <p className="text-[13px] text-zinc-500">{hint}</p>}
@@ -85,7 +85,7 @@ function Warnings({ text }) {
   return (
     <ul className="mt-1.5 space-y-0.5" aria-label="Warnings">
       {list.map((w) => (
-        <li key={w} className="text-[13px] text-amber-300">
+        <li key={w} className="text-[13px] text-[#D4A359]">
           {w}
         </li>
       ))}
@@ -198,7 +198,7 @@ export default function ReleasePackageSection({ episode, patch, notify, seriesCo
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label htmlFor="rel-regulars-on" className="flex items-center gap-2 text-sm text-zinc-300">
-          <input id="rel-regulars-on" name="rel-regulars-on" type="checkbox" checked={regularsOn} onChange={(e) => setRegularsOn(e.target.checked)} className="h-4 w-4 accent-[#F5A6BA]" />
+          <input id="rel-regulars-on" name="rel-regulars-on" type="checkbox" checked={regularsOn} onChange={(e) => setRegularsOn(e.target.checked)} className="h-4 w-4 accent-[#F0789E]" />
           Warm check-in for regular viewers
         </label>
         <input id="rel-regulars-names" name="rel-regulars-names" value={regulars} onChange={(e) => setRegulars(e.target.value)} disabled={!regularsOn} aria-label="Regular viewer names, comma separated" placeholder="Selena, Eryn" className={`${INPUT} max-w-xs`} />

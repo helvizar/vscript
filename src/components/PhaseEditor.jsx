@@ -5,7 +5,7 @@ import PhaseCard from './PhaseCard.jsx';
 
 const BTN =
   'vs-touch vs-spring inline-flex min-h-[1.9rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-xs font-medium text-zinc-200 ' +
-  'hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/55 disabled:cursor-not-allowed disabled:opacity-45';
+  'hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/55 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 /**
  * The 5-Act editor: five collapsible cards, one per phase, plus Focus Mode (Zen) toggle in the toolbar.
@@ -66,7 +66,7 @@ export default function PhaseEditor({
   return (
     <div className="space-y-2.5">
       {split > 0 && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-sm text-amber-200">
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D4A359]/30 bg-[#D4A359]/5 px-4 py-2.5 text-sm text-[#D4A359]">
           {split} {split === 1 ? 'act is' : 'acts are'} still split into many small beat cards. Merge them into one card per phase. Your text and pauses are kept.
           <button type="button" onClick={onMergeLegacy} className={`${BTN} ml-auto`}>Merge into 5 phase cards</button>
         </div>
@@ -75,7 +75,7 @@ export default function PhaseEditor({
         <div className="flex items-center gap-2">
           <h2 className="text-[13px] font-semibold uppercase tracking-wider text-zinc-400">5-Act Script</h2>
           {zenMode && (
-            <span className="rounded-full border border-[#F5A6BA]/40 bg-[#F5A6BA]/12 px-2 py-0.5 text-[11px] font-semibold text-[#F5A6BA]">
+            <span className="rounded-full border border-[#F0789E]/40 bg-[#F0789E]/12 px-2 py-0.5 text-[11px] font-semibold text-[#F0789E]">
               Zen Active
             </span>
           )}
@@ -89,7 +89,7 @@ export default function PhaseEditor({
               title={zenMode ? 'Exit Focus Mode and restore HUD & panels' : 'Focus Mode (Zen): hide side panels so the 5-Act editor spans full width'}
               className={`${BTN} ${
                 zenMode
-                  ? '!border-[#F5A6BA]/55 !bg-[#1E1E26] !text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F5A6BA]'
+                  ? '!border-[#F0789E]/55 !bg-[#1E1E26] !text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F0789E]'
                   : ''
               }`}
             >

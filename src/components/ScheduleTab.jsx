@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addPlan, removePlan, updatePlan } from '../core/calendarPlans.js';
 import { MONTH_NAMES, RELEASE_FORMATS, UPLOADS_PER_WEEK, WEEKDAYS, batchQueue, contentRunway, formatOf, gapWeeks, groupByDate, monthGrid, nextFreeDate, normalizeSchedule, parseYmd, prettyDate, scheduledItems, todayYmd } from '../core/schedule.js';
-import { BTN_AMBER, BTN_SMALL, CARD, GRID_60_40, INPUT, Panel, Pill, Stat } from './ui.jsx';
+import { BTN_AMBER, BTN_SMALL, CARD, GRID_60_40, INPUT, Panel, Pill, Stat, segmentCls } from './ui.jsx';
 
 // Dashboard > Schedule: Release Schedule & Batch Queue (60% / 40%). Channel-wide: no active-episode dropdown.
 //   Left   pure-CSS monthly calendar, releases color-coded by format, upload-gap badge on empty weeks
@@ -14,19 +14,22 @@ const MAX_CHIPS = 3;
 const STAGE_TONE = { Draft: 'idle', 'Ready to Record': 'ok', 'In Production': 'warn', Published: 'ok', Planned: 'idle', Done: 'ok' };
 
 const ChevronBtn = ({ dir, onClick, label }) => (
-  <button type="button" onClick={onClick} aria-label={label} className="vs-touch inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#27272a] bg-[#09090b] text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+  <button type="button" onClick={onClick} aria-label={label} className="vs-touch vs-spring inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#18181D] text-zinc-300 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={dir === 'prev' ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
     </svg>
   </button>
 );
 
-/** Format tag: a colored dot, the short code and (optionally) the full label, so color is never the only signal. */
+/** Format tag: balanced Tinted Pill with colored dot, short code or full label. */
 function FormatTag({ id, full = false }) {
   const f = formatOf(id);
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold" style={{ color: f.hex }}>
-      <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: f.hex }} aria-hidden="true" />
+    <span
+      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium"
+      style={{ color: f.hex, borderColor: `${f.hex}40`, backgroundColor: `${f.hex}1A` }}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: f.hex }} aria-hidden="true" />
       {full ? f.label : f.short}
     </span>
   );
@@ -51,12 +54,12 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
         </span>
       }
     >
-      <ul className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1" aria-label="Format legend">
+      <ul className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5" aria-label="Format legend">
         {RELEASE_FORMATS.map((f) => (
           <li key={f.id}><FormatTag id={f.id} full /></li>
         ))}
-        <li className="inline-flex items-center gap-1 text-xs font-medium text-amber-300/90">
-          <span className="rounded border border-dashed border-amber-500/50 px-1 py-px">Upload gap</span>
+        <li className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4A359]">
+          <span className="rounded-full border border-dashed border-[#D4A359]/40 bg-[#D4A359]/10 px-2 py-0.5">Upload gap</span>
           <span className="text-zinc-500">a week with no release</span>
         </li>
       </ul>
@@ -71,7 +74,7 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
               <div key={w.start}>
                 {gaps.has(w.start) && (
                   <p className="mb-0.5 text-right">
-                    <span className="inline-block rounded border border-dashed border-amber-500/50 bg-amber-500/5 px-1.5 py-px text-[11px] font-medium text-amber-300" title="No release is scheduled in this week">
+                    <span className="inline-block rounded-full border border-dashed border-[#D4A359]/35 bg-[#D4A359]/10 px-2 py-px text-[11px] font-medium text-[#D4A359]" title="No release is scheduled in this week">
                       Upload gap · week of {parseYmd(w.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                     </span>
                   </p>
@@ -84,7 +87,7 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
                     return (
                       <div
                         key={d.date}
-                        className={`group relative min-h-[4.5rem] rounded-lg border p-1 transition-colors hover:border-zinc-500 ${isSel ? 'border-amber-400 ring-1 ring-amber-400/60' : isToday ? 'border-amber-500/70' : 'border-[#27272a]'} ${d.inMonth ? 'bg-[#09090b]' : 'bg-[#0d0d10]'} ${gaps.has(w.start) && d.inMonth && !isSel ? 'border-dashed' : ''}`}
+                        className={`group relative min-h-[4.5rem] rounded-lg border p-1 transition-colors hover:border-white/[0.16] ${isSel ? 'border-[#F0789E] ring-1 ring-[#F0789E]/45' : isToday ? 'border-[#F0789E]/60' : 'border-white/[0.06]'} ${d.inMonth ? 'bg-[#09090B]' : 'bg-[#0D0D11]'} ${gaps.has(w.start) && d.inMonth && !isSel ? 'border-dashed border-[#D4A359]/25' : ''}`}
                       >
                         {/* The date button stretches over the whole cell; badges sit above it. */}
                         <button
@@ -92,9 +95,9 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
                           onClick={() => onSelect(d.date)}
                           aria-pressed={isSel}
                           aria-label={`Plan for ${parseYmd(d.date).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${isToday ? ', today' : ''}: ${list.length ? `${list.length} planned` : 'nothing planned, click to add'}`}
-                          className="flex h-5 w-5 items-center justify-center rounded-full text-xs tabular-nums after:absolute after:inset-0 after:rounded-lg after:content-[''] focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-amber-400"
+                          className="flex h-5 w-5 items-center justify-center rounded-full text-xs tabular-nums after:absolute after:inset-0 after:rounded-lg after:content-[''] focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#F0789E]/60"
                         >
-                          <span className={`flex h-5 w-5 items-center justify-center rounded-full ${isToday ? 'bg-amber-500 font-semibold text-zinc-950' : d.inMonth ? 'text-zinc-300' : 'text-zinc-600'}`}>{d.day}</span>
+                          <span className={`flex h-5 w-5 items-center justify-center rounded-full ${isToday ? 'bg-[#FAFAFA] font-semibold text-[#09090B]' : d.inMonth ? 'text-zinc-300' : 'text-zinc-600'}`}>{d.day}</span>
                         </button>
                         <span className="pointer-events-none absolute right-1.5 top-1 text-sm font-semibold leading-none text-zinc-600 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true">+</span>
                         <ul className="relative z-10 mt-0.5 space-y-0.5">
@@ -107,8 +110,8 @@ function Calendar({ view, setView, items, today, selected, onSelect, onEditItem 
                                   onClick={() => onEditItem(i)}
                                   title={`${f.label}: ${i.title} (${i.stage}). Click to edit or delete`}
                                   aria-label={`Edit ${f.label}: ${i.title}`}
-                                  className="flex w-full items-center gap-1 overflow-hidden rounded px-1 py-px text-left text-[11px] leading-tight transition-[filter] hover:brightness-125 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                                  style={{ backgroundColor: `${f.hex}22`, color: f.hex }}
+                                  className="flex w-full items-center gap-1 overflow-hidden rounded border px-1 py-px text-left text-[11px] leading-tight transition-[filter] hover:brightness-125 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+                                  style={{ backgroundColor: `${f.hex}1A`, borderColor: `${f.hex}40`, color: f.hex }}
                                 >
                                   <span className="shrink-0 font-bold">{f.short}</span>
                                   <span className="truncate text-zinc-200">{i.title}</span>
@@ -143,7 +146,7 @@ function EditForm({ item, onSave, onCancel }) {
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); if (ok) onSave({ title: title.trim(), date, format }); }}
-      className="mt-2 space-y-2.5 rounded-lg border border-amber-500/30 bg-[#09090b] p-3"
+      className="mt-2 space-y-2.5 rounded-lg border border-white/[0.10] bg-[#09090B] p-3"
       aria-label={`Edit ${item.title}`}
     >
       <div>
@@ -175,10 +178,10 @@ function FormatPicker({ value, onChange, disabled = false, label = 'Format' }) {
             aria-pressed={on}
             disabled={disabled && !on}
             onClick={() => onChange(f.id)}
-            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-40"
-            style={on ? { borderColor: `${f.hex}99`, backgroundColor: `${f.hex}22`, color: f.hex } : { borderColor: '#27272a', color: '#a1a1aa' }}
+            className="vs-spring inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:opacity-100"
+            style={on ? { borderColor: `${f.hex}40`, backgroundColor: `${f.hex}1A`, color: f.hex } : { borderColor: 'rgba(255,255,255,0.08)', color: '#A1A1AA' }}
           >
-            <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: on ? f.hex : '#52525b' }} aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: on ? f.hex : '#52525B' }} aria-hidden="true" />
             {f.label}
           </button>
         );
@@ -214,13 +217,13 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
     <Panel
       title={`Plan for ${prettyDate(date)}`}
       hint={onDay.length ? `${onDay.length} planned` : 'Nothing planned yet'}
-      className="border-amber-500/40"
+      className="border-[#F0789E]/35"
       action={<button type="button" onClick={onClose} className={BTN_SMALL} aria-label="Close plan panel">Close</button>}
     >
       {onDay.length > 0 && (
         <ul className="mb-3 space-y-2" aria-label={`Plans on ${prettyDate(date)}`}>
           {onDay.map((i) => (
-            <li key={i.key} className="rounded-xl border border-[#27272a] bg-[#09090b] p-2.5">
+            <li key={i.key} className="rounded-xl border border-white/[0.06] bg-[#09090B] p-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <FormatTag id={i.format} />
                 <p className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100" title={i.title}>{i.title}</p>
@@ -230,7 +233,7 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
                   type="button"
                   onClick={() => onDeleteItem(i)}
                   title={i.type === 'plan' ? 'Delete this plan' : 'Remove from the calendar. The episode or live session itself is kept'}
-                  className={`${BTN_SMALL} hover:!border-rose-500/50 hover:!text-rose-300`}
+                  className={`${BTN_SMALL} hover:!border-[#FB7185]/50 hover:!text-[#FB7185]`}
                 >
                   {i.type === 'plan' ? 'Delete' : 'Unschedule'}
                 </button>
@@ -241,9 +244,9 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
         </ul>
       )}
 
-      <div role="group" aria-label="Add a plan" className="mb-2.5 inline-flex overflow-hidden rounded-lg border border-[#27272a]">
+      <div role="group" aria-label="Add a plan" className="mb-2.5 inline-flex overflow-hidden rounded-lg border border-white/[0.08]">
         {[['new', 'New plan'], ['existing', 'Existing episode / live']].map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`px-3 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60 ${mode === id ? 'bg-amber-500 text-zinc-950' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'}`}>
+          <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`${segmentCls(mode === id)} !py-1.5 !text-[13px]`}>
             {label}
           </button>
         ))}
@@ -261,7 +264,7 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
       ) : (
         <div className="space-y-2.5">
           {!options.length ? (
-            <p className="rounded-lg border border-dashed border-[#27272a] p-3 text-sm text-zinc-500">Every unfinished episode and live session is already on this day. Create a Draft in Episode Studio or a session in Live Studio first.</p>
+            <p className="rounded-lg border border-dashed border-white/[0.08] p-3 text-sm text-zinc-500">Every unfinished episode and live session is already on this day. Create a Draft in Episode Studio or a session in Live Studio first.</p>
           ) : (
             <>
               <div>
@@ -271,7 +274,7 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
                   {options.map((o) => <option key={o.key} value={o.key}>{o.label}{o.date ? ` (now ${o.date})` : ''}</option>)}
                 </select>
               </div>
-              {picked?.date && <p className="text-[13px] text-amber-300">This moves it from {prettyDate(picked.date)} to {prettyDate(date)}.</p>}
+              {picked?.date && <p className="text-[13px] text-[#D4A359]">This moves it from {prettyDate(picked.date)} to {prettyDate(date)}.</p>}
               <button type="button" disabled={!pick} onClick={() => { onAddExisting(pick); setPick(''); }} className={BTN_AMBER}>Schedule on this date</button>
             </>
           )}
@@ -284,7 +287,7 @@ function DatePlanPanel({ date, items, episodes, sessions, editingKey, setEditing
 function QueueRow({ row, allItems, today, onSchedule }) {
   const isLive = row.type === 'live';
   return (
-    <li className="rounded-xl border border-[#27272a] bg-[#09090b] p-3">
+    <li className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
       <div className="flex flex-wrap items-center gap-1.5">
         <p className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-100" title={row.title}>{row.title}</p>
         <Pill tone="idle">{isLive ? 'Live session' : 'Episode'}</Pill>
@@ -311,10 +314,10 @@ function QueueRow({ row, allItems, today, onSchedule }) {
                 type="button"
                 aria-pressed={on}
                 onClick={() => onSchedule(row, { format: f.id })}
-                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
-                style={on ? { borderColor: `${f.hex}99`, backgroundColor: `${f.hex}22`, color: f.hex } : { borderColor: '#27272a', color: '#a1a1aa' }}
+                className="vs-spring inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+                style={on ? { borderColor: `${f.hex}40`, backgroundColor: `${f.hex}1A`, color: f.hex } : { borderColor: 'rgba(255,255,255,0.08)', color: '#A1A1AA' }}
               >
-                <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: on ? f.hex : '#52525b' }} aria-hidden="true" />
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: on ? f.hex : '#52525B' }} aria-hidden="true" />
                 {f.label}
               </button>
             );
@@ -357,7 +360,7 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
     if (changes.date) {
       const d = parseYmd(changes.date);
       setView({ year: d.getFullYear(), month: d.getMonth() });
-      notify('ok', `"${row.title}" scheduled for ${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}.`);
+      notify('saved', `"${row.title}" scheduled for ${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}.`);
     }
   };
 
@@ -386,7 +389,7 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
     const r = addPlan(plans, input);
     if (!r.plan) return;
     onPlans(r.list);
-    notify('ok', `Plan "${r.plan.title}" added to ${prettyDate(r.plan.date)}.`);
+    notify('created', `Plan "${r.plan.title}" added to ${prettyDate(r.plan.date)}.`);
   };
   const saveItem = (item, { title, date, format }) => {
     if (item.type === 'plan') onPlans(updatePlan(plans, item.id, { title, date, format }));
@@ -397,7 +400,7 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
     }
     setEditingKey('');
     if (date !== selected) selectDate(date);
-    notify('ok', `Saved "${title}".`);
+    notify('saved', `Saved "${title}".`);
   };
   const deleteItem = (item) => {
     setEditingKey('');
@@ -407,9 +410,10 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
       clearTimeout(undoTimer.current);
       setUndo(plan || null);
       undoTimer.current = setTimeout(() => setUndo(null), 9000);
+      notify('deleted', `Plan "${plan?.title || item.title}" deleted.`);
     } else {
       schedule(item, { date: '' });
-      notify('ok', `"${item.title}" removed from the calendar. The ${item.type === 'live' ? 'live session' : 'episode'} itself is kept.`);
+      notify('deleted', `"${item.title}" removed from the calendar. The ${item.type === 'live' ? 'live session' : 'episode'} itself is kept.`);
     }
   };
   const undoDelete = () => {
@@ -449,28 +453,27 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
             />
           ) : (
             <div className={`${CARD} px-4 py-3 text-[13px] text-zinc-400`}>
-              <span className="font-medium text-amber-300">Tip:</span> click any date on the calendar to add a plan for that day. Click a colored badge to edit or delete it.
+              <span className="font-medium text-[#F0789E]">Tip:</span> click any date on the calendar to add a plan for that day. Click a colored badge to edit or delete it.
             </div>
           )}
         </div>
         <Panel
           title="Content runway"
           hint="How far ahead the channel is stocked"
-          className="border-amber-500/30"
           action={
             onPickIdea && (
               <button
                 type="button"
                 onClick={onPickIdea}
                 title="Pick a saved idea from the Idea Vault to turn into a Draft episode"
-                className={`${BTN_SMALL} active:scale-[0.97] transition-all duration-150 !border-amber-500/40 !text-amber-300 hover:!bg-amber-500/10`}
+                className={`${BTN_SMALL} !border-white/[0.12] !text-[#FAFAFA] hover:!border-[#F0789E]/45`}
               >
                 + From Idea
               </button>
             )
           }
         >
-          <p className="text-[15px] font-semibold text-amber-300" aria-live="polite">{runway.text}</p>
+          <p className="text-[15px] font-semibold text-[#FAFAFA]" aria-live="polite">{runway.text}</p>
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
             <Stat label="Ready to Record" value={runway.ready} />
             <Stat label="In Production" value={runway.inProduction} />
@@ -479,7 +482,7 @@ export default function ScheduleTab({ episodes, sessions, plans, onPlans, prefs,
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-zinc-400">
             <label htmlFor="uploads-per-week">Upload pace</label>
-            <select id="uploads-per-week" value={prefs.perWeek} onChange={(e) => onPrefs({ perWeek: Number(e.target.value) })} className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-amber-500/60 focus:outline-none">
+            <select id="uploads-per-week" value={prefs.perWeek} onChange={(e) => onPrefs({ perWeek: Number(e.target.value) })} className="rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1 text-[13px] text-zinc-200 focus:border-[#F0789E]/55 focus:outline-none">
               {UPLOADS_PER_WEEK.map((n) => <option key={n} value={n}>{n} per week</option>)}
             </select>
             {runway.scheduledThrough && <span>Scheduled through {parseYmd(runway.scheduledThrough).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}

@@ -38,7 +38,7 @@ function SaveSwipeButton({ video, swipe, label = '+ Bank', full = false }) {
   if (!swipe) return null;
   const saved = swipe.has(video);
   return (
-    <button type="button" onClick={() => swipe.onSaveVideo(video)} disabled={saved} aria-label={`${saved ? 'Saved to' : 'Save to'} Hook Bank: ${video.title}`} title={saved ? 'Already in the Hook Bank' : 'Save this title (and its hook, when linked to an episode) to the Hook & Title Bank'} className="shrink-0 rounded-md border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-default disabled:text-zinc-500 disabled:hover:border-[#27272a]">
+    <button type="button" onClick={() => swipe.onSaveVideo(video)} disabled={saved} aria-label={`${saved ? 'Saved to' : 'Save to'} Hook Bank: ${video.title}`} title={saved ? 'Already in the Hook Bank' : 'Save this title (and its hook, when linked to an episode) to the Hook & Title Bank'} className="shrink-0 rounded-md border border-[#27272a] bg-[#09090b] px-2 py-0.5 text-xs font-medium text-[#D4A359] transition-colors hover:border-[#F0789E]/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-default disabled:text-zinc-500 disabled:hover:border-[#27272a]">
       {saved ? 'Saved' : full ? '+ Save to Hook Bank' : label}
     </button>
   );
@@ -53,7 +53,7 @@ function VideoTable({ videos, swipe }) {
       title="Channel videos"
       hint={`${videos.length} synced from @diovesper`}
       action={
-        <select id="analytics-video-sort" name="analytics-video-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort videos" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-[#F5A6BA]/50 focus:outline-none">
+        <select id="analytics-video-sort" name="analytics-video-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort videos" className="rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-[#F0789E]/50 focus:outline-none">
           {Object.entries(SORTS).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
         </select>
       }
@@ -95,7 +95,7 @@ function RankList({ title, items, metric, swipe }) {
         <ol className="mt-1.5 space-y-1">
           {items.map((v, i) => (
             <li key={v.id} className="flex items-center gap-2 text-sm">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-500/15 text-xs font-semibold text-amber-300">{i + 1}</span>
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#F0789E]/15 text-xs font-semibold text-[#F0789E]">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate text-zinc-200" title={v.title}>{v.title}</span>
               <span className="shrink-0 tabular-nums text-zinc-400">{metric(v)}</span>
               <SaveSwipeButton video={v} swipe={swipe} full />
@@ -122,7 +122,7 @@ function InsightRows({ title, rows }) {
               <span className="truncate">{r.label} <span className="text-zinc-600">· {r.count} {r.count === 1 ? 'video' : 'videos'}</span></span>
               <span className="shrink-0 tabular-nums text-zinc-400">{fmtInt(r.avgViews)} avg{r.avgHook !== null ? ` · ${r.avgHook.toFixed(0)}% @30s` : ''}</span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#09090b]"><div className="h-full rounded-full bg-amber-500/80" style={{ width: `${Math.max(4, (r.avgViews / max) * 100)}%` }} /></div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#09090b]"><div className="h-full rounded-full bg-[#D4A359]/80" style={{ width: `${Math.max(4, (r.avgViews / max) * 100)}%` }} /></div>
           </li>
         ))}
       </ul>
@@ -199,7 +199,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
   return (
     <section className={GRID_60_40} aria-label="Analytics">
       <div className="min-w-0 space-y-3.5">
-        <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 border-amber-500/30 px-4 py-3`}>
+        <div className={`${CARD} flex flex-wrap items-center gap-x-3 gap-y-2 border-[#D4A359]/30 px-4 py-3`}>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-zinc-100">YouTube channel sync</h2>
             <p className="text-[13px] text-zinc-500">Videos, views, likes, retention. No AI used.{sync && lastSyncedAt ? ` Last synced ${fmtDateTime(lastSyncedAt)}.` : ''}</p>
@@ -209,7 +209,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
           <div aria-live="polite" className="basis-full text-[13px] empty:hidden">
             {busy && progress && <p className="text-zinc-400">{progress}</p>}
             {error && <p className="text-rose-400" role="alert">{error}</p>}
-            {!busy && cacheWarning && <p className="text-amber-400" role="alert">{cacheWarning}</p>}
+            {!busy && cacheWarning && <p className="text-[#D4A359]" role="alert">{cacheWarning}</p>}
           </div>
         </div>
 
@@ -244,7 +244,7 @@ export default function AnalyticsPanel({ episodes, onEpisodeChange, onOpenSettin
               {insights.lines.length > 0 && (
                 <ul className="space-y-1 text-sm text-zinc-300">
                   {insights.lines.map((l) => (
-                    <li key={l} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" /><span>{l}</span></li>
+                    <li key={l} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-[#D4A359]" aria-hidden="true" /><span>{l}</span></li>
                   ))}
                 </ul>
               )}

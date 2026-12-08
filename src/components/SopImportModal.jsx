@@ -77,15 +77,15 @@ export default function SopImportModal({ open, onClose, episode, onApply }) {
               </div>
 
               {parsed.warnings.length > 0 && (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3" role="status">
-                  <p className="text-sm font-medium text-amber-300">{parsed.warnings.length} {parsed.warnings.length === 1 ? 'warning' : 'warnings'}</p>
-                  <ul className="mt-1.5 max-h-32 space-y-1 overflow-y-auto text-[13px] text-amber-200/90">{parsed.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                <div className="rounded-lg border border-[#D4A359]/30 bg-[#D4A359]/10 p-3" role="status">
+                  <p className="text-sm font-medium text-[#D4A359]">{parsed.warnings.length} {parsed.warnings.length === 1 ? 'warning' : 'warnings'}</p>
+                  <ul className="mt-1.5 max-h-32 space-y-1 overflow-y-auto text-[13px] text-[#D4A359]/90">{parsed.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
                 </div>
               )}
 
               {p.blocks.length > 0 && episode.blocks.length > 0 && (
                 <label htmlFor="sop-replace-blocks" className="flex items-start gap-2 text-sm text-zinc-300">
-                  <input id="sop-replace-blocks" name="sop-replace-blocks" type="checkbox" checked={replaceBlocks} onChange={(e) => setReplaceBlocks(e.target.checked)} className="mt-0.5 accent-[#F5A6BA]" />
+                  <input id="sop-replace-blocks" name="sop-replace-blocks" type="checkbox" checked={replaceBlocks} onChange={(e) => setReplaceBlocks(e.target.checked)} className="mt-0.5 accent-[#F0789E]" />
                   <span>Replace the current {episode.blocks.length} script blocks with the imported ones</span>
                 </label>
               )}

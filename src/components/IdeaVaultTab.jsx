@@ -98,7 +98,7 @@ function IdeaCard({ idea, isNew, used, onDelete, onUpdate, onTurn }) {
 
   return (
     <li className={`${CARD} space-y-2.5 p-3.5 ${isNew ? 'vs-item-enter vs-flash-new' : ''} ${exiting ? 'vs-item-exit' : ''}`}>
-      <blockquote className="border-l-2 border-[#F5A6BA]/70 pl-3 text-[15px] leading-relaxed text-[#FAFAFA]">{idea.text}</blockquote>
+      <blockquote className="border-l-2 border-[#F0789E]/70 pl-3 text-[15px] leading-relaxed text-[#FAFAFA]">{idea.text}</blockquote>
       <p className="text-[13px] text-zinc-400">
         {manual ? 'Added manually' : <>{idea.author || 'Unknown viewer'} · on <span className="text-zinc-300">{idea.videoTitle || 'unknown video'}</span>{idea.likes > 0 && <> · ♥ {idea.likes}</>}</>} · saved {fmt(idea.savedAt)}
       </p>
@@ -119,8 +119,8 @@ function IdeaCard({ idea, isNew, used, onDelete, onUpdate, onTurn }) {
             type="button"
             aria-pressed={idea.note === t}
             onClick={() => onUpdate(idea.id, { note: idea.note === t ? '' : t })}
-            className={`vs-spring rounded-full border px-2.5 py-0.5 text-xs active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
-              idea.note === t ? 'border-[#F5A6BA]/60 bg-[#F5A6BA]/15 text-[#F5A6BA]' : 'border-white/[0.08] bg-[#18181D] text-zinc-300 hover:text-[#FAFAFA]'
+            className={`vs-spring rounded-full border px-2.5 py-0.5 text-xs active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
+              idea.note === t ? 'border-[#F0789E]/60 bg-[#F0789E]/15 text-[#F0789E]' : 'border-white/[0.08] bg-[#18181D] text-zinc-300 hover:text-[#FAFAFA]'
             }`}
           >
             {t}
@@ -147,7 +147,7 @@ function IdeaCard({ idea, isNew, used, onDelete, onUpdate, onTurn }) {
               type="button"
               disabled={deleteLocked}
               onClick={handleConfirmDelete}
-              className="vs-spring rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#F43F5E] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185] disabled:opacity-50"
+              className="vs-spring rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#F43F5E] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185] disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
             >
               Delete
             </button>

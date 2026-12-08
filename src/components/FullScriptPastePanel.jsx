@@ -14,7 +14,7 @@ export const formatRuntime = (words) => {
 
 const SEVERITY_STYLE = {
   error: 'border-[#FB7185]/40 bg-[#E11D48]/15 text-rose-200',
-  warn: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  warn: 'border-[#D4A359]/40 bg-[#D4A359]/10 text-[#D4A359]',
   info: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
 };
 const TYPE_LABEL = { canon: 'Canon', banned: 'Kata dilarang', stiff: 'Kaku' };
@@ -28,7 +28,7 @@ const Chevron = ({ open }) => (
 function Badge({ children, tone = 'neutral', title }) {
   const tones = {
     neutral: 'border-white/[0.08] bg-[#18181D] text-zinc-200',
-    amber: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+    amber: 'border-[#D4A359]/40 bg-[#D4A359]/10 text-[#D4A359]',
     busy: 'border-sky-500/35 bg-sky-500/10 text-sky-300',
   };
   return (
@@ -54,17 +54,17 @@ function Report({ report, onClose }) {
         <span className="text-[13px] tabular-nums text-zinc-400">
           {report.lineCount} baris · {report.words} kata · {report.locked ? 'FASE = Act terkunci · ' : ''}{report.manual ? 'Manual AI Bridge (0 kuota)' : report.offline ? 'split lokal (tanpa AI)' : report.polish ? 'Gemini + AI Script Doctor' : 'Gemini'}
         </span>
-        <button type="button" onClick={onClose} className="vs-spring ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+        <button type="button" onClick={onClose} className="vs-spring ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
           Tutup
         </button>
       </div>
 
       {report.warnings?.map((w) => (
-        <p key={w} role="alert" className="mt-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[13px] text-amber-300">
+        <p key={w} role="alert" className="mt-2.5 rounded-md border border-[#D4A359]/40 bg-[#D4A359]/10 px-3 py-2 text-[13px] text-[#D4A359]">
           {w}
         </p>
       ))}
-      {report.error && <p className="mt-2.5 text-[13px] text-amber-300">Gemini gagal: {report.error}</p>}
+      {report.error && <p className="mt-2.5 text-[13px] text-[#D4A359]">Gemini gagal: {report.error}</p>}
 
       <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px]">
         {report.phaseCounts.map((p) => (
@@ -93,7 +93,7 @@ function Report({ report, onClose }) {
             ))}
           </ul>
           {issues.length > 8 && (
-            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-[13px] font-medium text-[#F5A6BA] hover:text-[#F9BDD0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+            <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-2 text-[13px] font-medium text-[#F0789E] hover:text-[#F490B0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
               {showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${issues.length})`}
             </button>
           )}
@@ -171,7 +171,7 @@ export default function FullScriptPastePanel({
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
           aria-controls={bodyId}
-          className="vs-touch vs-spring flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
+          className="vs-touch vs-spring flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
         >
           <Chevron open={expanded} />
           <span className="whitespace-nowrap text-sm font-semibold text-[#FAFAFA]">Full Script Input</span>
@@ -184,7 +184,7 @@ export default function FullScriptPastePanel({
           </Badge>
           {scanning && <Badge tone="busy">Scan lore…</Badge>}
           {!scanning && loreCount > 0 && (
-            <button type="button" onClick={onReviewLore} className="vs-spring rounded-full active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+            <button type="button" onClick={onReviewLore} className="vs-spring rounded-full active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
               <Badge tone="amber" title="Lore baru terdeteksi. Klik untuk lihat.">
                 {loreCount} lore baru
               </Badge>
@@ -198,7 +198,7 @@ export default function FullScriptPastePanel({
               type="button"
               onClick={onClear}
               disabled={busy}
-              className="vs-touch vs-spring whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1 text-xs font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-45"
+              className="vs-touch vs-spring whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1 text-xs font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
             >
               Clear
             </button>
@@ -208,7 +208,7 @@ export default function FullScriptPastePanel({
             onClick={onQuickSplit}
             disabled={!hasText || busy}
             title="Quick Split (0 Quota): local split, locks FASE/ACT headers 1:1 with no AI call."
-            className="vs-touch vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
+            className="vs-touch vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-xs font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100 disabled:active:scale-100"
           >
             <span>Quick Split</span>
             <span className={QUOTA_BADGE}>0 quota</span>
@@ -218,7 +218,7 @@ export default function FullScriptPastePanel({
             onClick={onToggleBridge}
             aria-pressed={bridgeOpen}
             title="Manual AI Bridge (0 Quota): copy prompt to a free web chat and paste JSON back."
-            className={`vs-touch vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
+            className={`vs-touch vs-spring inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
               bridgeOpen
                 ? 'border-[#34D399]/50 bg-[#34D399]/12 text-[#34D399]'
                 : 'border-white/[0.08] bg-[#18181D] text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA]'
@@ -233,7 +233,7 @@ export default function FullScriptPastePanel({
             type="button"
             onClick={runAutoStructure}
             disabled={!hasText || busy}
-            className="vs-touch vs-spring whitespace-nowrap rounded-lg bg-[#F5A6BA] px-3 py-1 text-xs font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] hover:bg-[#F9BDD0] active:bg-[#E88EA6] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 sm:text-[13px]"
+            className="vs-touch vs-spring whitespace-nowrap rounded-lg bg-[#FAFAFA] px-3 py-1 text-xs font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100 disabled:active:scale-100 sm:text-[13px]"
           >
             {busy ? busyText || 'Menyusun…' : 'AI Auto Structure'}
           </button>
@@ -246,9 +246,9 @@ export default function FullScriptPastePanel({
         </p>
       )}
       {showQuotaHint && (
-        <p className="border-t border-white/[0.06] px-3.5 py-2 text-[13px] text-amber-300">
+        <p className="border-t border-white/[0.06] px-3.5 py-2 text-[13px] text-[#D4A359]">
           API quota or server is the problem right now.{' '}
-          <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+          <button type="button" onClick={onToggleBridge} className="font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
             Open Manual AI Bridge (0 Quota)
           </button>{' '}
           to do the same job in a free web chat.
@@ -266,7 +266,7 @@ export default function FullScriptPastePanel({
           onChange={(e) => onTextChange(e.target.value)}
           spellCheck={false}
           placeholder="Tempel seluruh script (12–14 menit, ~1.500–1.850 kata) di sini…"
-          className="vs-script-text vs-smooth max-h-80 min-h-[10.5rem] w-full resize-y overflow-y-auto rounded-lg border border-white/[0.06] bg-[#18181D] px-3.5 py-2.5 text-[15px] leading-7 text-[#FAFAFA] placeholder:text-zinc-500 hover:border-white/[0.12] focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35"
+          className="vs-script-text vs-smooth max-h-80 min-h-[10.5rem] w-full resize-y overflow-y-auto rounded-lg border border-white/[0.06] bg-[#18181D] px-3.5 py-2.5 text-[15px] leading-7 text-[#FAFAFA] placeholder:text-zinc-500 hover:border-white/[0.12] focus:border-[#F0789E]/50 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/35"
         />
       </div>
 

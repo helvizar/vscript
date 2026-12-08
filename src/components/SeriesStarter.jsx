@@ -48,7 +48,7 @@ const TEMPLATES = [
 ];
 
 const Arrow = () => (
-  <svg width="40" height="24" viewBox="0 0 40 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-amber-500">
+  <svg width="40" height="24" viewBox="0 0 40 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-[#D4A359]">
     <path d="M2 12h34M28 4l8 8-8 8" />
   </svg>
 );
@@ -105,7 +105,7 @@ function Guide({ presets, episodes }) {
           <div key={title} className="flex min-w-0 flex-1 items-center gap-2">
             <div className={`min-w-0 flex-1 rounded-lg border p-3 ${done ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-[#27272a] bg-[#09090b]'}`}>
               <p className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/15 text-xs text-amber-300">{i + 1}</span>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F0789E]/15 text-xs text-[#F0789E]">{i + 1}</span>
                 {title}
                 {done && <span className="text-xs font-medium text-emerald-400">done</span>}
               </p>

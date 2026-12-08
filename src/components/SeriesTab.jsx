@@ -61,7 +61,7 @@ function PresetCard({ preset, onEdit, onDelete }) {
         <ul className="mt-2.5 space-y-1 text-sm text-zinc-400">
           {shown.map((e, i) => (
             <li key={i} className="flex gap-2">
-              <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+              <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-[#D4A359]" aria-hidden="true" />
               <span>{e}</span>
             </li>
           ))}
@@ -170,7 +170,7 @@ function ContinuitySection({ refreshKey, onPresetsChanged }) {
       </div>
 
       {draft && (
-        <div className="space-y-3 rounded-lg border border-amber-500/30 bg-[#09090b] p-4">
+        <div className="space-y-3 rounded-lg border border-[#D4A359]/30 bg-[#09090b] p-4">
           <h4 className="text-sm font-semibold text-zinc-100">{draft.isNew ? 'New continuity preset' : 'Edit continuity preset'}</h4>
 
           <Field id="cont-name" label="Series name">
@@ -335,7 +335,7 @@ function EpisodeSeriesSection({ episodes, presets, onEpisodeChange }) {
                       value={isLinked ? ep.continuityPresetId : ''}
                       onChange={(e) => onEpisodeChange?.(ep.id, { continuityPresetId: e.target.value })}
                       aria-label={`Series for ${ep.title || 'untitled episode'}`}
-                      className="min-h-[2.25rem] max-w-[14rem] rounded-lg border border-[#27272a] bg-[#121215] px-2 py-1.5 text-sm text-zinc-100 focus:border-[#F5A6BA]/50 focus:outline-none"
+                      className="min-h-[2.25rem] max-w-[14rem] rounded-lg border border-[#27272a] bg-[#121215] px-2 py-1.5 text-sm text-zinc-100 focus:border-[#F0789E]/50 focus:outline-none"
                     >
                       <option value="">No series</option>
                       {presets.map((p) => (
@@ -393,7 +393,7 @@ function RelationshipArc({ episodes, presets }) {
             <ol className="mt-2 space-y-2 border-l border-[#27272a] pl-3">
               {eps.map((ep, i) => (
                 <li key={ep.id} className="relative text-[13px]">
-                  <span className="absolute -left-[17px] top-1 h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+                  <span className="absolute -left-[17px] top-1 h-2 w-2 rounded-full bg-[#D4A359]" aria-hidden="true" />
                   <p className="text-zinc-300">Part {i + 1}: {ep.title || 'Untitled episode'}</p>
                   <p className={statusOf(ep.seriesRecap) ? 'text-zinc-500' : 'text-zinc-700'}>{statusOf(ep.seriesRecap) || 'No recap yet'}</p>
                 </li>

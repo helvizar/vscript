@@ -16,13 +16,13 @@ const RESERVED = /^(?:PAUSE|SFX|VOCAL|DEEP|WARM|WHISPER|SOFT|LOW\s*VOICE|FASE|AC
 
 export const DEFAULT_STORY_CHARACTERS = Object.freeze(['DIO', 'JULIAN']);
 
-/** Display colors. DIO is always the first (warm amber), then cool sky-cyan, soft emerald, violet and rose. */
+/** Display colors. DIO is always the first (signature rose), then ice sky blue, soft mint, soft lavender, and muted sand. */
 export const SPEAKER_COLORS = Object.freeze([
-  { key: 'amber', hex: '#fbbf24', label: 'warm amber' },
-  { key: 'sky', hex: '#38bdf8', label: 'sky cyan' },
-  { key: 'emerald', hex: '#6ee7b7', label: 'soft emerald' },
-  { key: 'violet', hex: '#c4b5fd', label: 'soft violet' },
-  { key: 'rose', hex: '#fda4af', label: 'soft rose' },
+  { key: 'rose', hex: '#F0789E', label: 'signature rose' },
+  { key: 'sky', hex: '#7DD3FC', label: 'ice sky blue' },
+  { key: 'mint', hex: '#6EE7B7', label: 'soft mint' },
+  { key: 'lavender', hex: '#C4B5FD', label: 'soft lavender' },
+  { key: 'sand', hex: '#D4A359', label: 'muted sand' },
 ]);
 
 export const cleanSpeakerName = (name) =>

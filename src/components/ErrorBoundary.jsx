@@ -114,14 +114,14 @@ export default class ErrorBoundary extends Component {
             <button
               type="button"
               onClick={this.handleReload}
-              className="vs-spring rounded-lg bg-[#F5A6BA] px-4 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70"
+              className="vs-spring rounded-lg bg-[#FAFAFA] px-4 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70"
             >
               Reload App
             </button>
             <button
               type="button"
               onClick={this.handleExportEmergency}
-              className="vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-4 py-2 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
+              className="vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-4 py-2 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
             >
               Export Emergency Backup
             </button>

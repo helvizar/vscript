@@ -87,7 +87,7 @@ export default function WpmCalibratorModal({ open, onClose, episode, onApply }) 
             <h2 id="wpm-title" className="text-lg font-semibold text-zinc-100">Calibrate WPM from Audio</h2>
             <p className="mt-0.5 text-[13px] text-zinc-500">Pick your edited voice-over. VScript reads only its length, in this browser. Nothing is uploaded and no API quota is used.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </header>
@@ -97,7 +97,7 @@ export default function WpmCalibratorModal({ open, onClose, episode, onApply }) 
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
             onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}
-            className={`rounded-xl border border-dashed p-4 text-center transition-colors ${drag ? 'border-amber-400 bg-amber-500/10' : 'border-[#3f3f46] bg-[#09090b]'}`}
+            className={`rounded-xl border border-dashed p-4 text-center transition-colors ${drag ? 'border-[#D4A359] bg-[#D4A359]/10' : 'border-[#3f3f46] bg-[#09090b]'}`}
           >
             <input id="wpm-audio-file" name="wpm-audio-file" ref={input} type="file" accept={WPM_ACCEPT} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} className="hidden" aria-label="Voice-over audio file" />
             <button type="button" onClick={() => input.current?.click()} className={BTN_AMBER}>{file ? 'Choose another audio file' : 'Choose audio file'}</button>
@@ -113,7 +113,7 @@ export default function WpmCalibratorModal({ open, onClose, episode, onApply }) 
             <Stat label="Current estimate" value={words ? formatDuration(current) : '--:--'} sub={cal ? `calibrated ${cal.wpm} WPM` : 'by vocal register'} />
           </div>
 
-          {words === 0 && <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-amber-300">This episode has no spoken script yet. Write or structure the 5 Acts first.</p>}
+          {words === 0 && <p className="rounded-lg border border-[#D4A359]/30 bg-[#D4A359]/5 px-3 py-2 text-sm text-[#D4A359]">This episode has no spoken script yet. Write or structure the 5 Acts first.</p>}
 
           {ready && (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4" aria-live="polite">
@@ -123,7 +123,7 @@ export default function WpmCalibratorModal({ open, onClose, episode, onApply }) 
               {pauses > 0 && applied !== pace && (
                 <p className="mt-1 text-[13px] text-zinc-400">Your script has {Math.round(pauses)}s of [PAUSE] tags, so the speaking pace without them is {applied} WPM. That is the value applied, so runtime and chapters land on your real audio length.</p>
               )}
-              {warn && <p className="mt-2 text-[13px] text-amber-300">{warn}</p>}
+              {warn && <p className="mt-2 text-[13px] text-[#D4A359]">{warn}</p>}
             </div>
           )}
         </div>

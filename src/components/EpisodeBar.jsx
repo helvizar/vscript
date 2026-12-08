@@ -10,10 +10,10 @@ import { BTN, BTN_AMBER, CARD, INPUT } from './ui.jsx';
 
 const BADGE = [
   'border border-white/[0.10] bg-[#18181D] text-zinc-200',
-  'border border-[#F5A6BA]/40 bg-[#F5A6BA]/12 text-[#F5A6BA]',
-  'border border-[#F5A6BA]/40 bg-[#F5A6BA]/12 text-[#F5A6BA]',
-  'border border-[#F5A6BA]/40 bg-[#F5A6BA]/12 text-[#F5A6BA]',
-  'border border-[#F5A6BA]/40 bg-[#F5A6BA]/12 text-[#F5A6BA]',
+  'border border-[#F0789E]/40 bg-[#F0789E]/12 text-[#F0789E]',
+  'border border-[#F0789E]/40 bg-[#F0789E]/12 text-[#F0789E]',
+  'border border-[#F0789E]/40 bg-[#F0789E]/12 text-[#F0789E]',
+  'border border-[#F0789E]/40 bg-[#F0789E]/12 text-[#F0789E]',
   'border border-[#34D399]/40 bg-[#34D399]/12 text-[#34D399]',
 ];
 
@@ -178,7 +178,7 @@ export default function EpisodeBar({
                 }}
                 maxLength={140}
                 aria-label="Episode title"
-                className={`${INPUT} !min-h-[2.05rem] !border-[#F5A6BA]/60 !py-1 font-medium`}
+                className={`${INPUT} !min-h-[2.05rem] !border-[#F0789E]/60 !py-1 font-medium`}
               />
             </div>
           ) : (
@@ -189,7 +189,7 @@ export default function EpisodeBar({
                 name="episode-select"
                 value={episode.id}
                 onChange={(e) => onSelect(e.target.value)}
-                className="vs-touch vs-smooth min-h-[2.05rem] min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-sm font-medium text-[#FAFAFA] hover:border-white/[0.14] hover:bg-[#202027] focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35 sm:w-[16.5rem] lg:w-[18.5rem] xl:w-[21.5rem]"
+                className="vs-touch vs-smooth min-h-[2.05rem] min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#18181D] px-2.5 py-1 text-sm font-medium text-[#FAFAFA] hover:border-white/[0.14] hover:bg-[#202027] focus:border-[#F0789E]/50 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/35 sm:w-[16.5rem] lg:w-[18.5rem] xl:w-[21.5rem]"
               >
                 {episodes.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -287,11 +287,11 @@ export default function EpisodeBar({
                 <div className="my-1 border-t border-white/[0.06]" role="separator" />
                 <button type="button" role="menuitem" onClick={() => runAndClose(() => onExport?.('md'))} className={MENU_ITEM}>
                   <span>Export Episode</span>
-                  <span className="font-mono text-xs font-semibold text-[#F5A6BA]">.md</span>
+                  <span className="font-mono text-xs font-semibold text-[#F0789E]">.md</span>
                 </button>
                 <button type="button" role="menuitem" onClick={() => runAndClose(() => onExport?.('txt'))} className={MENU_ITEM}>
                   <span>Export Episode</span>
-                  <span className="font-mono text-xs font-semibold text-[#F5A6BA]">.txt</span>
+                  <span className="font-mono text-xs font-semibold text-[#F0789E]">.txt</span>
                 </button>
               </div>
             )}
@@ -361,7 +361,7 @@ export default function EpisodeBar({
                         type="button"
                         disabled={deleteLocked}
                         onClick={handleConfirmDelete}
-                        className="vs-spring flex-1 rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#F43F5E] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185] disabled:opacity-50"
+                        className="vs-spring flex-1 rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#F43F5E] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FB7185] disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
                       >
                         Delete
                       </button>

@@ -22,11 +22,11 @@ const WpmCalibratorModal = lazy(() => import('./WpmCalibratorModal.jsx'));
 
 function PinnedBanner({ pinned, onUnpin }) {
   return (
-    <div role="note" className="rounded-xl border border-[#F5A6BA]/30 bg-[#F5A6BA]/[0.05] px-3.5 py-2.5">
+    <div role="note" className="rounded-xl border border-[#F0789E]/30 bg-[#F0789E]/[0.05] px-3.5 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-[#F5A6BA]">Pinned director rules</h3>
+        <h3 className="text-sm font-semibold text-[#F0789E]">Pinned director rules</h3>
         <span className="text-xs text-zinc-400">from the review of “{pinned.episodeTitle || 'previous episode'}”. Sent to every AI prompt.</span>
-        <button type="button" onClick={onUnpin} className="vs-spring ml-auto rounded-md px-2 py-0.5 text-xs text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">Unpin</button>
+        <button type="button" onClick={onUnpin} className="vs-spring ml-auto rounded-md px-2 py-0.5 text-xs text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">Unpin</button>
       </div>
       <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-[13px] text-zinc-200">
         {pinned.rules.map((r, i) => <li key={i}>{r}</li>)}
@@ -58,7 +58,7 @@ function ZenCueStrip({ target, onInsert }) {
           title={c.hint}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onInsert(c.tag, 0)}
-          className="vs-spring rounded-full border px-2 py-0.5 font-mono text-[11.5px] font-medium hover:brightness-125 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
+          className="vs-spring rounded-full border px-2 py-0.5 font-mono text-[11.5px] font-medium hover:brightness-125 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
           style={{ color: c.hex, borderColor: `${c.hex}66`, backgroundColor: `${c.hex}14` }}
         >
           {c.tag}

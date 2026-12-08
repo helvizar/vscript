@@ -7,7 +7,7 @@ import { loadDailyWords, loadFocusTimer, saveDailyWords, saveFocusTimer } from '
 // Focus Sprint Timer (Pomodoro) + Daily Word Target, shown in the top bar. Device-local, no API calls.
 
 const BTN =
-  'vs-spring inline-flex h-6 w-6 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-40';
+  'vs-spring inline-flex h-6 w-6 xl:h-7 xl:w-7 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:bg-[#16161B] disabled:text-[#52525B] disabled:opacity-100';
 const Icon = ({ d, fill }) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 );
@@ -193,7 +193,7 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
   const total = modeMs(timer.mode);
   const modeCls = (m) => {
     const active = timer.mode === m;
-    return `vs-spring inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium tabular-nums active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed ${
+    return `vs-spring inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium tabular-nums active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed ${
       active
         ? 'bg-[#1E1E26] text-[#FAFAFA] ring-1 ring-inset ring-white/[0.10]'
         : 'text-zinc-400 hover:text-zinc-100 disabled:hover:text-zinc-400'
@@ -207,17 +207,17 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
         aria-label="Focus sprint timer"
         className={`flex items-center gap-0.5 rounded-full border bg-[#111114] py-0.5 pl-1 pr-1 vs-smooth xl:gap-1 xl:pl-1.5 ${
           alerting
-            ? 'border-[#F5A6BA] ring-2 ring-[#F5A6BA]/40'
+            ? 'border-[#F0789E] ring-2 ring-[#F0789E]/40'
             : running
               ? timer.mode === 'focus'
-                ? 'border-[#F5A6BA]/50'
+                ? 'border-[#F0789E]/50'
                 : 'border-[#34D399]/50'
               : 'border-white/[0.08]'
         }`}
       >
         <span className="hidden items-center gap-0.5 xl:flex" role="group" aria-label="Timer mode">
           <button type="button" onClick={() => changeMode('focus')} disabled={running} aria-pressed={timer.mode === 'focus'} title={running ? 'Pause or reset to change mode' : 'Focus sprint: 25 minutes'} className={modeCls('focus')}>
-            {timer.mode === 'focus' && <span className="h-1.5 w-1.5 rounded-full bg-[#F5A6BA]" aria-hidden="true" />}
+            {timer.mode === 'focus' && <span className="h-1.5 w-1.5 rounded-full bg-[#F0789E]" aria-hidden="true" />}
             <span>{MODE_LABELS.focus}</span>
           </button>
           <button type="button" onClick={() => changeMode('break')} disabled={running} aria-pressed={timer.mode === 'break'} title={running ? 'Pause or reset to change mode' : 'Short break: 5 minutes'} className={modeCls('break')}>
@@ -226,7 +226,7 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
           </button>
         </span>
         <span role="timer" aria-label={`${timer.mode === 'focus' ? 'Focus' : 'Break'} time left`} className="min-w-[2.8rem] text-center font-mono text-[13px] font-semibold tabular-nums text-[#FAFAFA] xl:min-w-[3.1rem] xl:text-[14px]" title={`${Math.round((1 - left / total) * 100)}% done`}>{fmtMmSs(left)}</span>
-        <button type="button" onClick={toggle} aria-label={running ? 'Pause timer' : 'Start timer'} title={running ? 'Pause' : timer.status === 'paused' ? 'Resume' : 'Start'} className={`${BTN} ${running ? 'bg-[#1E1E26] text-[#FAFAFA]' : 'bg-[#F5A6BA] !text-[#09090B] hover:!bg-[#F9BDD0]'}`}><Icon d={running ? PAUSE : PLAY} fill /></button>
+        <button type="button" onClick={toggle} aria-label={running ? 'Pause timer' : 'Start timer'} title={running ? 'Pause' : timer.status === 'paused' ? 'Resume' : 'Start'} className={`${BTN} ${running ? 'bg-[#1E1E26] text-[#FAFAFA]' : 'bg-[#FAFAFA] !text-[#09090B] hover:!bg-[#E4E4E7] active:!bg-[#D4D4D8]'}`}><Icon d={running ? PAUSE : PLAY} fill /></button>
         <button type="button" onClick={reset} aria-label="Reset timer" title="Reset" className={BTN} disabled={timer.status === 'idle' && left === total}><Icon d={RESET} /></button>
         <button type="button" onClick={() => commit({ ...timer, sound: !timer.sound })} aria-pressed={timer.sound} aria-label={timer.sound ? 'Mute completion chime' : 'Unmute completion chime'} title={timer.sound ? 'Chime on' : 'Chime off'} className={`${BTN} hidden xl:inline-flex`}><Icon d={timer.sound ? SPEAKER : MUTE} /></button>
         <span className="hidden rounded-full border border-white/[0.08] bg-[#18181D] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-200 xl:inline-block xl:px-2 xl:text-[12px]" title={`${timer.sessions} focus ${timer.sessions === 1 ? 'sprint' : 'sprints'} finished today`} aria-label={`${timer.sessions} sprints finished today`}>×{timer.sessions}</span>
@@ -234,11 +234,11 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
 
       <div className="relative">
         {editing ? (
-          <form onSubmit={saveGoal} className="vs-pop-in flex items-center gap-1.5 rounded-full border border-[#F5A6BA]/50 bg-[#111114] py-0.5 pl-3 pr-1" onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setEditing(false))}>
+          <form onSubmit={saveGoal} className="vs-pop-in flex items-center gap-1.5 rounded-full border border-[#F0789E]/50 bg-[#111114] py-0.5 pl-3 pr-1" onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setEditing(false))}>
             <label htmlFor="daily-goal" className="text-[12px] text-zinc-300">Goal</label>
-            <input id="daily-goal" name="daily-goal" type="number" min="100" max="20000" step="50" value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} autoFocus className="w-20 rounded bg-[#18181D] px-1.5 py-0.5 text-[13px] tabular-nums text-[#FAFAFA] focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/60" />
+            <input id="daily-goal" name="daily-goal" type="number" min="100" max="20000" step="50" value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} autoFocus className="w-20 rounded bg-[#18181D] px-1.5 py-0.5 text-[13px] tabular-nums text-[#FAFAFA] focus:outline-none focus:ring-1 focus:ring-[#F0789E]/60" />
             <span className="text-[12px] text-zinc-400">kata</span>
-            <button type="submit" className="vs-spring rounded-full bg-[#F5A6BA] px-2.5 py-0.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70">Save</button>
+            <button type="submit" className="vs-spring rounded-full bg-[#FAFAFA] px-2.5 py-0.5 text-[12px] font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70">Save</button>
           </form>
         ) : (
           <button
@@ -246,11 +246,11 @@ const FocusWidget = memo(function FocusWidget({ episodes, liveSessions, notify, 
             onClick={() => { setGoalDraft(String(goal)); setEditing(true); }}
             title="Net new words written or structured today. Click to change the daily goal. Resets at midnight."
             aria-label={`Daily word target: ${fmtWords(r.written)} of ${fmtWords(goal)} words today. Click to edit the goal`}
-            className={`vs-spring flex flex-col rounded-full border bg-[#111114] px-2.5 py-1 text-left hover:border-white/[0.14] hover:bg-[#18181D] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 xl:px-3 ${hit ? 'border-[#34D399]/50' : 'border-white/[0.08]'}`}
+            className={`vs-spring flex flex-col rounded-full border bg-[#111114] px-2.5 py-1 text-left hover:border-white/[0.14] hover:bg-[#18181D] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 xl:px-3 ${hit ? 'border-[#34D399]/50' : 'border-white/[0.08]'}`}
           >
             <span className={`whitespace-nowrap text-[12px] font-medium tabular-nums xl:text-[13px] ${hit ? 'text-[#34D399]' : 'text-zinc-200'}`}>{hit && '✓ '}{fmtWords(r.written)} / {fmtWords(goal)} kata</span>
             <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Daily word progress" className="mt-0.5 block h-0.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-              <span className={`block h-full vs-smooth ${hit ? 'bg-[#34D399]' : 'bg-[#F5A6BA]'}`} style={{ width: `${pct}%` }} />
+              <span className={`block h-full vs-smooth ${hit ? 'bg-[#34D399]' : 'bg-[#F0789E]'}`} style={{ width: `${pct}%` }} />
             </span>
           </button>
         )}

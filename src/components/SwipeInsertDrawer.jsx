@@ -32,7 +32,7 @@ export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
 
   return (
     <section className="rounded-xl border border-[#27272a] bg-[#121215]">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="swipe-drawer" className="flex w-full items-center gap-2 px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="swipe-drawer" className="flex w-full items-center gap-2 px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F0789E]/60">
         <Chevron open={open} />
         <span className="text-[15px] font-semibold text-zinc-100">Insert from Hook Bank</span>
         <Pill>{items.length} saved</Pill>
@@ -46,7 +46,7 @@ export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
             <>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by trope">
                 {['all', ...SWIPE_TROPES].map((t) => (
-                  <button key={t} type="button" aria-pressed={trope === t} onClick={() => setTrope(t)} className={`rounded-full border px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${trope === t ? 'border-amber-500/60 bg-amber-500/10 text-amber-300' : 'border-[#27272a] text-zinc-400 hover:text-zinc-200'}`}>
+                  <button key={t} type="button" aria-pressed={trope === t} onClick={() => setTrope(t)} className={`rounded-full border px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${trope === t ? 'border-[#D4A359]/60 bg-[#D4A359]/10 text-[#D4A359]' : 'border-[#27272a] text-zinc-400 hover:text-zinc-200'}`}>
                     {t === 'all' ? 'All' : t}
                   </button>
                 ))}
@@ -59,7 +59,7 @@ export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
                     const on = picked?.id === s.id;
                     return (
                       <li key={s.id}>
-                        <button type="button" onClick={() => pick(s)} aria-pressed={on} className={`w-full rounded-lg border px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${on ? 'border-amber-500/60 bg-amber-500/5' : 'border-[#27272a] bg-[#09090b] hover:border-zinc-600'}`}>
+                        <button type="button" onClick={() => pick(s)} aria-pressed={on} className={`w-full rounded-lg border px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${on ? 'border-[#D4A359]/60 bg-[#D4A359]/5' : 'border-[#27272a] bg-[#09090b] hover:border-zinc-600'}`}>
                           <span className="block truncate text-sm text-zinc-100">{s.title || s.thumbnail.mainHook}</span>
                           <span className="block truncate text-xs text-zinc-500">{s.trope}{s.thumbnail.mainHook && s.title ? ` · ${s.thumbnail.mainHook}` : ''}</span>
                         </button>
@@ -69,7 +69,7 @@ export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
                 </ul>
               )}
               {picked && (
-                <div className="space-y-2.5 rounded-lg border border-amber-500/30 bg-[#09090b] p-3">
+                <div className="space-y-2.5 rounded-lg border border-[#D4A359]/30 bg-[#09090b] p-3">
                   <p className="text-[13px] text-zinc-400">Adapt the wording first, then insert. The saved entry is not changed.</p>
                   <div>
                     <label htmlFor="swipe-title" className="text-[13px] font-medium text-zinc-300">Title</label>
@@ -83,7 +83,7 @@ export default function SwipeInsertDrawer({ items, episode, patch, notify }) {
                       </div>
                     ))}
                   </div>
-                  {picked.hook && <p className="text-[13px] text-zinc-400"><span className="font-medium text-amber-300">30s hook · </span>{picked.hook}</p>}
+                  {picked.hook && <p className="text-[13px] text-zinc-400"><span className="font-medium text-[#D4A359]">30s hook · </span>{picked.hook}</p>}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={insertTitle} disabled={!picked.title.trim()} className={BTN_AMBER}>Insert as title</button>
                     <button type="button" onClick={insertLayers} disabled={!hasLayers} className={BTN_AMBER}>Insert 3 thumbnail layers</button>

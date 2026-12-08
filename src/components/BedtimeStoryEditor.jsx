@@ -160,31 +160,39 @@ export default function BedtimeStoryEditor({ session, onChange, notify, hasKey, 
           <div>
             <p className="text-sm font-medium text-zinc-200">Cast</p>
             <ul className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="Characters">
-              {story.characters.map((name) => (
-                <li key={name} className="inline-flex items-center overflow-hidden rounded-full border border-[#27272a] bg-[#09090b]">
-                  <button
-                    type="button"
-                    onClick={() => insertSpeaker(name)}
-                    title={`Insert [${name}]: at the cursor`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    className="vs-touch inline-flex items-center gap-1.5 py-1 pl-2.5 pr-2 text-[13px] font-semibold text-zinc-100 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60"
+              {story.characters.map((name) => {
+                const hex = colors.get(name)?.hex || '#A1A1AA';
+                return (
+                  <li
+                    key={name}
+                    className="inline-flex items-center overflow-hidden rounded-full border"
+                    style={{ borderColor: `${hex}40`, backgroundColor: `${hex}1A` }}
                   >
-                    <Swatch hex={colors.get(name)?.hex || '#a1a1aa'} />[{name}]:
-                  </button>
-                  {story.characters.length > 1 && (
-                    <button type="button" onClick={() => removeCharacter(name)} aria-label={`Remove ${name} from the cast`} className="px-2 py-1 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500/60">
-                      <span aria-hidden="true">✕</span>
+                    <button
+                      type="button"
+                      onClick={() => insertSpeaker(name)}
+                      title={`Insert [${name}]: at the cursor`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      className="vs-touch inline-flex items-center gap-1.5 py-1 pl-2.5 pr-2 text-[13px] font-semibold hover:brightness-125 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F0789E]/60"
+                      style={{ color: hex }}
+                    >
+                      <Swatch hex={hex} />[{name}]:
                     </button>
-                  )}
-                </li>
-              ))}
+                    {story.characters.length > 1 && (
+                      <button type="button" onClick={() => removeCharacter(name)} aria-label={`Remove ${name} from the cast`} className="px-2 py-1 text-zinc-400 hover:text-[#FB7185] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F0789E]/60">
+                        <span aria-hidden="true">✕</span>
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             <div className="mt-2 flex gap-2">
               <label htmlFor={ids.name} className="sr-only">New character name</label>
               <input id={ids.name} value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addCharacter()} placeholder="Custom character, e.g. RAYA" maxLength={24} className={`${INPUT} !py-1.5`} />
               <button type="button" onClick={addCharacter} disabled={!newName.trim()} className={BTN}>Add</button>
             </div>
-            <p className="mt-1.5 text-[13px] text-zinc-500">Click a name to insert its tag at the cursor. DIO is warm amber, the 2nd character sky cyan, the 3rd soft emerald.</p>
+            <p className="mt-1.5 text-[13px] text-zinc-500">Click a name to insert its tag at the cursor. DIO is signature rose, the 2nd character ice sky blue, the 3rd soft mint, and the 4th+ soft lavender.</p>
           </div>
 
           <div>
@@ -204,12 +212,19 @@ export default function BedtimeStoryEditor({ session, onChange, notify, hasKey, 
                 {stats.words.toLocaleString()} words · ~{stats.minutes.toFixed(1)} min
               </Pill>
               <span className="text-zinc-500">target {storyMinutes} min</span>
-              {stats.speakers.map((s) => (
-                <span key={s.name} className="inline-flex items-center gap-1 rounded-full border border-[#27272a] px-2 py-0.5 text-xs tabular-nums text-zinc-300">
-                  <Swatch hex={colors.get(s.name)?.hex || '#a1a1aa'} />
-                  {s.name} {s.lines}
-                </span>
-              ))}
+              {stats.speakers.map((s) => {
+                const hex = colors.get(s.name)?.hex || '#A1A1AA';
+                return (
+                  <span
+                    key={s.name}
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums"
+                    style={{ borderColor: `${hex}40`, backgroundColor: `${hex}1A`, color: hex }}
+                  >
+                    <Swatch hex={hex} />
+                    {s.name} {s.lines}
+                  </span>
+                );
+              })}
               {stats.untagged > 0 && <Pill tone="warn" title="Lines after a blank line need their own [NAME]: tag to get a speaker.">{stats.untagged} untagged</Pill>}
             </div>
           </div>
@@ -259,9 +274,9 @@ export default function BedtimeStoryEditor({ session, onChange, notify, hasKey, 
             <button type="button" onClick={runLocal} disabled={busy} className={BTN}>Local Template (0 Quota)</button>
             <button type="button" onClick={copyPrompt} disabled={busy} className={BTN}>Copy Prompt (0 Quota)</button>
           </div>
-          {!hasKey && <p className="text-[13px] text-amber-400">AI Generate needs a Gemini key in Settings. The local template and Copy Prompt work without one.</p>}
-          <details className="rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2">
-            <summary className="cursor-pointer text-[13px] font-medium text-zinc-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">Paste AI JSON (from Copy Prompt)</summary>
+          {!hasKey && <p className="text-[13px] text-[#D4A359]">AI Generate needs a Gemini key in Settings. The local template and Copy Prompt work without one.</p>}
+          <details className="rounded-lg border border-white/[0.06] bg-[#09090B] px-3 py-2">
+            <summary className="cursor-pointer text-[13px] font-medium text-zinc-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">Paste AI JSON (from Copy Prompt)</summary>
             <div className="mt-2 space-y-2">
               <label htmlFor={`${ids.script}-json`} className="sr-only">AI JSON</label>
               <textarea id={`${ids.script}-json`} value={pasted} onChange={(e) => setPasted(e.target.value)} rows={4} placeholder='{ "title": "...", "outline": "...", "script": "[DIO]: ..." }' className={`${INPUT} resize-y font-mono !text-xs`} />

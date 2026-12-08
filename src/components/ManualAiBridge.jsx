@@ -43,9 +43,9 @@ const STEPS = [
 ];
 
 const BTN =
-  'vs-touch vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-1.5 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-1.5 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 const BTN_PRIMARY =
-  'vs-touch vs-spring rounded-lg bg-[#F5A6BA] px-4 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:bg-[#E88EA6] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring rounded-lg bg-[#FAFAFA] px-4 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 export default function ManualAiBridge({ scriptText = '', seriesContext = '', onApply, onClose }) {
   const [jsonText, setJsonText] = useState('');
@@ -101,7 +101,7 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
         <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[13px] font-medium text-emerald-300">0 API quota</span>
         {seriesContext && <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[13px] text-sky-300">Series recap included</span>}
         {onClose && (
-          <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+          <button type="button" onClick={onClose} className="ml-auto rounded-md px-2 py-1 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
             Close
           </button>
         )}
@@ -110,7 +110,7 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
       <ol className="grid gap-3 p-4 sm:grid-cols-3">
         {STEPS.map((s, i) => (
           <li key={s.title} className="rounded-lg border border-[#27272a] bg-[#09090b] p-3">
-            <p className="text-[13px] font-semibold uppercase tracking-wide text-amber-400">Step {i + 1}</p>
+            <p className="text-[13px] font-semibold uppercase tracking-wide text-[#D4A359]">Step {i + 1}</p>
             <h4 className="mt-0.5 text-sm font-semibold text-zinc-100">{s.title}</h4>
             <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-400">{s.body}</p>
           </li>
@@ -128,7 +128,7 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
         </div>
         {copyFailed && prompt && (
           <div>
-            <p className="mb-1 text-[13px] text-amber-300">Your browser blocked copying. Select all the text below and copy it by hand.</p>
+            <p className="mb-1 text-[13px] text-[#D4A359]">Your browser blocked copying. Select all the text below and copy it by hand.</p>
             <textarea id={`${jsonId}-prompt`} name="manual-ai-prompt" readOnly value={prompt.text} onFocus={(e) => e.target.select()} rows={6} className="w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 font-mono text-[13px] text-zinc-300" aria-label="AI prompt" />
           </div>
         )}
@@ -148,7 +148,7 @@ export default function ManualAiBridge({ scriptText = '', seriesContext = '', on
             spellCheck={false}
             rows={8}
             placeholder={'{ "lineCount": 120, "phases": [ ... ] }'}
-            className="vs-smooth max-h-96 w-full resize-y rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 font-mono text-[13px] leading-5 text-[#FAFAFA] placeholder:text-zinc-500 focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35"
+            className="vs-smooth max-h-96 w-full resize-y rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 font-mono text-[13px] leading-5 text-[#FAFAFA] placeholder:text-zinc-500 focus:border-[#F0789E]/50 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/35"
           />
         </div>
 

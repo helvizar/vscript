@@ -17,20 +17,20 @@ import {
 
 const INPUT =
   'w-full rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
-  'focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40 disabled:cursor-not-allowed disabled:opacity-50';
+  'focus:border-[#F0789E]/55 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/40 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 const BUTTON_GHOST =
   'rounded-lg border border-[#27272a] bg-[#09090b] px-3 py-2 text-sm font-medium text-zinc-200 transition-colors ' +
-  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 
 const TONES = {
   ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
-  warn: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
+  warn: 'border-[#D4A359]/30 bg-[#D4A359]/10 text-[#D4A359]',
   bad: 'border-rose-500/30 bg-rose-500/10 text-rose-400',
   idle: 'border-zinc-700 bg-zinc-800/50 text-zinc-400',
 };
-const DOTS = { ok: 'bg-emerald-400', warn: 'bg-amber-400', bad: 'bg-rose-400', idle: 'bg-zinc-500' };
+const DOTS = { ok: 'bg-emerald-400', warn: 'bg-[#D4A359]', bad: 'bg-rose-400', idle: 'bg-zinc-500' };
 
 function Badge({ tone, children }) {
   return (
@@ -113,7 +113,7 @@ const EyeIcon = ({ off }) => (
 
 const ICON_BTN =
   'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#27272a] bg-[#09090b] text-zinc-300 transition-colors ' +
-  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60';
 
 /** One masked secret input with its own eye toggle. With maskedPreview, a hidden filled key shows e.g. "AIza••••"; without it the field is a plain type="password" input. */
 function SecretInput({ id, label, value, onChange, shown, onToggle, placeholder, inputRef, onPaste, right, maskedPreview = true }) {
@@ -222,7 +222,7 @@ function BackupSection({ onImported }) {
           Everything lives in this browser, so export a backup before clearing site data or switching computers. The file holds episodes (with release dates), calendar plans, lore, series presets, Live Studio sessions with the Q&A deck and supporters sheet, the Hook & Title Bank, the Idea Vault and pinned rules.
         </p>
         <p className="mt-1 text-[13px] text-zinc-400" aria-live="polite">
-          Last backed up: <span className={lastBackup ? 'text-emerald-400' : 'text-amber-400'}>{lastBackup ? new Date(lastBackup).toLocaleString() : 'never'}</span>
+          Last backed up: <span className={lastBackup ? 'text-emerald-400' : 'text-[#D4A359]'}>{lastBackup ? new Date(lastBackup).toLocaleString() : 'never'}</span>
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -243,7 +243,7 @@ function BackupSection({ onImported }) {
       </div>
 
       {pending && (
-        <div role="alertdialog" aria-label="Confirm backup import" className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+        <div role="alertdialog" aria-label="Confirm backup import" className="space-y-2 rounded-lg border border-[#D4A359]/30 bg-[#D4A359]/5 p-3">
           <p className="text-sm text-zinc-200">
             <b>{pending.name}</b>
             {pending.info.exportedAt ? ` · exported ${new Date(pending.info.exportedAt).toLocaleString()}` : ''}
@@ -255,7 +255,7 @@ function BackupSection({ onImported }) {
             {mode === 'replace' ? 'Replace mode deletes your current episodes, presets, decks and ideas first.' : 'Merge keeps your current data. The file wins when the same episode or idea exists in both.'}
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={confirmImport} className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+            <button type="button" onClick={confirmImport} className="rounded-lg bg-[#FAFAFA] px-3 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
               {mode === 'replace' ? 'Replace and restore' : 'Restore backup'}
             </button>
             <button type="button" onClick={() => setPending(null)} className={BUTTON_GHOST}>
@@ -445,7 +445,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+            className="rounded-lg p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
@@ -465,7 +465,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                   hint={
                     <>
                       Keys are hidden by default: use the eye button to show one. Paste several keys at once, one per line. Get free keys at{' '}
-                      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline-offset-2 hover:underline">
+                      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
                         aistudio.google.com/apikey
                       </a>
                       . Model detection uses the first key.
@@ -516,7 +516,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                     type="button"
                     onClick={handleDetectClick}
                     disabled={checking}
-                    className="vs-spring w-full rounded-lg bg-[#F5A6BA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-55"
+                    className="vs-spring w-full rounded-lg bg-[#FAFAFA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
                   >
                     {checking ? 'Detecting models...' : 'Detect and select latest model (Hydrogen / Flash)'}
                   </button>
@@ -568,7 +568,7 @@ export default function IntegrationsModal({ open, onClose, onSaved, onRestored }
                   hint={
                     <>
                       In{' '}
-                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline-offset-2 hover:underline">
+                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer" className="text-[#D4A359] underline-offset-2 hover:underline">
                         Google Cloud Console
                       </a>{' '}
                       create an OAuth client ID of type Web application, and add{' '}

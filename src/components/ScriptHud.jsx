@@ -44,7 +44,7 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
           value={reg}
           onChange={(e) => onPronounChange(e.target.value)}
           aria-label="Pronoun register"
-          className="vs-smooth min-w-0 max-w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1 text-xs text-[#FAFAFA] hover:border-white/[0.14] hover:bg-[#202027] focus:border-[#F5A6BA]/50 focus:outline-none xl:text-[13px]"
+          className="vs-smooth min-w-0 max-w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-2 py-1 text-xs text-[#FAFAFA] hover:border-white/[0.14] hover:bg-[#202027] focus:border-[#F0789E]/50 focus:outline-none xl:text-[13px]"
         >
           {PRONOUN_REGISTERS.map((r) => <option key={r} value={r}>{r}</option>)}
           {!PRONOUN_REGISTERS.includes(reg) && <option value={reg}>{reg}</option>}
@@ -70,7 +70,7 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
           <button
             type="button"
             onClick={onOpenAudit}
-            className={`${BTN_SMALL} !px-2 !py-0.5 !text-xs ${totalFlags ? '!border-amber-500/40 !text-amber-300 hover:!bg-amber-500/10' : ''}`}
+            className={`${BTN_SMALL} !px-2 !py-0.5 !text-xs ${totalFlags ? '!border-[#D4A359]/40 !text-[#D4A359] hover:!bg-[#D4A359]/10' : ''}`}
           >
             View all flags{totalFlags > 0 ? ` (${totalFlags})` : ''}
           </button>
@@ -87,7 +87,7 @@ export default function ScriptHud({ episode, episodes = [], extraIssues = [], on
       </div>
       <FreshnessCheck episode={episode} episodes={episodes} />
       <details className="group mt-2.5 border-t border-white/[0.06] pt-2">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-0.5 text-xs font-medium text-zinc-300 hover:text-[#FAFAFA] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-0.5 text-xs font-medium text-zinc-300 hover:text-[#FAFAFA] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
           <span>Dio Canon Summary</span>
           <span className="text-zinc-400 vs-smooth group-open:rotate-180" aria-hidden="true">▾</span>
         </summary>

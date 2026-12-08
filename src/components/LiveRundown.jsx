@@ -19,14 +19,14 @@ const TrashIcon = () => (
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
   </svg>
 );
-const ICON_BTN = 'inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#27272a] bg-[#09090b] text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:cursor-not-allowed disabled:opacity-30';
+const ICON_BTN = 'vs-spring inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/[0.08] bg-[#18181D] text-zinc-300 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:opacity-100';
 
 function TimerHud({ segments, timer, setTimer, running, setRunning, auto, setAuto, startTime }) {
   const v = timerView(timer, segments);
   const done = !segments.length;
   const pct = v.seg ? Math.min(100, (timer.segElapsed / (v.seg.minutes * 60)) * 100) : 0;
   const warn = !v.over && v.segRemaining <= 60 && running;
-  const tone = v.over ? 'text-rose-400' : warn ? 'text-amber-300' : 'text-zinc-50';
+  const tone = v.over ? 'text-[#FB7185]' : warn ? 'text-[#D4A359]' : 'text-[#FAFAFA]';
   const last = timer.idx >= segments.length - 1;
 
   return (
@@ -35,19 +35,18 @@ function TimerHud({ segments, timer, setTimer, running, setRunning, auto, setAut
       hint={v.seg ? `Segment ${timer.idx + 1} of ${segments.length}` : 'Add a segment to start the timer.'}
       action={
         <label htmlFor="live-rundown-autoadvance" className="flex cursor-pointer items-center gap-2 text-[13px] text-zinc-400">
-          <input id="live-rundown-autoadvance" name="live-rundown-autoadvance" type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="accent-[#F5A6BA]" />
+          <input id="live-rundown-autoadvance" name="live-rundown-autoadvance" type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="accent-[#F0789E]" />
           Auto-advance
         </label>
       }
-      className="border-amber-500/30"
     >
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-amber-300">{v.seg ? v.seg.name : 'No segment'}</p>
+          <p className="truncate text-sm font-medium text-[#F0789E]">{v.seg ? v.seg.name : 'No segment'}</p>
           <p role="timer" aria-live="off" aria-label="Segment time remaining" className={`font-mono text-5xl font-semibold leading-none tabular-nums ${tone}`}>
             {formatClock(v.segRemaining, { overrun: true })}
           </p>
-          <p className={`mt-1 text-[13px] ${v.over ? 'text-rose-400' : 'text-zinc-500'}`}>{v.over ? 'Over this segment. Move on when ready.' : 'left in this segment'}</p>
+          <p className={`mt-1 text-[13px] ${v.over ? 'text-[#FB7185]' : 'text-zinc-500'}`}>{v.over ? 'Over this segment. Move on when ready.' : 'left in this segment'}</p>
         </div>
         <dl className="ml-auto grid grid-cols-2 gap-x-5 gap-y-0.5 text-sm">
           <dt className="text-zinc-500">Stream clock</dt>
@@ -62,8 +61,8 @@ function TimerHud({ segments, timer, setTimer, running, setRunning, auto, setAut
           )}
         </dl>
       </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#09090b]" aria-hidden="true">
-        <div className={`h-full rounded-full ${v.over ? 'bg-rose-500' : 'bg-amber-500'}`} style={{ width: `${v.over ? 100 : pct}%` }} />
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#18181D]" aria-hidden="true">
+        <div className={`h-full rounded-full ${v.over ? 'bg-[#E11D48]' : 'bg-[#F0789E]'}`} style={{ width: `${v.over ? 100 : pct}%` }} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setRunning((r) => !r)} disabled={done} className={BTN_AMBER}>
@@ -97,9 +96,9 @@ function TimerHud({ segments, timer, setTimer, running, setRunning, auto, setAut
 function SegmentRow({ seg, index, count, startMin, startTime, active, running, open, onToggle, onEdit, onMove, onRemove, onJump }) {
   const clock = clockAt(startTime, startMin);
   return (
-    <li className={`rounded-xl border p-3 transition-colors ${active ? 'border-amber-500/60 bg-amber-500/5' : 'border-[#27272a] bg-[#121215]'}`} aria-current={active ? 'step' : undefined}>
+    <li className={`rounded-xl border p-3 transition-colors ${active ? 'border-[#F0789E]/45 bg-[#1E1E26]/80' : 'border-white/[0.06] bg-[#111114]'}`} aria-current={active ? 'step' : undefined}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${active ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-300'}`}>{index + 1}</span>
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${active ? 'border border-[#F0789E]/40 bg-[#F0789E]/15 text-[#F0789E]' : 'bg-[#18181D] text-zinc-400'}`}>{index + 1}</span>
         <label className="sr-only" htmlFor={`seg-name-${seg.id}`}>Segment name</label>
         <input id={`seg-name-${seg.id}`} value={seg.name} onChange={(e) => onEdit({ name: e.target.value })} className={`${INPUT} min-w-[9rem] flex-1 !py-1.5 font-medium`} />
         <div className="flex items-center gap-1" role="group" aria-label={`Target minutes for ${seg.name}`}>
@@ -189,10 +188,13 @@ export default function LiveRundown({ session, onChange, notify }) {
   const remove = (seg) => {
     if (seg.notes.trim() && !window.confirm(`Delete "${seg.name}" and its notes?`)) return;
     setSegments((list) => list.filter((s) => s.id !== seg.id));
+    notify?.('deleted', `Segment “${seg.name}” removed.`);
   };
   const add = (preset) => {
     if (segments.length >= 20) return notify('warn', 'A rundown holds at most 20 segments.');
-    setSegments((list) => [...list, normalizeSegment({ ...preset, notes: '' })]);
+    const seg = normalizeSegment({ ...preset, notes: '' });
+    setSegments((list) => [...list, seg]);
+    notify?.('created', `Segment “${seg.name}” added to rundown.`);
   };
 
   return (

@@ -13,7 +13,7 @@ import AmbientTester from './AmbientTester.jsx';
 
 const BUTTON =
   'rounded-lg border border-[#27272a] bg-[#121215] px-3 py-1.5 text-sm font-medium text-zinc-200 transition-colors ' +
-  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:opacity-50';
+  'hover:border-zinc-600 hover:bg-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 const READ_LINE = 0.38; // where the voice "is", as a fraction of the screen height
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -485,8 +485,8 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
   if (!open) return null;
 
   const segment = (active) =>
-    `px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-      active ? 'bg-amber-500 text-zinc-950' : 'bg-[#121215] text-zinc-300 hover:bg-zinc-900'
+    `px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
+      active ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F0789E]' : 'bg-[#121215] text-zinc-300 hover:bg-zinc-900'
     }`;
 
   const renderRow = (row, i, hex) => {
@@ -552,7 +552,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[#27272a] bg-[#121215] px-4 py-3">
         <div className="mr-auto min-w-0">
-          <p className="text-xs font-medium text-amber-400">Recording Studio</p>
+          <p className="text-xs font-medium text-[#D4A359]">Recording Studio</p>
           <p className="truncate text-sm font-semibold text-zinc-100">{episode?.title || 'Untitled episode'}</p>
           <p className="text-xs tabular-nums text-zinc-500">
             {formatDuration(elapsed)} of {formatDuration(total)} · {spokenWords.toLocaleString()} spoken words · block {studio.length ? index + 1 : 0} of {studio.length}
@@ -577,7 +577,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
             setPlaying((p) => !p);
           }}
           disabled={!studio.length}
-          className="rounded-lg bg-amber-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+          className="rounded-lg bg-[#FAFAFA] px-4 py-1.5 text-sm font-semibold text-[#09090B] transition-colors hover:bg-[#E4E4E7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
         >
           {playing ? 'Pause' : 'Play'}
         </button>
@@ -589,7 +589,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
           onClick={markRetake}
           disabled={!studio.length}
           title="Hotkey M. Stores the current recording time."
-          className="rounded-lg bg-rose-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-50"
+          className="rounded-lg bg-rose-500 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100"
         >
           Mark Retake (M)
         </button>
@@ -617,17 +617,17 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
 
         <label htmlFor="tp-pace-slider" className="flex items-center gap-2 text-xs tabular-nums text-zinc-400">
           Pace {pace.toFixed(2)}x
-          <input id="tp-pace-slider" name="tp-pace-slider" type="range" min="0.5" max="1.5" step="0.05" value={pace} onChange={(e) => setPace(Number(e.target.value))} className="w-24 accent-[#F5A6BA]" />
+          <input id="tp-pace-slider" name="tp-pace-slider" type="range" min="0.5" max="1.5" step="0.05" value={pace} onChange={(e) => setPace(Number(e.target.value))} className="w-24 accent-[#F0789E]" />
         </label>
         <label htmlFor="tp-font-slider" className="flex items-center gap-2 text-xs tabular-nums text-zinc-400">
           Text {fontSize}px
-          <input id="tp-font-slider" name="tp-font-slider" type="range" min="24" max="72" step="2" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-24 accent-[#F5A6BA]" />
+          <input id="tp-font-slider" name="tp-font-slider" type="range" min="24" max="72" step="2" value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-24 accent-[#F0789E]" />
         </label>
         <button type="button" onClick={() => setMirror((m) => !m)} aria-pressed={mirror} className={`${BUTTON} ${mirror ? 'border-emerald-500/50 text-emerald-400' : ''}`}>
           Mirror
         </button>
         {legacy && onMergeLegacy && (
-          <button type="button" onClick={onMergeLegacy} title="Fold all legacy blocks into the 5 Act cards. No dialogue is lost." className={`${BUTTON} border-amber-500/50 text-amber-300`}>
+          <button type="button" onClick={onMergeLegacy} title="Fold all legacy blocks into the 5 Act cards. No dialogue is lost." className={`${BUTTON} border-[#D4A359]/50 text-[#D4A359]`}>
             Merge Legacy Blocks
           </button>
         )}
@@ -647,13 +647,13 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
                 {label}
               </label>
             ))}
-            <button type="button" onClick={() => setPreOpen(false)} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            <button type="button" onClick={() => setPreOpen(false)} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
               Collapse
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => setPreOpen(true)} aria-expanded="false" className="flex items-center gap-2 text-[13px] text-zinc-400 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
-            <span className={checks.every(Boolean) ? 'text-emerald-400' : 'text-amber-400'}>{checks.filter(Boolean).length}/3</span>
+          <button type="button" onClick={() => setPreOpen(true)} aria-expanded="false" className="flex items-center gap-2 text-[13px] text-zinc-400 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
+            <span className={checks.every(Boolean) ? 'text-emerald-400' : 'text-[#D4A359]'}>{checks.filter(Boolean).length}/3</span>
             Pre-flight checklist {checks.every(Boolean) ? 'done' : 'collapsed'}
             <span className="text-zinc-600">(show)</span>
           </button>
@@ -674,7 +674,7 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
 
       {/* Progress */}
       <div className="h-1 bg-[#27272a]" aria-hidden="true">
-        <div className="h-full bg-amber-500" style={{ width: total ? `${(elapsed / total) * 100}%` : '0%' }} />
+        <div className="h-full bg-[#F0789E]" style={{ width: total ? `${(elapsed / total) * 100}%` : '0%' }} />
       </div>
 
       {/* Reading area. The wrapper mirrors the view for glass prompters; scroll math stays unflipped. */}
@@ -712,13 +712,13 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
           <div className="flex items-center gap-2 border-b border-[#27272a] px-3 py-2.5">
             <h3 className="text-sm font-semibold text-zinc-100">Retake Log</h3>
             <span className="text-xs text-zinc-500">Take {take}</span>
-            <button type="button" onClick={() => setLogOpen(false)} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+            <button type="button" onClick={() => setLogOpen(false)} className="ml-auto rounded-md px-2 py-0.5 text-[13px] text-zinc-500 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
               Close
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5 border-b border-[#27272a] px-3 py-2" role="group" aria-label="Tag the latest retake">
             {RETAKE_TAGS.map((t) => (
-              <button key={t} type="button" onClick={() => tagLatest(t)} disabled={!marks.length} className="rounded-full border border-[#27272a] px-2.5 py-0.5 text-xs text-zinc-300 hover:border-rose-500/50 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 disabled:opacity-40">
+              <button key={t} type="button" onClick={() => tagLatest(t)} disabled={!marks.length} className="rounded-full border border-[#27272a] px-2.5 py-0.5 text-xs text-zinc-300 hover:border-rose-500/50 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100">
                 {t}
               </button>
             ))}
@@ -729,15 +729,15 @@ export default function TeleprompterModal({ open, onClose, episode, onMergeLegac
               <li key={m.id} className="flex items-center gap-2 rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1.5">
                 <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-rose-300">{mmss(m.sec)}</span>
                 {marks.some((x) => x.take !== m.take) && <span className="shrink-0 rounded border border-zinc-700 px-1 text-[11px] text-zinc-500">T{m.take}</span>}
-                <input id={`tp-retake-note-${m.id}`} name={`tp-retake-note-${m.id}`} value={m.note} onChange={(e) => setNote(m.id, e.target.value)} placeholder="Note (optional)" aria-label={`Note for ${mmss(m.sec)}`} className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-zinc-200 placeholder:text-zinc-600 focus:border-[#F5A6BA]/50 focus:outline-none" />
-                <button type="button" onClick={() => setMarks((l) => l.filter((x) => x.id !== m.id))} aria-label={`Delete mark ${mmss(m.sec)}`} className="shrink-0 rounded px-1.5 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+                <input id={`tp-retake-note-${m.id}`} name={`tp-retake-note-${m.id}`} value={m.note} onChange={(e) => setNote(m.id, e.target.value)} placeholder="Note (optional)" aria-label={`Note for ${mmss(m.sec)}`} className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[13px] text-zinc-200 placeholder:text-zinc-600 focus:border-[#F0789E]/50 focus:outline-none" />
+                <button type="button" onClick={() => setMarks((l) => l.filter((x) => x.id !== m.id))} aria-label={`Delete mark ${mmss(m.sec)}`} className="shrink-0 rounded px-1.5 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
                   ✕
                 </button>
               </li>
             ))}
           </ul>
           <div className="space-y-2 border-t border-[#27272a] p-3">
-            <button type="button" onClick={copyRetakes} disabled={!marks.length} className="w-full rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50">
+            <button type="button" onClick={copyRetakes} disabled={!marks.length} className="w-full rounded-lg bg-[#FAFAFA] px-3 py-2 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100">
               Copy Retake List
             </button>
             <button type="button" onClick={() => { if (marks.length && window.confirm('Clear every retake mark?')) { setMarks([]); setTake(1); } }} disabled={!marks.length} className={`${BUTTON} w-full`}>

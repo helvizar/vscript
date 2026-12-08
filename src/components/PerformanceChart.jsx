@@ -19,7 +19,7 @@ export default function PerformanceChart({ videos }) {
   return (
     <Panel title="Last 10 videos performance" hint="Views and 30s hook retention, newest first">
       <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-zinc-400" aria-hidden="true">
-        <span className="flex items-center gap-2"><span className="h-2.5 w-5 rounded-sm bg-amber-500" />Views</span>
+        <span className="flex items-center gap-2"><span className="h-2.5 w-5 rounded-sm bg-[#F0789E]" />Views</span>
         <span className="flex items-center gap-2"><span className="h-2.5 w-5 rounded-sm bg-emerald-500" />30s hook retention</span>
         <span className="flex items-center gap-2"><span className="h-3 w-0.5 bg-zinc-300" />{HOOK_TARGET}% target</span>
       </div>
@@ -33,7 +33,7 @@ export default function PerformanceChart({ videos }) {
               <div className="mt-1 space-y-1">
                 <div className="flex items-center gap-2">
                   <div className="h-3 flex-1 overflow-hidden rounded-sm bg-[#09090b]" role="img" aria-label={`${views} views`}>
-                    <div className="h-full rounded-sm bg-amber-500" style={{ width: `${Math.max(1.5, (views / maxViews) * 100)}%` }} />
+                    <div className="h-full rounded-sm bg-[#F0789E]" style={{ width: `${Math.max(1.5, (views / maxViews) * 100)}%` }} />
                   </div>
                   <span className="w-14 shrink-0 text-right text-[13px] tabular-nums text-zinc-300">{fmt(views)}</span>
                 </div>

@@ -3,6 +3,19 @@
 All notable changes to **VScript** are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.11.1] - 2026-12-08
+
+**Monochrome Pro + Refined Rose Palette Sweep, Crisp White Primary CTAs, Neutral Disabled States, Balanced Tinted Pills, and Portal-Backed Toast Visibility Fix**
+
+### Changed
+- **Monochrome Pro + Refined Rose Global Palette (`src/index.css`, `ui.jsx`, `formKit.jsx`, `TopBar.jsx`, `FocusWidget.jsx`, `BrandMark.jsx`, `public/favicon.svg`, `App.jsx`).** Replaced pastel `#F5A6BA` primary CTA buttons (`Recording Studio`, `AI Auto Structure`, `Generate with AI`, `Start stream clock`, `AI Generate`, FocusWidget Play/Save, Create confirmations) with **Crisp White (`#FAFAFA`, hover `#E4E4E7`, active `#D4D4D8`)** and **Matte Obsidian (`#09090B`)** `font-semibold` text. Deepened the rose accent to **Refined Rose (`#F0789E` / `#E86A92`)** reserved strictly for `BrandMark`, active tab indicators, input focus rings, active progress bars, and subtle highlights. Updated footer text to `VScript v1.11.1 · Audio Workstation`.
+- **Global Amber / Yellow / Orange Sweep.** Audited and replaced all remaining hardcoded `amber-*`, `yellow-*`, and `orange-*` utility classes across `ScheduleTab`, `ShortFormStudio`, `LiveRundown`, `QaDeckCard`, `BedtimeStoryEditor`, `PacingBar`, `ProductionSheet`, `AnalyticsPanel`, `LoreTab`, `SeriesTab`, `IdeaVaultTab`, `SwipeFileTab`, `PackagingTab`, `EpisodeReviewPanel`, `EpisodeCoachModal`, `IntegrationsModal`, `TeleprompterModal`, and secondary modals with Monochrome Pro + Refined Rose, reserving **Muted Sand (`#D4A359`)** solely for soft semantic warning pills (`Under 10m`, `Upload gap`, fallback notices).
+- **Balanced Tinted Pill System (`src/core/schedule.js`, `ScheduleTab.jsx`, `src/core/speakers.js`, `BedtimeStoryEditor.jsx`, `src/core/cues.js`, `CueToolbar.jsx`).** Standardized calendar formats (`YouTube Long-Form` Signature Rose `#F0789E`, `TikTok / IG Reels` Soft Periwinkle `#A78BFA`, `Live Stream` Muted Mint `#34D399`, `Upload gap` Muted Sand `#D4A359`, `Today` Crisp White badge with Refined Rose border), cast speakers (`[DIO]` Signature Rose `#F0789E`, `[JULIAN]` Ice Sky Blue `#7DD3FC`, 3rd Soft Mint `#6EE7B7`, 4th+ Soft Lavender `#C4B5FD`), and vocal cues to cohesive tinted pills (`bg-[color]/10 border-[color]/25 text-[color]`).
+
+### Fixed
+- **Disabled Button Contrast Defect.** Replaced opacity-faded disabled styles (`disabled:opacity-45`/`50`, which produced muddy brown-pink disabled states) with a clean neutral dark grey surface (`bg-[#16161B] text-[#52525B] border border-white/[0.06] cursor-not-allowed shadow-none opacity-100`) across all shared and local button primitives.
+- **Toast Notification Visibility & Complete Action Coverage (`ToastViewport.jsx`, `App.jsx`, `ui.jsx`, `LiveRundown.jsx`, `QaDeckCard.jsx`, `ScheduleTab.jsx`).** Mounted `ToastViewport` via React `createPortal(..., document.body)` at `fixed bottom-5 right-5 z-[9999]` so ancestor `overflow-x-clip` and stacking contexts can never clip or bury toasts, ensured `vs-toast-in` settles deterministically at `opacity: 1` (`forwards`), set ~3.5s default display duration, and wired missing toast emissions for Live Rundown segment Add/Delete, Q&A Delete, Calendar Plan Delete, and `CopyButton` clipboard copies.
+
 ## [1.11.0] - 2026-12-07
 
 **Sakura Noir Design System Revamp, New VScript Brand Mark, Hybrid Tactile Spring & Expressive 3-Layer Feedback Engine, Quick Create & Inline Rename, Writer-First Script Studio (Focus Mode / Zen), and Zero Form Accessibility Issues**

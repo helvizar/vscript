@@ -22,16 +22,16 @@ function Entry({ s, onDelete, notify }) {
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           {s.title && <p className="text-sm font-semibold text-zinc-100">{s.title}</p>}
-          {s.hook && <p className="mt-1 text-[13px] leading-relaxed text-zinc-300"><span className="font-medium text-amber-300">Hook · </span>{s.hook}</p>}
+          {s.hook && <p className="mt-1 text-[13px] leading-relaxed text-zinc-300"><span className="font-medium text-[#D4A359]">Hook · </span>{s.hook}</p>}
           {layers.length > 0 && (
             <p className="mt-1 flex flex-wrap items-center gap-1 text-[13px] text-zinc-300">
-              <span className="font-medium text-amber-300">Thumbnail · </span>
+              <span className="font-medium text-[#D4A359]">Thumbnail · </span>
               {layers.map((l, i) => <span key={i} className="rounded border border-[#27272a] px-1.5 py-px">{l}</span>)}
             </p>
           )}
           {s.note && <p className="mt-1 text-xs text-zinc-500">{s.note}</p>}
         </div>
-        <button type="button" onClick={() => onDelete(s.id)} aria-label={`Delete Hook Bank entry ${s.title || s.hook.slice(0, 30) || s.thumbnail.mainHook}`} className="rounded-md px-2 py-1 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
+        <button type="button" onClick={() => onDelete(s.id)} aria-label={`Delete Hook Bank entry ${s.title || s.hook.slice(0, 30) || s.thumbnail.mainHook}`} className="rounded-md px-2 py-1 text-zinc-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
           <span aria-hidden="true">✕</span>
         </button>
       </div>
@@ -66,7 +66,7 @@ export default function SwipeFileTab({ items, onAdd, onDelete, notify }) {
     setForm((f) => ({ ...EMPTY, category: f.category, trope: f.trope }));
   };
   const canAdd = form.category === 'Title Formula' ? form.title.trim() : form.category === '30s Hook' ? form.hook.trim() : [form.topTag, form.mainHook, form.bottomTag].some((v) => v.trim());
-  const selectCls = 'rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-amber-500/60 focus:outline-none';
+  const selectCls = 'rounded-lg border border-[#27272a] bg-[#09090b] px-2 py-1 text-[13px] text-zinc-200 focus:border-[#F0789E]/55 focus:outline-none';
 
   return (
     <section className={GRID_60_40} aria-label="Hook and Title Bank">
@@ -116,7 +116,7 @@ export default function SwipeFileTab({ items, onAdd, onDelete, notify }) {
           <form onSubmit={submit} className="space-y-3">
             <div role="group" aria-label="Category" className="inline-flex w-full overflow-hidden rounded-lg border border-[#27272a]">
               {SWIPE_CATEGORIES.map((c) => (
-                <button key={c} type="button" aria-pressed={form.category === c} onClick={() => setForm((f) => ({ ...f, category: c }))} className={`flex-1 px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F5A6BA]/60 ${form.category === c ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F5A6BA]' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'}`}>
+                <button key={c} type="button" aria-pressed={form.category === c} onClick={() => setForm((f) => ({ ...f, category: c }))} className={`flex-1 px-2 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F0789E]/60 ${form.category === c ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F0789E]' : 'bg-[#09090b] text-zinc-300 hover:bg-zinc-900'}`}>
                   {c}
                 </button>
               ))}

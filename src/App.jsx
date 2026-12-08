@@ -154,7 +154,7 @@ export default function App() {
   const notify = useCallback(
     (kind, message) => {
       const id = `t_${++toastSeqRef.current}_${Date.now()}`;
-      const duration = kind === 'error' || kind === 'warn' ? 6500 : 4500;
+      const duration = kind === 'error' || kind === 'warn' ? 5000 : 3500;
       setToasts((list) => [...list.slice(-2), { id, kind, message }]);
       const timer = setTimeout(() => {
         toastTimersRef.current.delete(id);
@@ -1179,7 +1179,7 @@ export default function App() {
       </main>
 
       <footer className="mx-auto mt-auto w-full max-w-[1760px] border-t border-white/[0.06] px-3 pb-6 pt-3 text-[13px] text-zinc-400 sm:px-4">
-        VScript v{APP_VERSION} · Sakura Noir Audio Workstation
+        VScript v{APP_VERSION} · Audio Workstation
       </footer>
 
       {quickCreateOpen && (

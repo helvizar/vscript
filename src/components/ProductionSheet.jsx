@@ -120,7 +120,7 @@ export default function ProductionSheet({ episode, patch, notify }) {
                           aria-label={`SFX downloaded: ${r.cue}`}
                           className="h-4 w-4 accent-[#34D399]"
                         />
-                        <span className="font-semibold text-[#F5A6BA]">{actName(r.phaseKey)}</span>
+                        <span className="font-semibold text-[#F0789E]">{actName(r.phaseKey)}</span>
                         <span className={r.downloaded ? 'text-[#34D399]' : 'text-zinc-500'}>{r.downloaded ? 'downloaded' : 'to download'}</span>
                       </label>
                       <span className="ml-auto flex shrink-0 gap-1">
@@ -176,7 +176,7 @@ export default function ProductionSheet({ episode, patch, notify }) {
               const ambId = `mix-amb-${episode.id}-${d.key}`;
               return (
                 <li key={d.key} className="grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1.5">
-                  <span className="text-xs font-semibold tabular-nums text-[#F5A6BA]" title={d.title}>Act {i + 1}</span>
+                  <span className="text-xs font-semibold tabular-nums text-[#F0789E]" title={d.title}>Act {i + 1}</span>
                   <input
                     id={eqId}
                     name={eqId}

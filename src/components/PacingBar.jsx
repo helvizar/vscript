@@ -6,8 +6,8 @@ import { BTN_SMALL, CARD } from './ui.jsx';
 // so Act 1 starts high above the fold at 1024x904 and 1440px.
 
 const STATUS = {
-  short: { label: 'Under 10m', full: 'Under 10 minutes target', cls: 'border-amber-500/35 bg-amber-500/10 text-amber-300' },
-  target: { label: '10–15m ✓', full: 'Good length, 10 to 15 minutes', cls: 'border-[#34D399]/35 bg-[#34D399]/10 text-[#34D399]' },
+  short: { label: 'Under 10m', full: 'Under 10 minutes target', cls: 'border-[#D4A359]/30 bg-[#D4A359]/10 text-[#D4A359]' },
+  target: { label: '10–15m ✓', full: 'Good length, 10 to 15 minutes', cls: 'border-[#34D399]/30 bg-[#34D399]/10 text-[#34D399]' },
   long: { label: 'Over 15m', full: 'Over 15 minutes', cls: 'border-white/[0.12] bg-[#18181D] text-zinc-300' },
 };
 
@@ -29,7 +29,7 @@ export default function PacingBar({ runtime, onShortCut, onFullCut, onCalibrate,
       </span>
       {calibration && (
         <span
-          className="whitespace-nowrap rounded-full border border-[#34D399]/35 bg-[#34D399]/10 px-2 py-0.5 text-xs font-medium tabular-nums text-[#34D399]"
+          className="whitespace-nowrap rounded-full border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-0.5 text-xs font-medium tabular-nums text-[#34D399]"
           title="Runtime and chapters use your calibrated voice-over pace"
         >
           {calibration.wpm} WPM
@@ -43,7 +43,7 @@ export default function PacingBar({ runtime, onShortCut, onFullCut, onCalibrate,
           aria-label={`Core ${formatDuration(runtime.coreSeconds)}, expansions ${formatDuration(runtime.enabledExpansionSeconds)}, target 10:00`}
           title={`Core ${formatDuration(runtime.coreSeconds)} · Expansions ${formatDuration(runtime.enabledExpansionSeconds)} (${runtime.enabledExpansionCount}/${runtime.expansionCount}) · Line = 10:00`}
         >
-          <div className="vs-smooth absolute inset-y-0 left-0 bg-[#F5A6BA]" style={{ width: pct(runtime.coreSeconds) }} />
+          <div className="vs-smooth absolute inset-y-0 left-0 bg-[#F0789E]" style={{ width: pct(runtime.coreSeconds) }} />
           <div className="vs-smooth absolute inset-y-0 bg-[#34D399]" style={{ left: pct(runtime.coreSeconds), width: pct(runtime.enabledExpansionSeconds) }} />
           <div className="absolute inset-y-0 w-0.5 bg-white/80" style={{ left: pct(600) }} />
         </div>

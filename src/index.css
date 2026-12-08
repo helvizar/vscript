@@ -1,7 +1,7 @@
-/* VScript design system: Sakura Noir (v1.11.0).
+/* VScript design system: Monochrome Pro + Refined Rose (v1.11.1).
    Matte Obsidian surfaces (#09090B / #111114 / #18181D / #202027), quiet luxury hairline elevation,
-   disciplined Sakura Pink (#F5A6BA) primary CTAs with obsidian (#09090B) text, semantic Emerald (#34D399) & Crimson (#E11D48),
-   and Hybrid Tactile Spring micro-interactions. */
+   Crisp White (#FAFAFA) primary CTAs with obsidian (#09090B) text, disciplined Refined Rose (#F0789E / #E86A92) accent,
+   semantic Emerald (#34D399), Crimson (#E11D48), and Muted Sand (#D4A359) warnings. */
 
 @tailwind base;
 @tailwind components;
@@ -24,15 +24,16 @@
   --muted: #A1A1AA;
   --dim: #94949E;
 
-  --sakura: #F5A6BA;
-  --sakura-hover: #F9BDD0;
-  --sakura-active: #E88EA6;
-  --sakura-focus: rgba(245, 166, 186, 0.5);
+  --sakura: #F0789E;
+  --sakura-hover: #F490B0;
+  --sakura-active: #E86A92;
+  --sakura-focus: rgba(240, 120, 158, 0.55);
 
-  --amber: #F59E0B;
-  --amber-hi: #FBBF24;
+  --sand: #D4A359;
+  --amber: #D4A359;
+  --amber-hi: #E2B875;
   --emerald: #34D399;
-  --sky: #38BDF8;
+  --sky: #7DD3FC;
   --rose: #FB7185;
   --violet: #A78BFA;
   --crimson: #E11D48;
@@ -48,13 +49,13 @@
 
 /* Zone colors: --zc is the solid color, --zc-soft its tint. */
 .zone-under { --zc: var(--under); --zc-soft: rgba(113, 113, 122, 0.18); }
-.zone-compact { --zc: var(--amber); --zc-soft: rgba(245, 158, 11, 0.16); }
+.zone-compact { --zc: var(--sand); --zc-soft: rgba(212, 163, 89, 0.14); }
 .zone-sweet { --zc: var(--emerald); --zc-soft: rgba(52, 211, 153, 0.16); }
 
 /* Register tones: --tc solid, --tc-soft tint, --tc-line outline. */
-.tone-sky { --tc: var(--sky); --tc-soft: rgba(56, 189, 248, 0.14); --tc-line: rgba(56, 189, 248, 0.45); }
-.tone-rose { --tc: var(--rose); --tc-soft: rgba(251, 113, 133, 0.14); --tc-line: rgba(251, 113, 133, 0.45); }
-.tone-violet { --tc: var(--violet); --tc-soft: rgba(167, 139, 250, 0.14); --tc-line: rgba(167, 139, 250, 0.45); }
+.tone-sky { --tc: var(--sky); --tc-soft: rgba(125, 211, 252, 0.12); --tc-line: rgba(125, 211, 252, 0.35); }
+.tone-rose { --tc: var(--sakura); --tc-soft: rgba(240, 120, 158, 0.12); --tc-line: rgba(240, 120, 158, 0.35); }
+.tone-violet { --tc: var(--violet); --tc-soft: rgba(167, 139, 250, 0.12); --tc-line: rgba(167, 139, 250, 0.35); }
 .tone-none { --tc: var(--muted); --tc-soft: var(--input); --tc-line: var(--line-strong); }
 
 /* ---------- base ---------- */
@@ -85,7 +86,7 @@ input[type='number'] {
 }
 
 ::selection {
-  background: rgba(245, 166, 186, 0.28);
+  background: rgba(240, 120, 158, 0.28);
   color: #FAFAFA;
 }
 
@@ -150,7 +151,7 @@ input[type='number'] {
 @keyframes vs-toast-in {
   0% {
     opacity: 0;
-    transform: translate3d(18px, 10px, 0) scale(0.94);
+    transform: translate3d(18px, 10px, 0) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -159,18 +160,18 @@ input[type='number'] {
 }
 
 .vs-toast-in {
-  animation: vs-toast-in 230ms var(--ease-spring) both;
+  animation: vs-toast-in 230ms var(--ease-spring) forwards;
 }
 
 @keyframes vs-flash-new {
   0% {
-    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.78), 0 0 22px rgba(245, 166, 186, 0.28);
+    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.78), 0 0 22px rgba(240, 120, 158, 0.28);
   }
   45% {
-    box-shadow: 0 0 0 2px rgba(245, 166, 186, 0.58), 0 0 14px rgba(52, 211, 153, 0.18);
+    box-shadow: 0 0 0 2px rgba(240, 120, 158, 0.58), 0 0 14px rgba(52, 211, 153, 0.18);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(245, 166, 186, 0);
+    box-shadow: 0 0 0 0 rgba(240, 120, 158, 0);
   }
 }
 
@@ -238,9 +239,9 @@ input[type='number'] {
   font: 600 1rem/1 var(--font); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .tp-btn:not(:disabled):hover { background: var(--hover); border-color: rgba(255, 255, 255, 0.24); }
-.tp-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.tp-btn-go { background: var(--emerald); border-color: var(--emerald); color: var(--bg); }
-.tp-btn-go:not(:disabled):hover { background: #6ee7b7; border-color: #6ee7b7; }
+.tp-btn:disabled { background: #16161B; color: #52525B; border-color: rgba(255, 255, 255, 0.06); opacity: 1; cursor: not-allowed; }
+.tp-btn-go { background: #FAFAFA; border-color: #FAFAFA; color: var(--bg); }
+.tp-btn-go:not(:disabled):hover { background: #E4E4E7; border-color: #E4E4E7; }
 .tp-btn-pause { background: var(--sakura); border-color: var(--sakura); color: var(--bg); }
 .tp-btn-pause:not(:disabled):hover { background: var(--sakura-hover); border-color: var(--sakura-hover); }
 .tp-btn-sq { min-width: 3rem; padding: 0 0.6rem; }
@@ -251,7 +252,7 @@ input[type='number'] {
 }
 .tp-btn-go .tp-kbd, .tp-btn-pause .tp-kbd { background: rgba(9, 9, 11, 0.18); border-color: rgba(9, 9, 11, 0.4); color: var(--bg); }
 
-/* Record-style button: crimson body, sakura rim, pressable. */
+/* Record-style button: crimson body, rose rim, pressable. */
 .tp-clipwrap { display: flex; align-items: center; gap: 0.9rem; margin-left: auto; }
 .tp-clip {
   display: inline-flex; align-items: center; gap: 0.8rem; min-height: 3.5rem; padding: 0 1.4rem;
@@ -270,7 +271,7 @@ input[type='number'] {
   transition: border-color 0.15s ease;
 }
 .tp-pill:hover { border-color: rgba(255, 255, 255, 0.24); }
-.tp-pill-fill { position: absolute; inset: 0 auto 0 0; background: rgba(245, 166, 186, 0.22); transition: width 0.25s linear; }
+.tp-pill-fill { position: absolute; inset: 0 auto 0 0; background: rgba(240, 120, 158, 0.22); transition: width 0.25s linear; }
 .tp-pill-text { position: relative; display: inline-flex; align-items: center; gap: 0.5rem; font-variant-numeric: tabular-nums; }
 .tp-pill.is-next { border-color: var(--sakura); color: var(--text); }
 .tp-pill.is-reached { border-color: var(--emerald); color: #a7f3d0; }
@@ -307,7 +308,7 @@ input[type='number'] {
 .tp-script { margin: 0; padding: 1.25rem 1.5rem 1.5rem; white-space: pre-wrap; color: var(--text); line-height: 1.75; letter-spacing: 0.005em; }
 
 .tp-cue { display: inline-block; margin: 0 0.3em; padding: 0.05em 0.6em; border-radius: 999px; font-size: 0.72em; font-weight: 800; line-height: 1.5; vertical-align: 0.12em; white-space: nowrap; }
-.tp-cue-sfx { background: var(--amber); color: var(--bg); }
+.tp-cue-sfx { background: var(--sand); color: var(--bg); }
 .tp-cue-prox { background: var(--sakura); color: var(--bg); }
 .tp-cue-rehook { background: var(--crimson); color: #fff; }
 .tp-cue-pause { background: #e4e4e7; color: var(--bg); }
@@ -317,10 +318,10 @@ input[type='number'] {
 .tp-brand { color: var(--sakura); font-size: 0.875rem; font-weight: 700; }
 .tp-clips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .tp-clips-count { color: var(--dim); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-.tp-clip-chip { padding: 0.1rem 0.55rem; border: 1px solid rgba(245, 166, 186, 0.45); border-radius: 4px; background: rgba(245, 166, 186, 0.12); color: var(--sakura-hover); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tp-clip-chip { padding: 0.1rem 0.55rem; border: 1px solid rgba(240, 120, 158, 0.4); border-radius: 4px; background: rgba(240, 120, 158, 0.12); color: var(--sakura); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tp-hint { margin-left: auto; color: var(--dim); font-size: 0.8125rem; }
 
-/* ---------- bridge: Sakura Noir surface inheritance for legacy utility classes in secondary tabs ---------- */
+/* ---------- bridge: Monochrome Pro surface inheritance for legacy utility classes in secondary tabs ---------- */
 
 .bg-\[\#121215\] { background-color: var(--card); }
 .border-\[\#27272a\] { border-color: var(--line); }
@@ -338,9 +339,9 @@ input[type='number'] {
 .text-slate-400 { color: var(--muted); }
 .text-slate-500 { color: var(--dim); }
 .bg-violet-500,
-.bg-fuchsia-500 { background-color: var(--sakura); color: var(--bg); }
+.bg-fuchsia-500 { background-color: #FAFAFA; color: var(--bg); }
 .hover\:bg-violet-400:hover,
-.hover\:bg-fuchsia-400:hover { background-color: var(--sakura-hover); }
+.hover\:bg-fuchsia-400:hover { background-color: #E4E4E7; }
 .text-violet-300,
 .text-violet-400,
 .text-fuchsia-300 { color: var(--sakura); }

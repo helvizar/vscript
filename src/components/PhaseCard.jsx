@@ -11,10 +11,10 @@ import { shortLabel, useActionLock } from '../core/uiFeedback.js';
 
 const BTN =
   'vs-touch vs-spring inline-flex min-h-[2rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.06] bg-[#18181D] px-2.5 py-1 text-[13px] font-medium text-zinc-200 ' +
-  'hover:border-white/[0.12] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/55 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100';
+  'hover:border-white/[0.12] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/55 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100 disabled:active:scale-100';
 const TEXTAREA =
   'vs-script-text vs-smooth w-full resize-y rounded-lg border border-white/[0.06] bg-[#18181D] px-3 py-2 text-[15px] leading-7 text-[#FAFAFA] placeholder:text-zinc-500 ' +
-  'hover:border-white/[0.12] focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35';
+  'hover:border-white/[0.12] focus:border-[#F0789E]/50 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/35';
 
 const Chevron = ({ open }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 text-zinc-400 vs-smooth ${open ? 'rotate-90' : ''}`} aria-hidden="true">
@@ -35,7 +35,7 @@ function CueBadge({ children, cue }) {
 }
 
 const FLAG_STYLE = {
-  stiff: 'rounded-sm bg-amber-500/20 px-0.5 text-amber-200 underline decoration-amber-400 decoration-dotted underline-offset-4',
+  stiff: 'rounded-sm bg-[#D4A359]/20 px-0.5 text-[#D4A359] underline decoration-[#D4A359] decoration-dotted underline-offset-4',
   banned: 'rounded-sm bg-[#E11D48]/20 px-0.5 text-rose-200 underline decoration-[#FB7185] decoration-wavy underline-offset-4',
 };
 const FLAG_TITLE = { stiff: 'Stiff "tidak": use "ga" or "ngga"', banned: 'Banned poetic word: use an everyday word' };
@@ -91,7 +91,7 @@ function RegisterSelect({ block, onChange }) {
         value={block.register}
         onChange={(e) => onChange(e.target.value)}
         aria-label={`Act ${block.act} vocal register`}
-        className="vs-smooth rounded-md border border-white/[0.08] bg-[#18181D] px-1.5 py-1 text-[13px] text-[#FAFAFA] hover:border-white/[0.14] focus:border-[#F5A6BA]/50 focus:outline-none"
+        className="vs-smooth rounded-md border border-white/[0.08] bg-[#18181D] px-1.5 py-1 text-[13px] text-[#FAFAFA] hover:border-white/[0.14] focus:border-[#F0789E]/50 focus:outline-none"
       >
         {names.map((n) => <option key={n} value={n}>{n}</option>)}
         {isCustom && <option value={block.register}>{block.register} (custom)</option>}
@@ -127,7 +127,7 @@ function SceneEditor({ block, actTitle, isNew, actions, notify, formal, onFocusF
       } ${isNew ? 'vs-item-enter vs-flash-new' : ''} ${exiting ? 'vs-item-exit' : ''}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] font-semibold uppercase tracking-wide text-[#F5A6BA]">Scene</span>
+        <span className="text-[13px] font-semibold uppercase tracking-wide text-[#F0789E]">Scene</span>
         <span className="text-[13px] text-zinc-400">{block.expansionCategory}</span>
         <span className="text-[13px] tabular-nums text-zinc-400">{block.words} words • {formatDuration(block.seconds)}</span>
         <label htmlFor={chkId} className="ml-auto flex cursor-pointer items-center gap-1.5 text-[13px] text-zinc-300">
@@ -238,15 +238,15 @@ export default function PhaseCard({ act, title, header, formal = false, onFocusF
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="vs-spring flex min-w-0 items-center gap-2 rounded-lg text-left active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
+          className="vs-spring flex min-w-0 items-center gap-2 rounded-lg text-left active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
         >
           <Chevron open={open} />
           <h3 className="text-[15px] font-semibold text-[#FAFAFA] sm:text-base">Act {act}: {title}</h3>
         </button>
         {header && (header.label || header.time) && (
-          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#F5A6BA]/35 bg-[#F5A6BA]/10 px-2.5 py-0.5 text-xs text-[#F5A6BA]" title={header.raw || undefined}>
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#F0789E]/35 bg-[#F0789E]/10 px-2.5 py-0.5 text-xs text-[#F0789E]" title={header.raw || undefined}>
             <span className="truncate">{header.label || `Act ${act}`}</span>
-            {header.time && <span className="shrink-0 tabular-nums text-[#F9BDD0]/85">{header.time}</span>}
+            {header.time && <span className="shrink-0 tabular-nums text-[#F490B0]/85">{header.time}</span>}
           </span>
         )}
         <span className="flex flex-wrap items-center gap-x-2 text-[13px] tabular-nums text-zinc-400">
@@ -276,8 +276,8 @@ export default function PhaseCard({ act, title, header, formal = false, onFocusF
                       type="button"
                       aria-pressed={mode === id}
                       onClick={() => setMode(id)}
-                      className={`vs-spring rounded-md px-2.5 py-1 text-xs font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
-                        mode === id ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F5A6BA]' : 'text-zinc-400 hover:text-zinc-200'
+                      className={`vs-spring rounded-md px-2.5 py-1 text-xs font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
+                        mode === id ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-1.5px_0_0_#F0789E]' : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       {label}
@@ -339,7 +339,7 @@ export default function PhaseCard({ act, title, header, formal = false, onFocusF
               </>
             )}
           </div>
-          {polishing?.text && <p role="status" aria-live="polite" className="text-[13px] text-[#F5A6BA]">{polishing.text}</p>}
+          {polishing?.text && <p role="status" aria-live="polite" className="text-[13px] text-[#F0789E]">{polishing.text}</p>}
         </div>
       )}
     </section>

@@ -15,11 +15,11 @@ import { shortLabel, useActionLock } from '../core/uiFeedback.js';
 // Lore Dio manager modal: Core Lore (read-only), Discovered Lore (add / edit / delete with 3-layer feedback), visual prompt copy, JSON backup.
 
 const FIELD =
-  'vs-smooth w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 text-sm text-[#FAFAFA] placeholder:text-zinc-500 hover:border-white/[0.14] focus:border-[#F5A6BA]/50 focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35';
+  'vs-smooth w-full rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-2 text-sm text-[#FAFAFA] placeholder:text-zinc-500 hover:border-white/[0.14] focus:border-[#F0789E]/50 focus:outline-none focus:ring-1 focus:ring-[#F0789E]/35';
 const BTN =
-  'vs-touch vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-1.5 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring rounded-lg border border-white/[0.08] bg-[#18181D] px-3 py-1.5 text-sm font-medium text-zinc-200 hover:border-white/[0.14] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 const BTN_PRIMARY =
-  'vs-touch vs-spring rounded-lg bg-[#F5A6BA] px-4 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-[#F9BDD0] active:bg-[#E88EA6] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-50';
+  'vs-touch vs-spring rounded-lg bg-[#FAFAFA] px-4 py-1.5 text-sm font-semibold text-[#09090B] hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 async function copyText(text) {
   try {
@@ -152,8 +152,8 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify }) {
       role="tab"
       aria-selected={tab === id}
       onClick={() => setTab(id)}
-      className={`vs-touch vs-spring whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
-        tab === id ? 'border-[#F5A6BA] bg-[#1E1E26]/65 text-[#FAFAFA]' : 'border-transparent text-zinc-400 hover:text-zinc-200'
+      className={`vs-touch vs-spring whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
+        tab === id ? 'border-[#F0789E] bg-[#1E1E26]/65 text-[#FAFAFA]' : 'border-transparent text-zinc-400 hover:text-zinc-200'
       }`}
     >
       {label}
@@ -166,7 +166,7 @@ export default function LoreManagerModal({ open, onClose, onChanged, notify }) {
         <div className="flex items-center gap-3 border-b border-white/[0.06] px-5 py-4">
           <h2 id="lore-title" className="text-lg font-semibold text-[#FAFAFA]">Lore Dio &amp; Visual Canon</h2>
           <span className="text-[13px] tabular-nums text-zinc-400">{CORE_LORE.length} core · {discovered.length} discovered</span>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="vs-touch vs-spring ml-auto rounded-lg px-3 py-1.5 text-sm text-zinc-300 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="vs-touch vs-spring ml-auto rounded-lg px-3 py-1.5 text-sm text-zinc-300 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
             Close
           </button>
         </div>

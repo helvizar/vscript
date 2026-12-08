@@ -7,9 +7,9 @@ import { normalizeSchedule } from './schema.js';
 export { normalizeSchedule };
 
 export const RELEASE_FORMATS = Object.freeze([
-  { id: 'youtube', label: 'YouTube Long-Form', short: 'YT', hex: '#fbbf24' },
-  { id: 'tiktok', label: 'TikTok / IG Reels', short: 'Reels', hex: '#e879f9' },
-  { id: 'live', label: 'Live Stream', short: 'Live', hex: '#6ee7b7' },
+  { id: 'youtube', label: 'YouTube Long-Form', short: 'YT', hex: '#F0789E' },
+  { id: 'tiktok', label: 'TikTok / IG Reels', short: 'Reels', hex: '#A78BFA' },
+  { id: 'live', label: 'Live Stream', short: 'Live', hex: '#34D399' },
 ]);
 export const formatOf = (id) => RELEASE_FORMATS.find((f) => f.id === id) || RELEASE_FORMATS[0];
 

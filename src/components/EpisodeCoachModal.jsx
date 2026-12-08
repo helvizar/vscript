@@ -181,10 +181,10 @@ export default function EpisodeCoachModal({
             {aiAnalysis && (
               <section
                 aria-label="AI Coach insights"
-                className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"
+                className="space-y-3 rounded-xl border border-[#D4A359]/30 bg-[#D4A359]/5 p-4"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-semibold text-amber-300">AI Comment &amp; Retention Coach</h3>
+                  <h3 className="text-sm font-semibold text-[#D4A359]">AI Comment &amp; Retention Coach</h3>
                   {aiAnalysis.offline ? (
                     <Pill tone="warn">Offline summary</Pill>
                   ) : (

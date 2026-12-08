@@ -52,8 +52,8 @@ export default function ReferenceDropzone({ image, onPick, onClear }) {
           read(e.dataTransfer.files?.[0]);
         }}
         aria-label="Character reference image. Drop a file or press Enter to choose one."
-        className={`flex min-h-[5.5rem] cursor-pointer items-center justify-center gap-3 rounded-xl border border-dashed p-3 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
-          over ? 'border-amber-500/60 bg-amber-500/5' : 'border-[#27272a] bg-[#09090b] hover:border-zinc-600'
+        className={`flex min-h-[5.5rem] cursor-pointer items-center justify-center gap-3 rounded-xl border border-dashed p-3 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
+          over ? 'border-[#D4A359]/60 bg-[#D4A359]/5' : 'border-[#27272a] bg-[#09090b] hover:border-zinc-600'
         }`}
       >
         {image ? (

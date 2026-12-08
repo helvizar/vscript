@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-// Layout pieces for the 3-pane Sakura Noir workstation:
+// Layout pieces for the 3-pane Monochrome Pro workstation:
 //   SideNav        ~220px left rail: CHANNEL HUB (all episodes) vs EPISODE STUDIO (active episode). Becomes a scroll strip on phones.
 //   ContextPanel   ~320px right panel: sticky on desktop with a collapse toggle, a slide-over drawer below 1280px.
 
@@ -38,13 +38,13 @@ function NavButton({ item, active, index, onSelect }) {
       onClick={() => onSelect(item.id)}
       aria-current={active ? 'page' : undefined}
       title={item.hint}
-      className={`vs-spring group flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
+      className={`vs-spring group flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
         active
-          ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_2px_0_0_0_#F5A6BA]'
+          ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_2px_0_0_0_#F0789E]'
           : 'text-zinc-400 hover:bg-[#18181D] hover:text-zinc-200'
       }`}
     >
-      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-xs tabular-nums ${active ? 'bg-[#F5A6BA]/20 text-[#F5A6BA]' : 'bg-[#18181D] text-zinc-400'}`}>{index}</span>
+      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-xs tabular-nums ${active ? 'bg-[#F0789E]/20 text-[#F0789E]' : 'bg-[#18181D] text-zinc-400'}`}>{index}</span>
       <span className="truncate">{item.label}</span>
     </button>
   );
@@ -80,8 +80,8 @@ export function SideNav({ view, onSelect, episodeTitle }) {
             type="button"
             onClick={() => onSelect(it.id)}
             aria-current={view === it.id ? 'page' : undefined}
-            className={`vs-spring whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
-              view === it.id ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F5A6BA]' : 'text-zinc-400'
+            className={`vs-spring whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
+              view === it.id ? 'bg-[#1E1E26] text-[#FAFAFA] shadow-[inset_0_-2px_0_0_#F0789E]' : 'text-zinc-400'
             } ${i === HUB_VIEWS.length ? 'ml-2 border-l border-white/[0.06] pl-4' : ''}`}
           >
             {it.label}
@@ -109,7 +109,7 @@ export function ContextPanel({ title, open, onOpenChange, drawer, children }) {
   const head = (
     <div className="flex items-center gap-2 border-b border-white/[0.06] px-4 py-3">
       <h2 className="text-sm font-semibold text-[#FAFAFA]">{title}</h2>
-      <button type="button" onClick={() => onOpenChange(false)} aria-label="Close context panel" className="vs-spring ml-auto rounded-md p-1 text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+      <button type="button" onClick={() => onOpenChange(false)} aria-label="Close context panel" className="vs-spring ml-auto rounded-md p-1 text-zinc-400 hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">{drawer ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M9 6l6 6-6 6" />}</svg>
       </button>
     </div>
@@ -131,7 +131,7 @@ export function ContextPanel({ title, open, onOpenChange, drawer, children }) {
     return (
       <aside aria-label={title} className="hidden w-9 shrink-0 xl:block">
         <div className="sticky top-[var(--vs-header,3.5rem)] py-6">
-          <button type="button" onClick={() => onOpenChange(true)} aria-label={`Show ${title}`} title={`Show ${title}`} className="vs-spring rounded-lg border border-white/[0.06] bg-[#111114] p-2 text-zinc-400 hover:border-white/[0.12] hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60">
+          <button type="button" onClick={() => onOpenChange(true)} aria-label={`Show ${title}`} title={`Show ${title}`} className="vs-spring rounded-lg border border-white/[0.06] bg-[#111114] p-2 text-zinc-400 hover:border-white/[0.12] hover:bg-[#18181D] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
           </button>
         </div>
@@ -156,9 +156,9 @@ export function PanelToggle({ open, onClick, label = 'Context' }) {
       type="button"
       onClick={onClick}
       aria-pressed={open}
-      className={`vs-touch vs-spring inline-flex min-h-[2.25rem] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60 ${
+      className={`vs-touch vs-spring inline-flex min-h-[2.25rem] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60 ${
         open
-          ? 'border-[#F5A6BA]/45 bg-[#1E1E26] text-[#FAFAFA]'
+          ? 'border-[#F0789E]/45 bg-[#1E1E26] text-[#FAFAFA]'
           : 'border-white/[0.06] bg-[#18181D] text-zinc-300 hover:border-white/[0.12] hover:bg-[#202027]'
       }`}
     >

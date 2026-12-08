@@ -3,11 +3,11 @@
 // and the Production Sheet skips them (they are not SFX).
 
 export const VOCAL_CUES = Object.freeze([
-  { key: 'DEEP', tag: '[DEEP]', hex: '#0ea5e9', hint: 'Low, grounded, firm' },
-  { key: 'WARM', tag: '[WARM]', hex: '#f59e0b', hint: 'Warm, caring, smiling' },
-  { key: 'WHISPER', tag: '[WHISPER]', hex: '#8b5cf6', hint: 'Close to the mic' },
-  { key: 'SOFT', tag: '[SOFT]', hex: '#10b981', hint: 'Gentle, relaxed' },
-  { key: 'LOW VOICE', tag: '[LOW VOICE]', hex: '#6366f1', hint: 'Quiet and low' },
+  { key: 'DEEP', tag: '[DEEP]', hex: '#7DD3FC', hint: 'Low, grounded, firm' },
+  { key: 'WARM', tag: '[WARM]', hex: '#F0789E', hint: 'Warm, caring, smiling' },
+  { key: 'WHISPER', tag: '[WHISPER]', hex: '#C4B5FD', hint: 'Close to the mic' },
+  { key: 'SOFT', tag: '[SOFT]', hex: '#6EE7B7', hint: 'Gentle, relaxed' },
+  { key: 'LOW VOICE', tag: '[LOW VOICE]', hex: '#A5B4FC', hint: 'Quiet and low' },
 ]);
 
 export const PACING_CUES = Object.freeze([

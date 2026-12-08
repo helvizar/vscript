@@ -45,7 +45,7 @@ function FeedMockup({ episode, image }) {
           <p className="text-[13px] text-zinc-600">12K views · 2 hours ago</p>
         </div>
       </div>
-      {cut && <p className="mt-2 text-[13px] text-amber-400">Cut off after {TITLE_LIMIT} characters: <span className="text-zinc-500 line-through">{title.slice(TITLE_LIMIT)}</span></p>}
+      {cut && <p className="mt-2 text-[13px] text-[#D4A359]">Cut off after {TITLE_LIMIT} characters: <span className="text-zinc-500 line-through">{title.slice(TITLE_LIMIT)}</span></p>}
     </Panel>
   );
 }
@@ -72,7 +72,7 @@ function Checklist({ episode }) {
   const bad = items.filter(([tone]) => tone === 'bad' || tone === 'warn').length;
 
   return (
-    <Panel title="Packaging & Canon checklist" action={<span className={`text-[13px] ${bad ? 'text-amber-400' : 'text-emerald-400'}`}>{bad ? `${bad} to fix` : 'All clear'}</span>}>
+    <Panel title="Packaging & Canon checklist" action={<span className={`text-[13px] ${bad ? 'text-[#D4A359]' : 'text-emerald-400'}`}>{bad ? `${bad} to fix` : 'All clear'}</span>}>
       <ul className="space-y-1.5">
         {items.map(([tone, label, detail]) => (
           <li key={label} className="flex items-start gap-2 text-sm">
@@ -90,7 +90,7 @@ function Slider({ label, value, min, max, step, unit, onChange, disabled }) {
   return (
     <label htmlFor={sliderId} className="block text-sm text-zinc-300">
       <span className="flex items-center justify-between"><span>{label}</span><span className="tabular-nums text-zinc-500">{value}{unit}</span></span>
-      <input id={sliderId} name={sliderId} type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 w-full accent-[#F5A6BA] disabled:opacity-40" />
+      <input id={sliderId} name={sliderId} type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 w-full accent-[#F0789E] disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100" />
     </label>
   );
 }

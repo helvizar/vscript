@@ -17,8 +17,8 @@ export default function CueToolbar({ target, onInsert }) {
             title={c.hint}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onInsert(c.tag, 0)}
-            className="vs-spring rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium hover:brightness-125 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/60"
-            style={{ color: c.hex, borderColor: `${c.hex}66`, backgroundColor: `${c.hex}14` }}
+            className="vs-spring rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium hover:brightness-125 active:scale-[0.95] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/60"
+            style={{ color: c.hex, borderColor: `${c.hex}40`, backgroundColor: `${c.hex}1A` }}
           >
             {c.tag}
           </button>

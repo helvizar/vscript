@@ -9,7 +9,7 @@ export default function FreshnessCheck({ episode, episodes }) {
   const ep = useDeferredValue(episode);
   const all = useDeferredValue(episodes);
   const r = useMemo(() => analyzeFreshness(ep, all), [ep, all]);
-  const bar = r.tone === 'ok' ? 'bg-[#34D399]' : r.tone === 'warn' ? 'bg-amber-400' : 'bg-[#FB7185]';
+  const bar = r.tone === 'ok' ? 'bg-[#34D399]' : r.tone === 'warn' ? 'bg-[#D4A359]' : 'bg-[#FB7185]';
 
   return (
     <section className="mt-2.5 border-t border-white/[0.06] pt-2.5" aria-label="Freshness check">
@@ -40,7 +40,7 @@ export default function FreshnessCheck({ episode, episodes }) {
                 <li key={i} className="rounded-lg border border-white/[0.06] bg-[#18181D] px-2.5 py-1.5 text-xs">
                   <span className="text-zinc-200">{`“${x.text}”`}</span>
                   <span className="mt-0.5 block text-[11px] text-zinc-400">
-                    {x.kind === 'opening' ? 'Opening line' : 'Overused phrase'} · also in <span className="text-[#F5A6BA]">{x.episodeTitle}</span>
+                    {x.kind === 'opening' ? 'Opening line' : 'Overused phrase'} · also in <span className="text-[#F0789E]">{x.episodeTitle}</span>
                     {x.count > 1 ? ` +${x.count - 1}` : ''}
                   </span>
                 </li>

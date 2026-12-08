@@ -1,29 +1,29 @@
 import { Children, cloneElement, isValidElement, useId, useState } from 'react';
 
-// Shared Sakura Noir form primitives for Lore, Series, and modals.
+// Shared Monochrome Pro form primitives for Lore, Series, and modals.
 // Provides automatic useId() fallback for id & name so Chrome DevTools Issues reports 0 missing id/name warnings.
 
 export const INPUT =
   'w-full rounded-lg border border-white/[0.06] bg-[#18181D] px-3 py-2 text-sm text-[#FAFAFA] placeholder:text-zinc-500 vs-smooth ' +
-  'hover:border-white/[0.12] hover:bg-[#202027] focus:border-[#F5A6BA]/50 focus:bg-[#18181D] focus:outline-none focus:ring-1 focus:ring-[#F5A6BA]/35 disabled:cursor-not-allowed disabled:opacity-50';
+  'hover:border-white/[0.12] hover:bg-[#202027] focus:border-[#F0789E]/50 focus:bg-[#18181D] focus:outline-none focus:ring-1 focus:ring-[#F0789E]/35 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100';
 
 export const BUTTON_GHOST =
   'vs-touch vs-spring rounded-lg border border-white/[0.06] bg-[#18181D] px-3 py-2 text-sm font-medium text-zinc-200 ' +
-  'hover:border-white/[0.12] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/55 disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100';
+  'hover:border-white/[0.12] hover:bg-[#202027] hover:text-[#FAFAFA] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/55 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100 disabled:active:scale-100';
 
 export const BUTTON_PRIMARY =
-  'vs-touch vs-spring rounded-lg bg-[#F5A6BA] px-3 py-2 text-sm font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] ' +
-  'hover:bg-[#F9BDD0] active:bg-[#E88EA6] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A6BA]/70 disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100';
+  'vs-touch vs-spring rounded-lg bg-[#FAFAFA] px-3 py-2 text-sm font-semibold text-[#09090B] shadow-[0_1px_2px_rgba(0,0,0,0.35)] ' +
+  'hover:bg-[#E4E4E7] active:bg-[#D4D4D8] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F0789E]/70 disabled:cursor-not-allowed disabled:border-white/[0.06] disabled:bg-[#16161B] disabled:text-[#52525B] disabled:shadow-none disabled:opacity-100 disabled:active:scale-100';
 
 export const CARD = 'rounded-xl border border-white/[0.06] bg-[#111114]';
 
 const TONES = {
   ok: 'border-[#34D399]/35 bg-[#34D399]/10 text-[#34D399]',
-  warn: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
+  warn: 'border-[#D4A359]/35 bg-[#D4A359]/10 text-[#D4A359]',
   bad: 'border-[#FB7185]/35 bg-[#E11D48]/15 text-[#FB7185]',
   idle: 'border-white/[0.10] bg-[#18181D] text-zinc-300',
 };
-const DOTS = { ok: 'bg-[#34D399]', warn: 'bg-amber-400', bad: 'bg-[#FB7185]', idle: 'bg-zinc-400' };
+const DOTS = { ok: 'bg-[#34D399]', warn: 'bg-[#D4A359]', bad: 'bg-[#FB7185]', idle: 'bg-zinc-400' };
 
 export function Badge({ tone = 'idle', children }) {
   return (

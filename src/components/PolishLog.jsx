@@ -36,7 +36,7 @@ export default function PolishLog({ polish, onRevert }) {
         <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1 text-sm text-zinc-300">
           {polish.log.map((l, i) => (
             <li key={i} className="flex gap-2">
-              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D4A359]" aria-hidden="true" />
               <span>{l}</span>
             </li>
           ))}
